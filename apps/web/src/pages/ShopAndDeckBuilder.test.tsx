@@ -1,0 +1,342 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  SESSION_TOKEN_STORAGE_KEY,
+  STARTER_CLASS_OPTIONS,
+  hydrateSession,
+  resetAuthStore,
+} from '../state/authStore';
+import {
+  buildOwnedMap,
+  canAddCardToDeck,
+  computeManaCurve,
+  type CollectionResponse,
+  type DeckResponse,
+  type OpenPackResponse,
+} from '../state/collectionApi';
+import { DeckBuilderPage } from './DeckBuilderPage';
+import { ShopPage } from './ShopPage';
+
+const MOCK_SESSION_TOKEN =
+  'pksess_111122223333444455556666777788889999aaaabbbbccccddddeeeeffff';
+
+const MOCK_ACCOUNT = {
+  id: 12,
+  public_id: 'abc123def456',
+  nickname: 'AshKetchum',
+  starter_class: 'fire' as const,
+  gold: 40,
+  welcome_packs_remaining: 8,
+  pity_counter: 5,
+  created_at: 1735200000,
+};
+
+function mockJson(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+async function seedAuthenticatedUser(overrides: Partial<typeof MOCK_ACCOUNT> = {}) {
+  window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+  const authFetch = vi
+    .fn()
+    .mockResolvedValueOnce(mockJson(200, { ...MOCK_ACCOUNT, ...overrides }));
+  await hydrateSession(authFetch as unknown as typeof fetch);
+}
+
+describe('ShopPage & DeckBuilderPage', () => {
+  beforeEach(() => {
+    resetAuthStore();
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('ShopPage disables Buy Standard Pack when gold < 100, opens welcome pack with UUID idempotency_key, and shows duplicate refund toast', async () => {
+    await seedAuthenticatedUser({ gold: 40, welcome_packs_remaining: 8, pity_counter: 5 });
+
+    const initialCollection: CollectionResponse = {
+      cards: [{ card_id: 'fire_01', normal_count: 2, golden_count: 0 }],
+      gold: 40,
+      welcome_packs_remaining: 8,
+      pity_counter: 5,
+      starter_class: 'fire',
+      quests: [
+        {
+          id: 1,
+          quest_type: 'play_matches',
+          description: 'Play 3 legitimate matches',
+          target_count: 3,
+          progress: 1,
+          reward_gold: 100,
+          completed: false,
+          claimed: false,
+        },
+      ],
+    };
+
+    const openResponse: OpenPackResponse = {
+      pack_type: 'welcome',
+      idempotency_key: 'test-key',
+      idempotent_replay: false,
+      cards: [
+        {
+          card_id: 'fire_01',
+          name: 'Charmander',
+          rarity: 'Common',
+          finish: 'Normal',
+          class: 'Fire',
+          is_duplicate_refund: true,
+          refunded_gold: 5,
+        },
+        {
+          card_id: 'fire_02',
+          name: 'Charmeleon',
+          rarity: 'Common',
+          finish: 'Normal',
+          class: 'Fire',
+          is_duplicate_refund: false,
+          refunded_gold: 0,
+        },
+        {
+          card_id: 'fire_07',
+          name: 'Ninetales',
+          rarity: 'Rare',
+          finish: 'Golden',
+          class: 'Fire',
+          is_duplicate_refund: false,
+          refunded_gold: 0,
+        },
+        {
+          card_id: 'neutral_01',
+          name: 'Caterpie',
+          rarity: 'Common',
+          finish: 'Normal',
+          class: null,
+          is_duplicate_refund: false,
+          refunded_gold: 0,
+        },
+        {
+          card_id: 'neutral_02',
+          name: 'Metapod',
+          rarity: 'Common',
+          finish: 'Normal',
+          class: null,
+          is_duplicate_refund: false,
+          refunded_gold: 0,
+        },
+      ],
+      gold_spent: 0,
+      gold_refunded: 5,
+      gold_balance: 45,
+      welcome_packs_remaining: 7,
+      pity_counter: 6,
+    };
+
+    const refreshedCollection: CollectionResponse = {
+      ...initialCollection,
+      gold: 45,
+      welcome_packs_remaining: 7,
+      pity_counter: 6,
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(mockJson(200, initialCollection))
+      .mockResolvedValueOnce(mockJson(200, openResponse))
+      .mockResolvedValueOnce(mockJson(200, refreshedCollection));
+
+    render(<ShopPage fetchImpl={fetchMock as unknown as typeof fetch} burstDurationMs={0} />);
+
+    // Wait for initial collection load
+    await waitFor(() => {
+      expect(screen.getByTestId('shop-gold-balance').textContent).toContain('40 G');
+    });
+    expect(screen.getByTestId('welcome-packs-remaining').textContent).toContain('8 / 8');
+    expect(screen.getByTestId('shop-pity-counter').textContent).toContain('5 / 40');
+
+    // Buy Standard Pack MUST be strictly disabled when gold < 100
+    const buyBtn = screen.getByTestId('buy-standard-pack-button') as HTMLButtonElement;
+    expect(buyBtn.disabled).toBe(true);
+
+    // Open Welcome Pack
+    fireEvent.click(screen.getByTestId('open-welcome-pack-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shop-pack-opener-stage')).toBeTruthy();
+    });
+
+    // Verify POST /api/gacha/open payload includes UUID idempotency_key
+    const postCall = fetchMock.mock.calls.find((c) => c[0] === '/api/gacha/open');
+    expect(postCall).toBeTruthy();
+    const sentBody = JSON.parse(String((postCall?.[1] as RequestInit)?.body ?? '{}')) as {
+      pack_type: string;
+      idempotency_key: string;
+    };
+    expect(sentBody.pack_type).toBe('welcome');
+    expect(sentBody.idempotency_key.length).toBeGreaterThan(8);
+
+    // Duplicate auto-refund toast is shown
+    expect(screen.getByTestId('duplicate-refund-toast').textContent).toContain('+5G');
+    expect(screen.getByTestId('shop-gold-balance').textContent).toContain('45 G');
+    expect(screen.getByTestId('shop-pity-counter').textContent).toContain('6 / 40');
+
+    // Open sealed pack, flip all 5 cards, and claim
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(screen.getByTestId(`pack-card-back-${i}`));
+    }
+    fireEvent.click(screen.getByTestId('pack-done-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pack-claimed-notice')).toBeTruthy();
+    });
+  });
+
+  it('ShopPage handles server error gracefully when purchasing a standard pack', async () => {
+    await seedAuthenticatedUser({ gold: 100, welcome_packs_remaining: 0, pity_counter: 10 });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJson(200, {
+          cards: [],
+          gold: 100,
+          welcome_packs_remaining: 0,
+          pity_counter: 10,
+          starter_class: 'fire',
+          quests: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJson(400, {
+          error: 'insufficient_gold',
+          message: 'At least 100 coins are required to open a pack.',
+        }),
+      );
+
+    render(<ShopPage fetchImpl={fetchMock as unknown as typeof fetch} />);
+
+    const buyBtn = (await screen.findByTestId('buy-standard-pack-button')) as HTMLButtonElement;
+    await waitFor(() => expect(buyBtn.disabled).toBe(false));
+
+    fireEvent.click(buyBtn);
+
+    const errBanner = await screen.findByTestId('shop-error');
+    expect(errBanner.textContent).toContain('At least 100 coins');
+  });
+
+  it('enforces strict ownership, finish, and rarity copy caps in canAddCardToDeck & mana curve', () => {
+    const owned = buildOwnedMap([
+      { card_id: 'fire_01', normal_count: 1, golden_count: 1 }, // Common, max 2 combined
+      { card_id: 'fire_14', normal_count: 1, golden_count: 1 }, // Legendary, max 1 combined
+    ]);
+
+    // Unowned card cannot be added
+    expect(canAddCardToDeck('fire_02', 'normal', [], owned, 'Fire').allowed).toBe(false);
+    // Cannot add more Normal copies than owned (owns 1 Normal)
+    expect(
+      canAddCardToDeck('fire_01', 'normal', [{ card_id: 'fire_01', finish: 'normal' }], owned, 'Fire')
+        .allowed,
+    ).toBe(false);
+    // Can add 1 Golden alongside 1 Normal for non-Legendary (total 2)
+    expect(
+      canAddCardToDeck('fire_01', 'golden', [{ card_id: 'fire_01', finish: 'normal' }], owned, 'Fire')
+        .allowed,
+    ).toBe(true);
+    // Legendary strictly capped at 1 combined copy even if both Normal & Golden are owned
+    expect(
+      canAddCardToDeck('fire_14', 'golden', [{ card_id: 'fire_14', finish: 'normal' }], owned, 'Fire')
+        .allowed,
+    ).toBe(false);
+
+    const curve = computeManaCurve([
+      { card_id: 'fire_01', finish: 'normal' }, // cost 1
+      { card_id: 'fire_14', finish: 'golden' }, // cost 8 -> bucket 7+
+    ]);
+    expect(curve[1]).toBe(1);
+    expect(curve[7]).toBe(1);
+  });
+
+  it('DeckBuilderPage dims unowned cards, blocks adding unowned cards, and supports Auto-Build Starter Deck', async () => {
+    await seedAuthenticatedUser({ gold: 0, welcome_packs_remaining: 0, pity_counter: 8 });
+
+    // Build 15 owned cards x2 = 30 legal cards
+    const ownedCards = [
+      { card_id: 'fire_01', normal_count: 1, golden_count: 1 },
+      { card_id: 'fire_02', normal_count: 2, golden_count: 0 },
+      { card_id: 'neutral_01', normal_count: 2, golden_count: 0 },
+    ];
+
+    const autoDeckCards = Array.from({ length: 30 }, (_, i) => ({
+      card_id: i < 15 ? 'fire_01' : 'neutral_01',
+      finish: 'normal' as const,
+    }));
+
+    const autoDeckResponse: DeckResponse = {
+      id: 42,
+      name: 'Fire Starter Deck',
+      hero_class: 'fire',
+      cards: autoDeckCards,
+      created_at: 1735200100,
+      updated_at: 1735200100,
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJson(200, {
+          cards: ownedCards,
+          gold: 0,
+          welcome_packs_remaining: 0,
+          pity_counter: 8,
+          starter_class: 'fire',
+          quests: [],
+        }),
+      )
+      .mockResolvedValueOnce(mockJson(200, { decks: [] }))
+      .mockResolvedValueOnce(mockJson(201, autoDeckResponse));
+
+    render(<DeckBuilderPage fetchImpl={fetchMock as unknown as typeof fetch} />);
+
+    // All 9 class tabs rendered
+    expect(STARTER_CLASS_OPTIONS).toHaveLength(9);
+    await waitFor(() => {
+      expect(screen.getByTestId('collection-card-fire_01')).toBeTruthy();
+    });
+
+    // Owned card displays Normal & Golden counts
+    expect(screen.getByTestId('owned-normal-fire_01').textContent).toContain('1');
+    expect(screen.getByTestId('owned-golden-fire_01').textContent).toContain('1');
+
+    // Unowned card (fire_03) is dimmed and strictly non-addable
+    const unownedCard = screen.getByTestId('collection-card-fire_03');
+    expect(unownedCard.getAttribute('data-unowned')).toBe('true');
+    expect(screen.getByTestId('unowned-badge-fire_03')).toBeTruthy();
+    fireEvent.click(unownedCard.querySelector('[data-testid="card-view-fire_03"]')!);
+    expect(screen.getByTestId('deck-card-count').textContent).toBe('0 / 30');
+
+    // Add owned Normal + Golden of fire_01
+    fireEvent.click(screen.getByTestId('add-normal-fire_01'));
+    expect(screen.getByTestId('deck-card-count').textContent).toBe('1 / 30');
+    expect((screen.getByTestId('add-normal-fire_01') as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByTestId('add-golden-fire_01'));
+    expect(screen.getByTestId('deck-card-count').textContent).toBe('2 / 30');
+    expect((screen.getByTestId('add-golden-fire_01') as HTMLButtonElement).disabled).toBe(true);
+
+    // Auto-Build Starter Deck populates 30/30
+    fireEvent.click(screen.getByTestId('auto-starter-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('deck-card-count').textContent).toBe('30 / 30');
+    });
+    expect(screen.getByTestId('deck-status-toast').textContent).toContain('Fire Starter Deck');
+    expect((screen.getByTestId('save-deck-button') as HTMLButtonElement).disabled).toBe(false);
+  });
+});

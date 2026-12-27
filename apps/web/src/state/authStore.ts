@@ -414,6 +414,18 @@ export function acknowledgeSecretKey(): void {
   }
 }
 
+export function syncAccountEconomy(
+  patch: Partial<Pick<AccountSummary, 'gold' | 'welcome_packs_remaining' | 'pity_counter'>>,
+): void {
+  if (!state.account) return;
+  setState({
+    account: {
+      ...state.account,
+      ...patch,
+    },
+  });
+}
+
 export function logoutTrainer(): void {
   writeStoredSessionToken(null);
   setState({
