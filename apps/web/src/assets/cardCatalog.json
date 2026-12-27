@@ -1,0 +1,3323 @@
+[
+  {
+    "cardId": "esper_01",
+    "name": "Abra",
+    "dexId": 63,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 1 damage to a target.",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "cardId": "esper_02",
+    "name": "Kadabra",
+    "dexId": 64,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "SpellDamage"
+    ],
+    "text": "Spell Damage +1.",
+    "attack": 2,
+    "health": 2,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "esper_03",
+    "name": "Drowzee",
+    "dexId": 96,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [
+      "Freeze"
+    ],
+    "text": "Deal 3 damage and Freeze the target."
+  },
+  {
+    "cardId": "esper_04",
+    "name": "Hypno",
+    "dexId": 97,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry",
+      "Freeze"
+    ],
+    "text": "Battlecry: Freeze an enemy.",
+    "attack": 3,
+    "health": 5
+  },
+  {
+    "cardId": "esper_05",
+    "name": "Natu",
+    "dexId": 177,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Draw 2 cards."
+  },
+  {
+    "cardId": "esper_06",
+    "name": "Ralts",
+    "dexId": 280,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Discover"
+    ],
+    "text": "Battlecry: Discover an Esper card.",
+    "attack": 1,
+    "health": 3
+  },
+  {
+    "cardId": "esper_07",
+    "name": "Mr. Mime",
+    "dexId": 122,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 3,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When an enemy attacks, gain 6 Armor."
+  },
+  {
+    "cardId": "esper_08",
+    "name": "Xatu",
+    "dexId": 178,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Deal 6 damage to a target."
+  },
+  {
+    "cardId": "esper_09",
+    "name": "Espeon",
+    "dexId": 196,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "SpellDamage",
+      "Battlecry"
+    ],
+    "text": "Spell Damage +1. Battlecry: Draw a card.",
+    "attack": 3,
+    "health": 3,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "esper_10",
+    "name": "Kirlia",
+    "dexId": 281,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [
+      "Freeze"
+    ],
+    "text": "Freeze all enemies."
+  },
+  {
+    "cardId": "esper_11",
+    "name": "Alakazam",
+    "dexId": 65,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "SpellDamage",
+      "Battlecry"
+    ],
+    "text": "Spell Damage +2. Battlecry: Deal 2 damage.",
+    "attack": 4,
+    "health": 5,
+    "spellDamage": 2
+  },
+  {
+    "cardId": "esper_12",
+    "name": "Gardevoir",
+    "dexId": 282,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [],
+    "text": "Deal 4 damage to all enemy minions."
+  },
+  {
+    "cardId": "esper_13",
+    "name": "Reuniclus",
+    "dexId": 579,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 4 Armor and draw a card.",
+    "attack": 4,
+    "health": 7
+  },
+  {
+    "cardId": "esper_14",
+    "name": "Mew",
+    "dexId": 151,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Battlecry",
+      "Discover"
+    ],
+    "text": "Battlecry: Discover a card and draw a card.",
+    "attack": 5,
+    "health": 5
+  },
+  {
+    "cardId": "esper_15",
+    "name": "Deoxys",
+    "dexId": 386,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "SpellDamage",
+      "Battlecry"
+    ],
+    "text": "Spell Damage +2. Battlecry: Deal 4 damage to all enemies.",
+    "attack": 7,
+    "health": 7,
+    "spellDamage": 2
+  },
+  {
+    "cardId": "steel_rock_01",
+    "name": "Geodude",
+    "dexId": 74,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 1,
+    "health": 3
+  },
+  {
+    "cardId": "steel_rock_02",
+    "name": "Graveler",
+    "dexId": 75,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 2 Armor.",
+    "attack": 2,
+    "health": 5
+  },
+  {
+    "cardId": "steel_rock_03",
+    "name": "Onix",
+    "dexId": 95,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 2,
+    "health": 7
+  },
+  {
+    "cardId": "steel_rock_04",
+    "name": "Aron",
+    "dexId": 304,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Deal 1 damage to all minions."
+  },
+  {
+    "cardId": "steel_rock_05",
+    "name": "Lairon",
+    "dexId": 305,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Common",
+    "kind": "Weapon",
+    "cost": 3,
+    "keywords": [],
+    "text": "Equip a 3/2 Iron Blade.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "steel_rock_06",
+    "name": "Beldum",
+    "dexId": 374,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Gain 5 Armor. Draw a card."
+  },
+  {
+    "cardId": "steel_rock_07",
+    "name": "Golem",
+    "dexId": 76,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Taunt",
+      "Deathrattle"
+    ],
+    "text": "Taunt. Deathrattle: Deal 1 damage to all minions.",
+    "attack": 4,
+    "health": 7
+  },
+  {
+    "cardId": "steel_rock_08",
+    "name": "Skarmory",
+    "dexId": 227,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "steel_rock_09",
+    "name": "Metang",
+    "dexId": 375,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Rare",
+    "kind": "Weapon",
+    "cost": 5,
+    "keywords": [],
+    "text": "Equip a 5/2 Meteor Hammer.",
+    "attack": 5,
+    "health": 2
+  },
+  {
+    "cardId": "steel_rock_10",
+    "name": "Gigalith",
+    "dexId": 526,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 4 Armor.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "steel_rock_11",
+    "name": "Steelix",
+    "dexId": 208,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 5 Armor.",
+    "attack": 5,
+    "health": 9
+  },
+  {
+    "cardId": "steel_rock_12",
+    "name": "Aggron",
+    "dexId": 306,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Destroy a target enemy minion."
+  },
+  {
+    "cardId": "steel_rock_13",
+    "name": "Tyranitar",
+    "dexId": 248,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Rush. Battlecry: Deal 2 damage to all enemy minions.",
+    "attack": 7,
+    "health": 8
+  },
+  {
+    "cardId": "steel_rock_14",
+    "name": "Registeel",
+    "dexId": 379,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "DivineShield",
+      "Battlecry"
+    ],
+    "text": "Taunt. Divine Shield. Battlecry: Gain 8 Armor.",
+    "attack": 4,
+    "health": 10
+  },
+  {
+    "cardId": "steel_rock_15",
+    "name": "Jirachi",
+    "dexId": 385,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Battlecry",
+      "Discover"
+    ],
+    "text": "Battlecry: Discover a SteelRock card and gain 6 Armor.",
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "fire_01",
+    "name": "Charmander",
+    "dexId": 4,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 1 damage to the enemy hero.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "fire_02",
+    "name": "Charmeleon",
+    "dexId": 5,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "fire_03",
+    "name": "Vulpix",
+    "dexId": 37,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Deal 3 damage to a target."
+  },
+  {
+    "cardId": "fire_04",
+    "name": "Growlithe",
+    "dexId": 58,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "fire_05",
+    "name": "Ponyta",
+    "dexId": 77,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "fire_06",
+    "name": "Cyndaquil",
+    "dexId": 155,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Deal 5 damage to the enemy hero."
+  },
+  {
+    "cardId": "fire_07",
+    "name": "Ninetales",
+    "dexId": 38,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 2,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When an enemy attacks, deal 2 damage to all enemies."
+  },
+  {
+    "cardId": "fire_08",
+    "name": "Rapidash",
+    "dexId": 78,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 5,
+    "health": 3
+  },
+  {
+    "cardId": "fire_09",
+    "name": "Magmar",
+    "dexId": 126,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 2 damage to a target.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "fire_10",
+    "name": "Flareon",
+    "dexId": 136,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Rare",
+    "kind": "Weapon",
+    "cost": 3,
+    "keywords": [],
+    "text": "Equip a 3/2 Flame Fang.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "fire_11",
+    "name": "Arcanine",
+    "dexId": 59,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Rush. Battlecry: Deal 3 damage to the enemy hero.",
+    "attack": 6,
+    "health": 5
+  },
+  {
+    "cardId": "fire_12",
+    "name": "Typhlosion",
+    "dexId": 157,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Deal 3 damage to all enemies."
+  },
+  {
+    "cardId": "fire_13",
+    "name": "Blaziken",
+    "dexId": 257,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Charge",
+      "Windfury"
+    ],
+    "text": "Charge. Windfury.",
+    "attack": 6,
+    "health": 4
+  },
+  {
+    "cardId": "fire_14",
+    "name": "Moltres",
+    "dexId": 146,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 4 damage to all enemies.",
+    "attack": 7,
+    "health": 6
+  },
+  {
+    "cardId": "fire_15",
+    "name": "Entei",
+    "dexId": 244,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "Charge",
+      "Battlecry"
+    ],
+    "text": "Charge. Battlecry: Deal 3 damage to the enemy hero.",
+    "attack": 8,
+    "health": 8
+  },
+  {
+    "cardId": "electric_01",
+    "name": "Magnemite",
+    "dexId": 81,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "DivineShield",
+      "Taunt"
+    ],
+    "text": "Divine Shield. Taunt.",
+    "attack": 1,
+    "health": 1
+  },
+  {
+    "cardId": "electric_02",
+    "name": "Voltorb",
+    "dexId": 100,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Give a friendly minion +2/+2."
+  },
+  {
+    "cardId": "electric_03",
+    "name": "Mareep",
+    "dexId": 179,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "DivineShield"
+    ],
+    "text": "Divine Shield.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "electric_04",
+    "name": "Flaaffy",
+    "dexId": 180,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Summon three 1/1 Pichu tokens."
+  },
+  {
+    "cardId": "electric_05",
+    "name": "Electrike",
+    "dexId": 309,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Give a friendly minion +1/+1.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "electric_06",
+    "name": "Shinx",
+    "dexId": 403,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "DivineShield"
+    ],
+    "text": "Divine Shield.",
+    "attack": 3,
+    "health": 3
+  },
+  {
+    "cardId": "electric_07",
+    "name": "Raichu",
+    "dexId": 26,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Rare",
+    "kind": "Weapon",
+    "cost": 4,
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal. Equip a 4/2 Volt Blade.",
+    "attack": 4,
+    "health": 2
+  },
+  {
+    "cardId": "electric_08",
+    "name": "Magneton",
+    "dexId": 82,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Give a friendly minion +4/+4 and Divine Shield."
+  },
+  {
+    "cardId": "electric_09",
+    "name": "Electrode",
+    "dexId": 101,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 1,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When an enemy attacks, summon a 1/1 Pichu."
+  },
+  {
+    "cardId": "electric_10",
+    "name": "Electabuzz",
+    "dexId": 125,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Summon a 1/1 Pichu.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "electric_11",
+    "name": "Jolteon",
+    "dexId": 135,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Charge",
+      "DivineShield"
+    ],
+    "text": "Charge. Divine Shield.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "electric_12",
+    "name": "Ampharos",
+    "dexId": 181,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Give all friendly minions +2/+2."
+  },
+  {
+    "cardId": "electric_13",
+    "name": "Luxray",
+    "dexId": 405,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "DivineShield",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Battlecry: Give all friendly minions +1/+1.",
+    "attack": 5,
+    "health": 6
+  },
+  {
+    "cardId": "electric_14",
+    "name": "Zapdos",
+    "dexId": 145,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "DivineShield",
+      "Taunt",
+      "Deathrattle"
+    ],
+    "text": "Divine Shield. Taunt. Deathrattle: Equip a 5/3 Thunder Lance.",
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "electric_15",
+    "name": "Raikou",
+    "dexId": 243,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "DivineShield",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Battlecry: Summon two 1/1 Pichus and give all friendly minions +1/+1.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "fairy_01",
+    "name": "Clefairy",
+    "dexId": 35,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Restore 2 Health to a target.",
+    "attack": 1,
+    "health": 3
+  },
+  {
+    "cardId": "fairy_02",
+    "name": "Jigglypuff",
+    "dexId": 39,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Give a friendly minion +0/+2. Draw a card."
+  },
+  {
+    "cardId": "fairy_03",
+    "name": "Cleffa",
+    "dexId": 173,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal.",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "cardId": "fairy_04",
+    "name": "Igglybuff",
+    "dexId": 174,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [
+      "Silence"
+    ],
+    "text": "Silence an enemy minion. Draw a card."
+  },
+  {
+    "cardId": "fairy_05",
+    "name": "Togepi",
+    "dexId": 175,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Restore 3 Health to your hero.",
+    "attack": 1,
+    "health": 4
+  },
+  {
+    "cardId": "fairy_06",
+    "name": "Snubbull",
+    "dexId": 209,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Give a friendly minion +0/+3.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "fairy_07",
+    "name": "Clefable",
+    "dexId": 36,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Destroy a target enemy minion."
+  },
+  {
+    "cardId": "fairy_08",
+    "name": "Wigglytuff",
+    "dexId": 40,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Restore 3 Health to all friendly characters.",
+    "attack": 3,
+    "health": 6
+  },
+  {
+    "cardId": "fairy_09",
+    "name": "Togetic",
+    "dexId": 176,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Lifesteal. Battlecry: Draw a card.",
+    "attack": 3,
+    "health": 5
+  },
+  {
+    "cardId": "fairy_10",
+    "name": "Granbull",
+    "dexId": 210,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Deal 2 damage to all enemy minions and restore 2 Health to all friendly characters."
+  },
+  {
+    "cardId": "fairy_11",
+    "name": "Togekiss",
+    "dexId": 468,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "DivineShield",
+      "Lifesteal"
+    ],
+    "text": "Divine Shield. Lifesteal.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "fairy_12",
+    "name": "Florges",
+    "dexId": 671,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 6,
+    "keywords": [],
+    "text": "Restore 8 Health to all friendly characters."
+  },
+  {
+    "cardId": "fairy_13",
+    "name": "Mimikyu",
+    "dexId": 778,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "DivineShield",
+      "Battlecry",
+      "Silence"
+    ],
+    "text": "Divine Shield. Battlecry: Silence an enemy minion.",
+    "attack": 4,
+    "health": 5
+  },
+  {
+    "cardId": "fairy_14",
+    "name": "Xerneas",
+    "dexId": 716,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Restore 6 Health to all friendly characters and give them +1/+2.",
+    "attack": 6,
+    "health": 9
+  },
+  {
+    "cardId": "fairy_15",
+    "name": "Diancie",
+    "dexId": 719,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "DivineShield",
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Lifesteal. Battlecry: Discover a Fairy card.",
+    "attack": 5,
+    "health": 8
+  },
+  {
+    "cardId": "dark_poison_01",
+    "name": "Ekans",
+    "dexId": 23,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [
+      "Combo"
+    ],
+    "text": "Deal 2 damage. Combo: Deal 2 more damage."
+  },
+  {
+    "cardId": "dark_poison_02",
+    "name": "Zubat",
+    "dexId": 41,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Stealth"
+    ],
+    "text": "Stealth.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "dark_poison_03",
+    "name": "Grimer",
+    "dexId": 88,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Poisonous"
+    ],
+    "text": "Poisonous.",
+    "attack": 1,
+    "health": 3
+  },
+  {
+    "cardId": "dark_poison_04",
+    "name": "Koffing",
+    "dexId": 109,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Deal 1 damage to all enemy minions. Draw a card."
+  },
+  {
+    "cardId": "dark_poison_05",
+    "name": "Murkrow",
+    "dexId": 198,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Stealth"
+    ],
+    "text": "Stealth.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "dark_poison_06",
+    "name": "Sneasel",
+    "dexId": 215,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Combo"
+    ],
+    "text": "Combo: Deal 2 damage.",
+    "attack": 3,
+    "health": 3
+  },
+  {
+    "cardId": "dark_poison_07",
+    "name": "Arbok",
+    "dexId": 24,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Poisonous",
+      "Rush"
+    ],
+    "text": "Poisonous. Rush.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "dark_poison_08",
+    "name": "Muk",
+    "dexId": 89,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Poisonous",
+      "Taunt"
+    ],
+    "text": "Poisonous. Taunt.",
+    "attack": 4,
+    "health": 6
+  },
+  {
+    "cardId": "dark_poison_09",
+    "name": "Weezing",
+    "dexId": 110,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Destroy a target enemy minion."
+  },
+  {
+    "cardId": "dark_poison_10",
+    "name": "Umbreon",
+    "dexId": 197,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Rare",
+    "kind": "Weapon",
+    "cost": 4,
+    "keywords": [],
+    "text": "Equip a 3/4 Night Blade.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "dark_poison_11",
+    "name": "Crobat",
+    "dexId": 169,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Poison",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Stealth",
+      "Combo"
+    ],
+    "text": "Stealth. Combo: Draw 2 cards.",
+    "attack": 5,
+    "health": 4
+  },
+  {
+    "cardId": "dark_poison_12",
+    "name": "Absol",
+    "dexId": 359,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Stealth",
+      "Battlecry"
+    ],
+    "text": "Stealth. Battlecry: Deal 2 damage to the enemy hero.",
+    "attack": 5,
+    "health": 3
+  },
+  {
+    "cardId": "dark_poison_13",
+    "name": "Weavile",
+    "dexId": 461,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Rush",
+      "Combo"
+    ],
+    "text": "Rush. Combo: Destroy a target enemy minion.",
+    "attack": 5,
+    "health": 4
+  },
+  {
+    "cardId": "dark_poison_14",
+    "name": "Darkrai",
+    "dexId": 491,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Stealth",
+      "Battlecry"
+    ],
+    "text": "Stealth. Battlecry: Deal 3 damage to all enemy minions and Freeze them.",
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "dark_poison_15",
+    "name": "Yveltal",
+    "dexId": 717,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Lifesteal. Battlecry: Destroy a target enemy minion and draw a card.",
+    "attack": 7,
+    "health": 6
+  },
+  {
+    "cardId": "water_01",
+    "name": "Squirtle",
+    "dexId": 7,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [
+      "Overload"
+    ],
+    "text": "Deal 3 damage. Overload: (1)."
+  },
+  {
+    "cardId": "water_02",
+    "name": "Wartortle",
+    "dexId": 8,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "water_03",
+    "name": "Psyduck",
+    "dexId": 54,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "SpellDamage"
+    ],
+    "text": "Spell Damage +1.",
+    "attack": 2,
+    "health": 2,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "water_04",
+    "name": "Staryu",
+    "dexId": 120,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Summon a 0/2 Poliwag Totem.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "water_05",
+    "name": "Magikarp",
+    "dexId": 129,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Deathrattle"
+    ],
+    "text": "Deathrattle: Draw a card.",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "cardId": "water_06",
+    "name": "Totodile",
+    "dexId": 158,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Overload"
+    ],
+    "text": "Overload: (1).",
+    "attack": 3,
+    "health": 3
+  },
+  {
+    "cardId": "water_07",
+    "name": "Golduck",
+    "dexId": 55,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [
+      "Overload"
+    ],
+    "text": "Deal 3 damage to all enemy minions. Overload: (2)."
+  },
+  {
+    "cardId": "water_08",
+    "name": "Starmie",
+    "dexId": 121,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Windfury",
+      "SpellDamage"
+    ],
+    "text": "Windfury. Spell Damage +1.",
+    "attack": 3,
+    "health": 4,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "water_09",
+    "name": "Lapras",
+    "dexId": 131,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Taunt",
+      "Freeze",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Freeze an enemy.",
+    "attack": 4,
+    "health": 6
+  },
+  {
+    "cardId": "water_10",
+    "name": "Vaporeon",
+    "dexId": 134,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Restore 6 Health to a target."
+  },
+  {
+    "cardId": "water_11",
+    "name": "Blastoise",
+    "dexId": 9,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Deal 3 damage to a target.",
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "water_12",
+    "name": "Feraligatr",
+    "dexId": 160,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Epic",
+    "kind": "Weapon",
+    "cost": 5,
+    "keywords": [
+      "Windfury"
+    ],
+    "text": "Windfury. Equip a 2/6 Hydro Hammer.",
+    "attack": 2,
+    "health": 6
+  },
+  {
+    "cardId": "water_13",
+    "name": "Milotic",
+    "dexId": 350,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Restore 5 Health to all friendly characters.",
+    "attack": 4,
+    "health": 8
+  },
+  {
+    "cardId": "water_14",
+    "name": "Suicune",
+    "dexId": 245,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Charge",
+      "Windfury",
+      "DivineShield",
+      "Taunt"
+    ],
+    "text": "Charge. Windfury. Divine Shield. Taunt.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "water_15",
+    "name": "Kyogre",
+    "dexId": 382,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 10,
+    "keywords": [
+      "Battlecry",
+      "Overload"
+    ],
+    "text": "Battlecry: Deal 4 damage to all enemies and summon a Horsea Totem. Overload: (2).",
+    "attack": 8,
+    "health": 9
+  },
+  {
+    "cardId": "ghost_01",
+    "name": "Gastly",
+    "dexId": 92,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 2 damage to your hero.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "ghost_02",
+    "name": "Haunter",
+    "dexId": 93,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Stealth"
+    ],
+    "text": "Stealth.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "ghost_03",
+    "name": "Misdreavus",
+    "dexId": 200,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Deal 2 damage to a target and restore 2 Health to your hero."
+  },
+  {
+    "cardId": "ghost_04",
+    "name": "Shuppet",
+    "dexId": 353,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Deathrattle"
+    ],
+    "text": "Deathrattle: Draw a card.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "ghost_05",
+    "name": "Duskull",
+    "dexId": 355,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 1,
+    "health": 3
+  },
+  {
+    "cardId": "ghost_06",
+    "name": "Litwick",
+    "dexId": 607,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Deal 3 damage to all minions."
+  },
+  {
+    "cardId": "ghost_07",
+    "name": "Banette",
+    "dexId": 354,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "ghost_08",
+    "name": "Dusclops",
+    "dexId": 356,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Taunt",
+      "Lifesteal"
+    ],
+    "text": "Taunt. Lifesteal.",
+    "attack": 4,
+    "health": 6
+  },
+  {
+    "cardId": "ghost_09",
+    "name": "Drifblim",
+    "dexId": 426,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Deathrattle"
+    ],
+    "text": "Deathrattle: Deal 2 damage to all enemies.",
+    "attack": 3,
+    "health": 5
+  },
+  {
+    "cardId": "ghost_10",
+    "name": "Lampent",
+    "dexId": 608,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Draw 2 cards and take 2 damage."
+  },
+  {
+    "cardId": "ghost_11",
+    "name": "Mismagius",
+    "dexId": 429,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 6,
+    "keywords": [],
+    "text": "Destroy a target enemy minion and restore 3 Health to your hero."
+  },
+  {
+    "cardId": "ghost_12",
+    "name": "Dusknoir",
+    "dexId": 477,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Taunt. Lifesteal. Battlecry: Deal 2 damage to all enemy minions.",
+    "attack": 5,
+    "health": 8
+  },
+  {
+    "cardId": "ghost_13",
+    "name": "Chandelure",
+    "dexId": 609,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "SpellDamage",
+      "Lifesteal"
+    ],
+    "text": "Spell Damage +2. Lifesteal.",
+    "attack": 5,
+    "health": 5,
+    "spellDamage": 2
+  },
+  {
+    "cardId": "ghost_14",
+    "name": "Giratina",
+    "dexId": 487,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Lifesteal. Battlecry: Deal 3 damage to all minions and draw 2 cards.",
+    "attack": 8,
+    "health": 8
+  },
+  {
+    "cardId": "ghost_15",
+    "name": "Marshadow",
+    "dexId": 802,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Stealth",
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Stealth. Rush. Battlecry: Destroy a target enemy minion.",
+    "attack": 6,
+    "health": 5
+  },
+  {
+    "cardId": "grass_01",
+    "name": "Bulbasaur",
+    "dexId": 1,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Gain 1 Mana Crystal this turn only."
+  },
+  {
+    "cardId": "grass_02",
+    "name": "Ivysaur",
+    "dexId": 2,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Gain an empty Mana Crystal."
+  },
+  {
+    "cardId": "grass_03",
+    "name": "Oddish",
+    "dexId": 43,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Restore 1 Health to your hero.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "grass_04",
+    "name": "Gloom",
+    "dexId": 44,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [
+      "ChooseOne"
+    ],
+    "text": "Choose One: Deal 3 damage; or Deal 1 damage and draw a card."
+  },
+  {
+    "cardId": "grass_05",
+    "name": "Bellsprout",
+    "dexId": 69,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "ChooseOne"
+    ],
+    "text": "Choose One: Give all friendly minions +1/+1; or Gain 3 Armor.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "grass_06",
+    "name": "Chikorita",
+    "dexId": 152,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 2 Armor.",
+    "attack": 2,
+    "health": 4
+  },
+  {
+    "cardId": "grass_07",
+    "name": "Vileplume",
+    "dexId": 45,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Deal 4 damage to a target and 1 damage to all enemy minions."
+  },
+  {
+    "cardId": "grass_08",
+    "name": "Victreebel",
+    "dexId": 71,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Poisonous",
+      "Rush"
+    ],
+    "text": "Poisonous. Rush.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "grass_09",
+    "name": "Exeggutor",
+    "dexId": 103,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Taunt",
+      "ChooseOne"
+    ],
+    "text": "Taunt. Choose One: Gain 4 Armor; or Draw a card.",
+    "attack": 4,
+    "health": 6
+  },
+  {
+    "cardId": "grass_10",
+    "name": "Tangela",
+    "dexId": 114,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 3,
+    "health": 6
+  },
+  {
+    "cardId": "grass_11",
+    "name": "Meganium",
+    "dexId": 154,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "ChooseOne"
+    ],
+    "text": "Taunt. Choose One: Restore 5 Health to all friendly characters; or Draw 2 cards.",
+    "attack": 5,
+    "health": 8
+  },
+  {
+    "cardId": "grass_12",
+    "name": "Sceptile",
+    "dexId": 254,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Charge",
+      "ChooseOne"
+    ],
+    "text": "Charge. Choose One: Give all friendly minions +1/+1; or Deal 2 damage.",
+    "attack": 6,
+    "health": 4
+  },
+  {
+    "cardId": "grass_13",
+    "name": "Leafeon",
+    "dexId": 470,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Give all friendly minions +2/+2 and gain 3 Armor."
+  },
+  {
+    "cardId": "grass_14",
+    "name": "Celebi",
+    "dexId": 251,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Battlecry",
+      "ChooseOne"
+    ],
+    "text": "Choose One: Gain 2 Mana Crystals and draw 2 cards; or Restore 8 Health to all friendly characters.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "grass_15",
+    "name": "Shaymin",
+    "dexId": 492,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Give all friendly minions +2/+2 and restore 4 Health to your hero.",
+    "attack": 4,
+    "health": 6
+  },
+  {
+    "cardId": "neutral_01",
+    "name": "Caterpie",
+    "dexId": 10,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [],
+    "text": "A nimble Bug minion.",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_02",
+    "name": "Metapod",
+    "dexId": 11,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 0,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_03",
+    "name": "Weedle",
+    "dexId": 13,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Poisonous"
+    ],
+    "text": "Poisonous.",
+    "attack": 1,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_04",
+    "name": "Pidgey",
+    "dexId": 16,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_05",
+    "name": "Pidgeotto",
+    "dexId": 17,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 3,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_06",
+    "name": "Rattata",
+    "dexId": 19,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Deathrattle"
+    ],
+    "text": "Deathrattle: Deal 1 damage to the enemy hero.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_07",
+    "name": "Raticate",
+    "dexId": 20,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 4,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_08",
+    "name": "Spearow",
+    "dexId": 21,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [],
+    "text": "A fierce Flying attacker.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_09",
+    "name": "Sandshrew",
+    "dexId": 27,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_10",
+    "name": "Nidoran-F",
+    "dexId": 29,
+    "heroClass": "Neutral",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Give a friendly minion +0/+1.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_11",
+    "name": "Nidoran-M",
+    "dexId": 32,
+    "heroClass": "Neutral",
+    "pokemonType": "Poison",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Give a friendly minion +1/+0.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_12",
+    "name": "Paras",
+    "dexId": 46,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_13",
+    "name": "Venonat",
+    "dexId": 48,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "SpellDamage"
+    ],
+    "text": "Spell Damage +1.",
+    "attack": 1,
+    "health": 3,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "neutral_14",
+    "name": "Diglett",
+    "dexId": 50,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Stealth"
+    ],
+    "text": "Stealth.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_15",
+    "name": "Meowth",
+    "dexId": 52,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Gain 1 Mana Crystal this turn only.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_16",
+    "name": "Mankey",
+    "dexId": 56,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_17",
+    "name": "Machop",
+    "dexId": 66,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [],
+    "text": "A sturdy Fighting brawler.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_18",
+    "name": "Machoke",
+    "dexId": 67,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [],
+    "text": "A powerhouse Fighting minion.",
+    "attack": 4,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_19",
+    "name": "Farfetchd",
+    "dexId": 83,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_20",
+    "name": "Doduo",
+    "dexId": 84,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Windfury"
+    ],
+    "text": "Windfury.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_21",
+    "name": "Seel",
+    "dexId": 86,
+    "heroClass": "Neutral",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Restore 2 Health to your hero.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_22",
+    "name": "Cubone",
+    "dexId": 104,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Deathrattle"
+    ],
+    "text": "Deathrattle: Draw a card.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_23",
+    "name": "Rhyhorn",
+    "dexId": 111,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt.",
+    "attack": 3,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_24",
+    "name": "Goldeen",
+    "dexId": 118,
+    "heroClass": "Neutral",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 1 damage.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_25",
+    "name": "Eevee",
+    "dexId": 133,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry",
+      "Discover"
+    ],
+    "text": "Battlecry: Discover a card.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_26",
+    "name": "Dratini",
+    "dexId": 147,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Draw a card.",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_27",
+    "name": "Sentret",
+    "dexId": 161,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 1,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Gain 1 Armor.",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_28",
+    "name": "Hoothoot",
+    "dexId": 163,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry",
+      "Silence"
+    ],
+    "text": "Battlecry: Silence an enemy minion.",
+    "attack": 2,
+    "health": 1
+  },
+  {
+    "cardId": "neutral_29",
+    "name": "Swinub",
+    "dexId": 220,
+    "heroClass": "Neutral",
+    "pokemonType": "Ice",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 2,
+    "keywords": [
+      "Battlecry",
+      "Freeze"
+    ],
+    "text": "Battlecry: Freeze an enemy.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_30",
+    "name": "Phanpy",
+    "dexId": 231,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 2 Armor.",
+    "attack": 2,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_31",
+    "name": "Bagon",
+    "dexId": 371,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [],
+    "text": "An eager Dragon hatchling.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_32",
+    "name": "Gible",
+    "dexId": 443,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Common",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 1 damage.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_33",
+    "name": "Butterfree",
+    "dexId": 12,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "SpellDamage",
+      "Battlecry"
+    ],
+    "text": "Spell Damage +1. Battlecry: Draw a card.",
+    "attack": 3,
+    "health": 4,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "neutral_34",
+    "name": "Beedrill",
+    "dexId": 15,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Poisonous",
+      "Rush"
+    ],
+    "text": "Poisonous. Rush.",
+    "attack": 3,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_35",
+    "name": "Pidgeot",
+    "dexId": 18,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Rush",
+      "DivineShield"
+    ],
+    "text": "Rush. Divine Shield.",
+    "attack": 5,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_36",
+    "name": "Fearow",
+    "dexId": 22,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_37",
+    "name": "Sandslash",
+    "dexId": 28,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Deal 1 damage to all enemy minions.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_38",
+    "name": "Dugtrio",
+    "dexId": 51,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Stealth",
+      "Battlecry"
+    ],
+    "text": "Stealth. Battlecry: Deal 2 damage.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_39",
+    "name": "Persian",
+    "dexId": 53,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Stealth",
+      "Battlecry"
+    ],
+    "text": "Stealth. Battlecry: Gain 1 Mana Crystal this turn.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_40",
+    "name": "Primeape",
+    "dexId": 57,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 5,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_41",
+    "name": "Dodrio",
+    "dexId": 85,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Windfury"
+    ],
+    "text": "Windfury.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_42",
+    "name": "Dewgong",
+    "dexId": 87,
+    "heroClass": "Neutral",
+    "pokemonType": "Ice",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry",
+      "Freeze"
+    ],
+    "text": "Battlecry: Deal 2 damage and Freeze the target.",
+    "attack": 3,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_43",
+    "name": "Marowak",
+    "dexId": 105,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 2 damage to a target.",
+    "attack": 4,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_44",
+    "name": "Hitmonlee",
+    "dexId": 106,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Rush. Battlecry: Deal 2 damage to a target.",
+    "attack": 5,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_45",
+    "name": "Hitmonchan",
+    "dexId": 107,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Windfury",
+      "DivineShield"
+    ],
+    "text": "Windfury. Divine Shield.",
+    "attack": 4,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_46",
+    "name": "Chansey",
+    "dexId": 113,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Restore 4 Health to your hero.",
+    "attack": 2,
+    "health": 8
+  },
+  {
+    "cardId": "neutral_47",
+    "name": "Kangaskhan",
+    "dexId": 115,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Summon a 1/1 Pichu.",
+    "attack": 4,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_48",
+    "name": "Scyther",
+    "dexId": 123,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Rush",
+      "Stealth"
+    ],
+    "text": "Rush. Stealth.",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "cardId": "neutral_49",
+    "name": "Pinsir",
+    "dexId": 127,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Rush"
+    ],
+    "text": "Rush.",
+    "attack": 6,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_50",
+    "name": "Tauros",
+    "dexId": 128,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 5,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_51",
+    "name": "Ditto",
+    "dexId": 132,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 3,
+    "keywords": [
+      "Battlecry",
+      "Discover"
+    ],
+    "text": "Battlecry: Discover a card.",
+    "attack": 2,
+    "health": 2
+  },
+  {
+    "cardId": "neutral_52",
+    "name": "Dragonair",
+    "dexId": 148,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 5,
+    "keywords": [
+      "SpellDamage",
+      "Battlecry"
+    ],
+    "text": "Spell Damage +1. Battlecry: Draw a card.",
+    "attack": 4,
+    "health": 5,
+    "spellDamage": 1
+  },
+  {
+    "cardId": "neutral_53",
+    "name": "Nidoqueen",
+    "dexId": 31,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Give all friendly minions +1/+1.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_54",
+    "name": "Nidoking",
+    "dexId": 34,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 3 damage to a target.",
+    "attack": 6,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_55",
+    "name": "Machamp",
+    "dexId": 68,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Rush",
+      "Windfury"
+    ],
+    "text": "Rush. Windfury.",
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "neutral_56",
+    "name": "Rhydon",
+    "dexId": 112,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Gain 4 Armor.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_57",
+    "name": "Porygon",
+    "dexId": 137,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry",
+      "Discover"
+    ],
+    "text": "Battlecry: Discover a card and draw a card.",
+    "attack": 3,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_58",
+    "name": "Aerodactyl",
+    "dexId": 142,
+    "heroClass": "Neutral",
+    "pokemonType": "Rock",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Charge",
+      "Battlecry"
+    ],
+    "text": "Charge. Battlecry: Deal 2 damage to the enemy hero.",
+    "attack": 6,
+    "health": 4
+  },
+  {
+    "cardId": "neutral_59",
+    "name": "Snorlax",
+    "dexId": 143,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Restore 4 Health to your hero.",
+    "attack": 5,
+    "health": 10
+  },
+  {
+    "cardId": "neutral_60",
+    "name": "Scizor",
+    "dexId": 212,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "DivineShield",
+      "Rush"
+    ],
+    "text": "Divine Shield. Rush.",
+    "attack": 5,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_61",
+    "name": "Heracross",
+    "dexId": 214,
+    "heroClass": "Neutral",
+    "pokemonType": "Bug",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Charge"
+    ],
+    "text": "Charge.",
+    "attack": 6,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_62",
+    "name": "Flygon",
+    "dexId": 330,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Deal 2 damage to all enemy minions.",
+    "attack": 5,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_63",
+    "name": "Garchomp",
+    "dexId": 445,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Rush. Battlecry: Deal 3 damage to a target.",
+    "attack": 7,
+    "health": 6
+  },
+  {
+    "cardId": "neutral_64",
+    "name": "Lucario",
+    "dexId": 448,
+    "heroClass": "Neutral",
+    "pokemonType": "Fighting",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 6,
+    "keywords": [
+      "DivineShield",
+      "Lifesteal",
+      "Rush"
+    ],
+    "text": "Divine Shield. Lifesteal. Rush.",
+    "attack": 5,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_65",
+    "name": "Mamoswine",
+    "dexId": 473,
+    "heroClass": "Neutral",
+    "pokemonType": "Ice",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt",
+      "Freeze",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Freeze all enemies.",
+    "attack": 6,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_66",
+    "name": "Articuno",
+    "dexId": 144,
+    "heroClass": "Neutral",
+    "pokemonType": "Ice",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Battlecry",
+      "Freeze"
+    ],
+    "text": "Battlecry: Deal 2 damage to all enemies and Freeze them.",
+    "attack": 6,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_67",
+    "name": "Dragonite",
+    "dexId": 149,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "DivineShield",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Battlecry: Deal 3 damage to a target and draw a card.",
+    "attack": 7,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_68",
+    "name": "Lugia",
+    "dexId": 249,
+    "heroClass": "Neutral",
+    "pokemonType": "Psychic",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Restore 6 Health to all friendly characters and gain 5 Armor.",
+    "attack": 6,
+    "health": 10
+  },
+  {
+    "cardId": "neutral_69",
+    "name": "Ho-Oh",
+    "dexId": 250,
+    "heroClass": "Neutral",
+    "pokemonType": "Fire",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Lifesteal. Battlecry: Restore 5 Health to all friendly characters and deal 3 damage to all enemies.",
+    "attack": 7,
+    "health": 8
+  },
+  {
+    "cardId": "neutral_70",
+    "name": "Salamence",
+    "dexId": 373,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 8,
+    "keywords": [
+      "Rush",
+      "Battlecry"
+    ],
+    "text": "Rush. Battlecry: Deal 3 damage to all enemy minions.",
+    "attack": 8,
+    "health": 6
+  },
+  {
+    "cardId": "neutral_71",
+    "name": "Latias",
+    "dexId": 380,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "DivineShield",
+      "Lifesteal",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Lifesteal. Battlecry: Restore 4 Health to your hero.",
+    "attack": 5,
+    "health": 7
+  },
+  {
+    "cardId": "neutral_72",
+    "name": "Latios",
+    "dexId": 381,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Charge",
+      "Battlecry"
+    ],
+    "text": "Charge. Battlecry: Deal 2 damage to the enemy hero.",
+    "attack": 7,
+    "health": 5
+  },
+  {
+    "cardId": "neutral_73",
+    "name": "Groudon",
+    "dexId": 383,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 10,
+    "keywords": [
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Taunt. Battlecry: Deal 4 damage to all minions and gain 6 Armor.",
+    "attack": 9,
+    "health": 9
+  },
+  {
+    "cardId": "neutral_74",
+    "name": "Rayquaza",
+    "dexId": 384,
+    "heroClass": "Neutral",
+    "pokemonType": "Dragon",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 9,
+    "keywords": [
+      "Windfury",
+      "Battlecry"
+    ],
+    "text": "Windfury. Battlecry: Destroy a target enemy minion.",
+    "attack": 8,
+    "health": 8
+  },
+  {
+    "cardId": "neutral_75",
+    "name": "Arceus",
+    "dexId": 493,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Legendary",
+    "kind": "Minion",
+    "cost": 10,
+    "keywords": [
+      "DivineShield",
+      "Taunt",
+      "Battlecry"
+    ],
+    "text": "Divine Shield. Taunt. Battlecry: Give all friendly minions +2/+2, draw 2 cards, and gain 5 Armor.",
+    "attack": 10,
+    "health": 10
+  }
+]
