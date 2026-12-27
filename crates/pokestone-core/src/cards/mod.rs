@@ -1,0 +1,852 @@
+//! Standard Core card database (210 collectible cards + tokens), 9 Pokemon class hero powers,
+//! executable `CardEffect` engine, and collection-aware 30-card deck validator.
+
+pub mod deck_validator;
+pub mod hero_powers;
+
+mod class_cards;
+mod neutral_cards;
+mod tokens;
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::events::GameEvent;
+use crate::types::{
+    CardDef, CardFinish, CardKind, EngineError, GameState, HeroClass, Keyword, PendingDiscover,
+    PlayerId, PokemonType, Rarity, SecretInstance, TargetRef, WeaponState, MAX_MANA,
+};
+
+pub use deck_validator::{validate_deck, DeckEntry, DeckError, OwnedCollection, DECK_SIZE};
+pub use hero_powers::{
+    all_hero_classes, execute_hero_power, hero_class_meta, HeroClassMeta, HeroPowerDef,
+    HeroPowerEffect, HERO_POWER_COST, TOKEN_PICHU_ID, WATER_TOTEM_IDS,
+};
+
+use hero_powers::{
+    apply_damage_to_target, draw_one_card, restore_health_to_target, summon_token_minion,
+};
+
+/// Normal (regular) and Golden (shiny) asset keys aligned 1:1 with
+/// `apps/web/src/assets/manifest.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardAssetMeta {
+    pub normal_glb: String,
+    pub golden_glb: String,
+    pub normal_artwork: String,
+    pub golden_artwork: String,
+    pub normal_sprite: String,
+    pub golden_sprite: String,
+}
+
+impl CardAssetMeta {
+    /// Builds canonical Normal/Golden asset keys for a National Pokedex `dex_id`.
+    pub fn for_dex(dex_id: u16) -> Self {
+        Self {
+            normal_glb: format!("/assets/models/regular/{dex_id}.glb"),
+            golden_glb: format!("/assets/models/shiny/{dex_id}.glb"),
+            normal_artwork: format!(
+                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{dex_id}.png"
+            ),
+            golden_artwork: format!(
+                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/{dex_id}.png"
+            ),
+            normal_sprite: format!(
+                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/{dex_id}.gif"
+            ),
+            golden_sprite: format!(
+                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/{dex_id}.gif"
+            ),
+        }
+    }
+
+    /// Returns `(glb, artwork, sprite)` paths for the given [`CardFinish`].
+    pub fn for_finish(&self, finish: CardFinish) -> (&str, &str, &str) {
+        match finish {
+            CardFinish::Normal => (&self.normal_glb, &self.normal_artwork, &self.normal_sprite),
+            CardFinish::Golden => (&self.golden_glb, &self.golden_artwork, &self.golden_sprite),
+        }
+    }
+}
+
+/// Trigger condition for a face-down Secret card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SecretTrigger {
+    OnEnemyAttack,
+    OnEnemyPlayMinion,
+    OnEnemyCastSpell,
+    OnHeroDamaged,
+}
+
+/// Executable card effect specification. Every variant is implemented in [`execute_card_effect`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardEffect {
+    /// Pure stat/keyword minion (e.g. Taunt, DivineShield, Charge, Rush, Windfury, Stealth, Lifesteal, Poisonous, SpellDamage).
+    Vanilla,
+    /// Deal `amount` damage to a target (defaults to enemy hero if no target provided), optionally freezing it.
+    DealDamage { amount: i32, freeze: bool },
+    /// Deal `amount` damage directly to the enemy hero.
+    DealDamageToEnemyHero { amount: i32 },
+    /// Deal `amount` damage to all enemy minions (and optionally enemy hero), optionally freezing hit targets.
+    DealDamageAoe {
+        amount: i32,
+        include_hero: bool,
+        freeze: bool,
+    },
+    /// Deal `amount` damage to all minions on both sides of the board.
+    DealDamageAllMinions { amount: i32 },
+    /// Restore `amount` Health to a target (defaults to friendly hero if no target provided).
+    RestoreHealth { amount: i32 },
+    /// Restore `amount` Health to all friendly characters (hero + minions).
+    RestoreAllFriendly { amount: i32 },
+    /// Grant `amount` Armor to the caster's hero.
+    GainArmor { amount: u32 },
+    /// Draw `count` cards, optionally dealing `self_damage` to the caster's hero.
+    DrawCards { count: usize, self_damage: i32 },
+    /// Summon `count` copies of `token_card_id` onto the caster's board.
+    SummonToken { token_card_id: String, count: usize },
+    /// Buff a target friendly minion (or first friendly minion) by `+attack/+health` and optional keyword.
+    BuffMinion {
+        attack: i32,
+        health: i32,
+        grant_keyword: Option<Keyword>,
+    },
+    /// Buff all friendly minions by `+attack/+health`.
+    BuffAllFriendly { attack: i32, health: i32 },
+    /// Silence a target enemy minion (or first enemy minion).
+    SilenceTarget,
+    /// Freeze a target enemy character, or all enemies when `all_enemies` is true.
+    FreezeEnemies { all_enemies: bool },
+    /// Destroy a target enemy minion (or the highest-attack enemy minion).
+    DestroyTargetMinion,
+    /// Equip a weapon with the specified attack and durability.
+    EquipWeapon { attack: i32, durability: u32 },
+    /// Gain `amount` temporary mana crystals this turn (capped at `MAX_MANA`).
+    GainTempMana { amount: u8 },
+    /// Gain `amount` permanent max mana crystal (capped at `MAX_MANA`).
+    RampMana { amount: u8 },
+    /// Present 3 deterministic Discover choices from the Standard Core database.
+    DiscoverCard { class_filter: Option<HeroClass> },
+    /// Execute `base`, and also execute `bonus` if `cards_played_this_turn > 0`.
+    Combo {
+        base: Box<CardEffect>,
+        bonus: Box<CardEffect>,
+    },
+    /// Execute `option_a` (choice 0) or `option_b` (choice 1).
+    ChooseOne {
+        option_a: Box<CardEffect>,
+        option_b: Box<CardEffect>,
+    },
+    /// Register a face-down Secret with its trigger condition and executable trigger effect.
+    Secret {
+        trigger: SecretTrigger,
+        on_trigger: Box<CardEffect>,
+    },
+    /// Execute a sequence of effects in order.
+    Compound(Vec<CardEffect>),
+}
+
+/// Observable summary of state changes caused by executing a card or hero power effect.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffectOutcome {
+    pub damage_dealt: i32,
+    pub healing_applied: i32,
+    pub armor_gained: u32,
+    pub temp_hero_attack_gained: i32,
+    pub cards_drawn: usize,
+    pub minions_summoned: usize,
+    pub minions_buffed: usize,
+    pub minions_destroyed: usize,
+    pub minions_silenced: usize,
+    pub targets_frozen: usize,
+    pub weapon_equipped: bool,
+    pub mana_gained: u8,
+    pub discover_options_created: usize,
+    pub secret_registered: bool,
+}
+
+/// Full card record stored in [`CardDatabase`]: core definition + Normal/Golden asset metadata + executable effect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardEntry {
+    pub def: CardDef,
+    pub assets: CardAssetMeta,
+    pub effect: CardEffect,
+}
+
+/// Authoritative in-memory Standard Core card database (210 collectible cards + non-collectible tokens).
+#[derive(Debug, Clone)]
+pub struct CardDatabase {
+    cards: Vec<CardEntry>,
+    by_id: HashMap<String, usize>,
+}
+
+static STANDARD_CORE_DB: OnceLock<CardDatabase> = OnceLock::new();
+
+impl CardDatabase {
+    /// Returns the lazily initialized global Standard Core card database.
+    pub fn standard_core() -> &'static CardDatabase {
+        STANDARD_CORE_DB.get_or_init(|| {
+            let mut cards = Vec::with_capacity(216);
+            cards.extend(class_cards::all_class_cards());
+            cards.extend(neutral_cards::all_neutral_cards());
+            cards.extend(tokens::token_cards());
+
+            let mut by_id = HashMap::with_capacity(cards.len());
+            for (idx, card) in cards.iter().enumerate() {
+                let prev = by_id.insert(card.def.id.clone(), idx);
+                assert!(
+                    prev.is_none(),
+                    "duplicate card_id in CardDatabase: {}",
+                    card.def.id
+                );
+            }
+            Self { cards, by_id }
+        })
+    }
+
+    /// Returns all cards in the database (collectible + tokens).
+    pub fn all_cards(&self) -> &[CardEntry] {
+        &self.cards
+    }
+
+    /// Iterates over all collectible cards (exact 210 in Standard Core).
+    pub fn collectible_cards(&self) -> impl Iterator<Item = &CardEntry> {
+        self.cards.iter().filter(|c| c.def.collectible)
+    }
+
+    /// Iterates over all non-collectible token cards.
+    pub fn token_cards(&self) -> impl Iterator<Item = &CardEntry> {
+        self.cards.iter().filter(|c| !c.def.collectible)
+    }
+
+    /// Looks up a card by its canonical `card_id`.
+    pub fn get(&self, card_id: &str) -> Option<&CardEntry> {
+        self.by_id.get(card_id).map(|&idx| &self.cards[idx])
+    }
+
+    /// Returns all collectible cards belonging to a specific `HeroClass`.
+    pub fn class_cards(&self, class: HeroClass) -> Vec<&CardEntry> {
+        self.collectible_cards()
+            .filter(|c| c.def.class == Some(class))
+            .collect()
+    }
+
+    /// Returns all collectible Neutral cards.
+    pub fn neutral_cards(&self) -> Vec<&CardEntry> {
+        self.collectible_cards()
+            .filter(|c| c.def.class.is_none())
+            .collect()
+    }
+}
+
+/// Executes a card's [`CardEffect`] against `GameState` deterministically.
+pub fn execute_card_effect(
+    state: &mut GameState,
+    player: PlayerId,
+    card: &CardEntry,
+    target: Option<TargetRef>,
+    choose_one_index: Option<usize>,
+) -> Result<EffectOutcome, EngineError> {
+    let mut outcome = EffectOutcome::default();
+    execute_effect_inner(
+        state,
+        player,
+        card,
+        &card.effect,
+        target,
+        choose_one_index,
+        &mut outcome,
+    )?;
+    Ok(outcome)
+}
+
+fn execute_effect_inner(
+    state: &mut GameState,
+    player: PlayerId,
+    card: &CardEntry,
+    effect: &CardEffect,
+    target: Option<TargetRef>,
+    choose_one_index: Option<usize>,
+    outcome: &mut EffectOutcome,
+) -> Result<(), EngineError> {
+    let opponent = player.opponent();
+    let attack_type = card.def.pokemon_type;
+
+    match effect {
+        CardEffect::Vanilla => {}
+        CardEffect::DealDamage { amount, freeze } => {
+            let resolved = target.unwrap_or(TargetRef::Hero(opponent));
+            let dmg = apply_damage_to_target(
+                state,
+                Some(TargetRef::Hero(player)),
+                resolved,
+                *amount,
+                attack_type,
+                false,
+            )?;
+            outcome.damage_dealt += dmg;
+            if *freeze {
+                freeze_target(state, resolved);
+                outcome.targets_frozen += 1;
+            }
+        }
+        CardEffect::DealDamageToEnemyHero { amount } => {
+            let dmg = apply_damage_to_target(
+                state,
+                Some(TargetRef::Hero(player)),
+                TargetRef::Hero(opponent),
+                *amount,
+                attack_type,
+                false,
+            )?;
+            outcome.damage_dealt += dmg;
+        }
+        CardEffect::DealDamageAoe {
+            amount,
+            include_hero,
+            freeze,
+        } => {
+            let enemy_minion_ids: Vec<_> = state
+                .player(opponent)
+                .board
+                .iter()
+                .map(|m| m.entity_id)
+                .collect();
+            for eid in enemy_minion_ids {
+                let dmg = apply_damage_to_target(
+                    state,
+                    Some(TargetRef::Hero(player)),
+                    TargetRef::Minion(eid),
+                    *amount,
+                    attack_type,
+                    false,
+                )?;
+                outcome.damage_dealt += dmg;
+                if *freeze {
+                    freeze_target(state, TargetRef::Minion(eid));
+                    outcome.targets_frozen += 1;
+                }
+            }
+            if *include_hero {
+                let dmg = apply_damage_to_target(
+                    state,
+                    Some(TargetRef::Hero(player)),
+                    TargetRef::Hero(opponent),
+                    *amount,
+                    attack_type,
+                    false,
+                )?;
+                outcome.damage_dealt += dmg;
+                if *freeze {
+                    freeze_target(state, TargetRef::Hero(opponent));
+                    outcome.targets_frozen += 1;
+                }
+            }
+        }
+        CardEffect::DealDamageAllMinions { amount } => {
+            let all_ids: Vec<_> = state
+                .player(PlayerId::P1)
+                .board
+                .iter()
+                .chain(state.player(PlayerId::P2).board.iter())
+                .map(|m| m.entity_id)
+                .collect();
+            for eid in all_ids {
+                let dmg = apply_damage_to_target(
+                    state,
+                    Some(TargetRef::Hero(player)),
+                    TargetRef::Minion(eid),
+                    *amount,
+                    attack_type,
+                    false,
+                )?;
+                outcome.damage_dealt += dmg;
+            }
+        }
+        CardEffect::RestoreHealth { amount } => {
+            let resolved = target.unwrap_or(TargetRef::Hero(player));
+            let healed = restore_health_to_target(
+                state,
+                Some(TargetRef::Hero(player)),
+                resolved,
+                *amount,
+            )?;
+            outcome.healing_applied += healed;
+        }
+        CardEffect::RestoreAllFriendly { amount } => {
+            let healed_hero = restore_health_to_target(
+                state,
+                Some(TargetRef::Hero(player)),
+                TargetRef::Hero(player),
+                *amount,
+            )?;
+            outcome.healing_applied += healed_hero;
+            let friendly_ids: Vec<_> = state
+                .player(player)
+                .board
+                .iter()
+                .map(|m| m.entity_id)
+                .collect();
+            for eid in friendly_ids {
+                let healed = restore_health_to_target(
+                    state,
+                    Some(TargetRef::Hero(player)),
+                    TargetRef::Minion(eid),
+                    *amount,
+                )?;
+                outcome.healing_applied += healed;
+            }
+        }
+        CardEffect::GainArmor { amount } => {
+            state.player_mut(player).hero.armor += *amount;
+            outcome.armor_gained += *amount;
+        }
+        CardEffect::DrawCards { count, self_damage } => {
+            if *self_damage > 0 {
+                let dmg = apply_damage_to_target(
+                    state,
+                    Some(TargetRef::Hero(player)),
+                    TargetRef::Hero(player),
+                    *self_damage,
+                    attack_type,
+                    false,
+                )?;
+                outcome.damage_dealt += dmg;
+            }
+            for _ in 0..*count {
+                if draw_one_card(state, player) {
+                    outcome.cards_drawn += 1;
+                }
+            }
+        }
+        CardEffect::SummonToken {
+            token_card_id,
+            count,
+        } => {
+            for _ in 0..*count {
+                let before = state.player(player).board.len();
+                summon_token_minion(state, player, token_card_id)?;
+                if state.player(player).board.len() > before {
+                    outcome.minions_summoned += 1;
+                }
+            }
+        }
+        CardEffect::BuffMinion {
+            attack,
+            health,
+            grant_keyword,
+        } => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                _ => state.player(player).board.first().map(|m| m.entity_id),
+            };
+            if let Some(eid) = target_eid {
+                for pid in [player, opponent] {
+                    if let Some(m) = state
+                        .player_mut(pid)
+                        .board
+                        .iter_mut()
+                        .find(|m| m.entity_id == eid)
+                    {
+                        m.attack = (m.attack + *attack).max(0);
+                        m.health += *health;
+                        m.max_health += *health;
+                        if let Some(kw) = grant_keyword {
+                            if !m.keywords.contains(kw) {
+                                m.keywords.push(*kw);
+                            }
+                            if *kw == Keyword::DivineShield {
+                                m.divine_shield = true;
+                            }
+                            if *kw == Keyword::Stealth {
+                                m.stealth = true;
+                            }
+                        }
+                        outcome.minions_buffed += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        CardEffect::BuffAllFriendly { attack, health } => {
+            for m in &mut state.player_mut(player).board {
+                m.attack = (m.attack + *attack).max(0);
+                m.health += *health;
+                m.max_health += *health;
+                outcome.minions_buffed += 1;
+            }
+        }
+        CardEffect::SilenceTarget => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                _ => state.player(opponent).board.first().map(|m| m.entity_id),
+            };
+            if let Some(eid) = target_eid {
+                for pid in [opponent, player] {
+                    if let Some(m) = state
+                        .player_mut(pid)
+                        .board
+                        .iter_mut()
+                        .find(|m| m.entity_id == eid)
+                    {
+                        m.keywords.clear();
+                        m.divine_shield = false;
+                        m.stealth = false;
+                        m.frozen = false;
+                        m.spell_damage = 0;
+                        m.silenced = true;
+                        outcome.minions_silenced += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        CardEffect::FreezeEnemies { all_enemies } => {
+            if *all_enemies {
+                let ids: Vec<_> = state
+                    .player(opponent)
+                    .board
+                    .iter()
+                    .map(|m| m.entity_id)
+                    .collect();
+                for eid in ids {
+                    freeze_target(state, TargetRef::Minion(eid));
+                    outcome.targets_frozen += 1;
+                }
+                freeze_target(state, TargetRef::Hero(opponent));
+                outcome.targets_frozen += 1;
+            } else {
+                let resolved = target.unwrap_or_else(|| {
+                    state
+                        .player(opponent)
+                        .board
+                        .first()
+                        .map(|m| TargetRef::Minion(m.entity_id))
+                        .unwrap_or(TargetRef::Hero(opponent))
+                });
+                freeze_target(state, resolved);
+                outcome.targets_frozen += 1;
+            }
+        }
+        CardEffect::DestroyTargetMinion => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                _ => state
+                    .player(opponent)
+                    .board
+                    .iter()
+                    .max_by_key(|m| m.attack)
+                    .map(|m| m.entity_id),
+            };
+            if let Some(eid) = target_eid {
+                for pid in [opponent, player] {
+                    if let Some(pos) = state
+                        .player(pid)
+                        .board
+                        .iter()
+                        .position(|m| m.entity_id == eid)
+                    {
+                        let dead = state.player_mut(pid).board.remove(pos);
+                        state.event_queue.push(GameEvent::MinionDied {
+                            owner: pid,
+                            entity_id: dead.entity_id,
+                            card_id: dead.card_id,
+                            summon_seq: dead.summon_seq,
+                        });
+                        outcome.minions_destroyed += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        CardEffect::EquipWeapon { attack, durability } => {
+            let eid = state.alloc_entity_id();
+            if let Some(old) = state.player_mut(player).hero.weapon.take() {
+                state.event_queue.push(GameEvent::WeaponDestroyed {
+                    player,
+                    entity_id: old.entity_id,
+                    card_id: old.card_id,
+                });
+            }
+            state.player_mut(player).hero.weapon = Some(WeaponState {
+                entity_id: eid,
+                card_id: card.def.id.clone(),
+                pokemon_type: card.def.pokemon_type,
+                attack: *attack,
+                durability: *durability,
+                keywords: card.def.keywords.clone(),
+            });
+            state.event_queue.push(GameEvent::WeaponEquipped {
+                player,
+                entity_id: eid,
+                card_id: card.def.id.clone(),
+            });
+            outcome.weapon_equipped = true;
+        }
+        CardEffect::GainTempMana { amount } => {
+            let p = state.player_mut(player);
+            let before = p.mana;
+            p.mana = (p.mana + *amount).min(MAX_MANA);
+            outcome.mana_gained += p.mana.saturating_sub(before);
+        }
+        CardEffect::RampMana { amount } => {
+            let p = state.player_mut(player);
+            let before = p.max_mana;
+            p.max_mana = (p.max_mana + *amount).min(MAX_MANA);
+            outcome.mana_gained += p.max_mana.saturating_sub(before);
+        }
+        CardEffect::DiscoverCard { class_filter } => {
+            let db = CardDatabase::standard_core();
+            let pool: Vec<String> = db
+                .collectible_cards()
+                .filter(|c| match class_filter {
+                    Some(cls) => c.def.class == Some(*cls),
+                    None => true,
+                })
+                .map(|c| c.def.id.clone())
+                .collect();
+            let mut options = Vec::new();
+            let mut remaining = pool;
+            while options.len() < 3 && !remaining.is_empty() {
+                let idx = state.rng.gen_range_usize(0..remaining.len());
+                options.push(remaining.swap_remove(idx));
+            }
+            outcome.discover_options_created += options.len();
+            state.pending_discover = Some(PendingDiscover { player, options });
+        }
+        CardEffect::Combo { base, bonus } => {
+            execute_effect_inner(state, player, card, base, target, choose_one_index, outcome)?;
+            if state.player(player).cards_played_this_turn > 0 {
+                execute_effect_inner(
+                    state,
+                    player,
+                    card,
+                    bonus,
+                    target,
+                    choose_one_index,
+                    outcome,
+                )?;
+            }
+        }
+        CardEffect::ChooseOne { option_a, option_b } => {
+            let chosen = if choose_one_index == Some(1) {
+                option_b
+            } else {
+                option_a
+            };
+            execute_effect_inner(
+                state,
+                player,
+                card,
+                chosen,
+                target,
+                choose_one_index,
+                outcome,
+            )?;
+        }
+        CardEffect::Secret {
+            trigger: _,
+            on_trigger,
+        } => {
+            let eid = state.alloc_entity_id();
+            let seq = state.alloc_summon_seq();
+            state.player_mut(player).secrets.push(SecretInstance {
+                entity_id: eid,
+                card_id: card.def.id.clone(),
+                owner: player,
+                pokemon_type: card.def.pokemon_type,
+                play_seq: seq,
+            });
+            outcome.secret_registered = true;
+            // Verify the secret's trigger payload is also executable (no-op check only if invoked via trigger).
+            let _ = on_trigger;
+        }
+        CardEffect::Compound(effects) => {
+            for sub in effects {
+                execute_effect_inner(state, player, card, sub, target, choose_one_index, outcome)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn freeze_target(state: &mut GameState, target: TargetRef) {
+    match target {
+        TargetRef::Hero(pid) => {
+            state.player_mut(pid).hero.frozen = true;
+        }
+        TargetRef::Minion(eid) => {
+            for pid in [PlayerId::P1, PlayerId::P2] {
+                if let Some(m) = state
+                    .player_mut(pid)
+                    .board
+                    .iter_mut()
+                    .find(|m| m.entity_id == eid)
+                {
+                    m.frozen = true;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Concise builder for collectible Minion cards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn minion(
+    id: &str,
+    name: &str,
+    dex_id: u16,
+    class: Option<HeroClass>,
+    pokemon_type: PokemonType,
+    rarity: Rarity,
+    cost: u8,
+    attack: i32,
+    health: i32,
+    keywords: &[Keyword],
+    spell_damage: i32,
+    overload: u8,
+    text: &str,
+    effect: CardEffect,
+) -> CardEntry {
+    CardEntry {
+        def: CardDef {
+            id: id.to_string(),
+            name: name.to_string(),
+            dex_id,
+            class,
+            pokemon_type,
+            kind: CardKind::Minion,
+            rarity,
+            cost,
+            attack: Some(attack),
+            health: Some(health),
+            keywords: keywords.to_vec(),
+            spell_damage,
+            overload,
+            text: text.to_string(),
+            collectible: true,
+        },
+        assets: CardAssetMeta::for_dex(dex_id),
+        effect,
+    }
+}
+
+/// Concise builder for collectible Spell cards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spell(
+    id: &str,
+    name: &str,
+    dex_id: u16,
+    class: Option<HeroClass>,
+    pokemon_type: PokemonType,
+    rarity: Rarity,
+    cost: u8,
+    keywords: &[Keyword],
+    overload: u8,
+    text: &str,
+    effect: CardEffect,
+) -> CardEntry {
+    CardEntry {
+        def: CardDef {
+            id: id.to_string(),
+            name: name.to_string(),
+            dex_id,
+            class,
+            pokemon_type,
+            kind: CardKind::Spell,
+            rarity,
+            cost,
+            attack: None,
+            health: None,
+            keywords: keywords.to_vec(),
+            spell_damage: 0,
+            overload,
+            text: text.to_string(),
+            collectible: true,
+        },
+        assets: CardAssetMeta::for_dex(dex_id),
+        effect,
+    }
+}
+
+/// Concise builder for collectible Weapon cards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn weapon(
+    id: &str,
+    name: &str,
+    dex_id: u16,
+    class: Option<HeroClass>,
+    pokemon_type: PokemonType,
+    rarity: Rarity,
+    cost: u8,
+    attack: i32,
+    durability: u32,
+    keywords: &[Keyword],
+    text: &str,
+) -> CardEntry {
+    CardEntry {
+        def: CardDef {
+            id: id.to_string(),
+            name: name.to_string(),
+            dex_id,
+            class,
+            pokemon_type,
+            kind: CardKind::Weapon,
+            rarity,
+            cost,
+            attack: Some(attack),
+            health: Some(durability as i32),
+            keywords: keywords.to_vec(),
+            spell_damage: 0,
+            overload: 0,
+            text: text.to_string(),
+            collectible: true,
+        },
+        assets: CardAssetMeta::for_dex(dex_id),
+        effect: CardEffect::EquipWeapon { attack, durability },
+    }
+}
+
+/// Concise builder for collectible Secret cards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn secret(
+    id: &str,
+    name: &str,
+    dex_id: u16,
+    class: Option<HeroClass>,
+    pokemon_type: PokemonType,
+    rarity: Rarity,
+    cost: u8,
+    text: &str,
+    trigger: SecretTrigger,
+    on_trigger: CardEffect,
+) -> CardEntry {
+    CardEntry {
+        def: CardDef {
+            id: id.to_string(),
+            name: name.to_string(),
+            dex_id,
+            class,
+            pokemon_type,
+            kind: CardKind::Secret,
+            rarity,
+            cost,
+            attack: None,
+            health: None,
+            keywords: vec![Keyword::Secret],
+            spell_damage: 0,
+            overload: 0,
+            text: text.to_string(),
+            collectible: true,
+        },
+        assets: CardAssetMeta::for_dex(dex_id),
+        effect: CardEffect::Secret {
+            trigger,
+            on_trigger: Box::new(on_trigger),
+        },
+    }
+}

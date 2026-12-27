@@ -3,12 +3,18 @@
 //! This crate is intentionally pure Rust (no async runtime, HTTP, or database dependencies)
 //! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
 
+pub mod cards;
 pub mod engine;
 pub mod events;
 pub mod rng;
 pub mod type_chart;
 pub mod types;
 
+pub use cards::{
+    all_hero_classes, execute_card_effect, execute_hero_power, hero_class_meta, validate_deck,
+    CardAssetMeta, CardDatabase, CardEffect, CardEntry, DeckEntry, DeckError, EffectOutcome,
+    HeroClassMeta, HeroPowerDef, HeroPowerEffect, OwnedCollection, SecretTrigger, DECK_SIZE,
+};
 pub use engine::{
     builtin_token_defs, the_coin_card_def, DeadMinion, DeathrattleEffect, GameEngine,
     HERO_POWER_COST, MAX_SECRETS, THE_COIN_CARD_ID, TOKEN_PICHU_ID, TOKEN_POISON_DAGGER_ID,
