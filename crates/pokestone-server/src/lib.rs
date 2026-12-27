@@ -2,6 +2,8 @@
 
 pub mod auth;
 pub mod db;
+pub mod economy;
+pub mod gacha;
 
 use axum::{
     routing::{get, post},
@@ -13,6 +15,8 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use crate::auth::{login_handler, me_handler, register_handler, RateLimitConfig, SlidingWindowRateLimiter};
 use crate::db::Db;
+use crate::economy::economy_status_handler;
+use crate::gacha::{open_pack_handler, open_welcome_pack_handler};
 
 /// Server configuration parameters (configurable for tests and production).
 #[derive(Debug, Clone)]
@@ -65,6 +69,9 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/auth/register", post(register_handler))
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/me", get(me_handler))
+        .route("/api/gacha/open", post(open_pack_handler))
+        .route("/api/gacha/open-welcome", post(open_welcome_pack_handler))
+        .route("/api/economy/status", get(economy_status_handler))
         .with_state(state)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
