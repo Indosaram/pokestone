@@ -3,6 +3,7 @@
 //! This crate is intentionally pure Rust (no async runtime, HTTP, or database dependencies)
 //! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
 
+pub mod ai;
 pub mod cards;
 pub mod damage;
 pub mod engine;
@@ -11,6 +12,8 @@ pub mod keywords;
 pub mod rng;
 pub mod type_chart;
 pub mod types;
+
+pub use ai::{choose_action, choose_mulligan};
 
 pub use cards::{
     all_hero_classes, execute_card_effect, execute_hero_power, hero_class_meta, validate_deck,
