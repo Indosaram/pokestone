@@ -12,6 +12,7 @@ import type { SlotOccupant, ToyTriggerEvent } from '../boards/boardManager';
 import { BOARD_THEMES, getBoardTheme, type BoardThemeId } from '../boards/boardThemes';
 import { CardView, type CardViewData } from '../components/CardView';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
+import { HeroPowerIcon } from '../components/HeroPowerIcon';
 import { MinionToken, type MinionTokenData } from '../components/MinionToken';
 import { TargetingArrow } from '../components/TargetingArrow';
 import { TypeBurstGauge } from '../components/TypeBurstGauge';
@@ -483,20 +484,19 @@ function HeroMedallion({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className={[
-        'pkst-hero-medallion relative flex h-[96px] w-[92px] shrink-0 select-none items-center justify-center',
+        'pkst-hero-arch relative flex h-[116px] w-[108px] shrink-0 select-none items-center justify-center',
         targetable || canAttack ? 'cursor-pointer' : 'cursor-default',
-        canAttack ? 'ring-4 ring-[#74cf4e]' : '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      {/* Live Damage Preview Badge */}
+      {/* Live Damage Preview Badge (only during targeting hover) */}
       {damagePreview && (
         <div
           data-testid="hero-damage-preview-badge"
           data-effectiveness={damagePreview.effectiveness}
           data-multiplier={damagePreview.multiplierLabel}
-          className="pointer-events-none absolute -top-8 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2 py-0.5 text-[10px] font-extrabold text-[#fff7e0] shadow-lg -translate-x-1/2"
+          className="pointer-events-none absolute -top-9 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2.5 py-0.5 text-[10px] font-extrabold text-[#fff7e0] shadow-lg -translate-x-1/2"
         >
           <span className="mr-1 font-mono">{damagePreview.multiplierLabel}</span>
           <span>
@@ -507,85 +507,155 @@ function HeroMedallion({
         </div>
       )}
 
-      {/* Arched Portrait Artwork */}
-      <div className="pkst-hero-portrait-inner relative h-[84px] w-[80px] overflow-hidden">
+      {/* Sculpted Blizzard Cathedral-Arch Metallic Gold & Stone Frame SVG */}
+      <svg
+        viewBox="0 0 116 124"
+        className="pointer-events-none absolute -inset-1 z-10 h-[calc(100%+8px)] w-[calc(100%+8px)] overflow-visible"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={`hero-gold-${testId}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fff3b0" />
+            <stop offset="30%" stopColor="#d99f32" />
+            <stop offset="68%" stopColor="#8c5a14" />
+            <stop offset="100%" stopColor="#422505" />
+          </linearGradient>
+        </defs>
+        {(canAttack || targetable || targeted) && (
+          <path
+            d="M58 3 C92 3, 111 28, 111 66 L111 112 C111 117, 106 121, 100 121 L16 121 C10 121, 5 117, 5 112 L5 66 C5 28, 24 3, 58 3 Z"
+            fill="none"
+            stroke={targeted ? '#f04a26' : '#7ae054'}
+            strokeWidth="5"
+          />
+        )}
+        <path
+          d="M58 6 C90 6, 108 30, 108 66 L108 110 C108 115, 104 118, 99 118 L17 118 C12 118, 8 115, 8 110 L8 66 C8 30, 26 6, 58 6 Z"
+          fill="none"
+          stroke={`url(#hero-gold-${testId})`}
+          strokeWidth="8.5"
+        />
+        <path
+          d="M58 6 C90 6, 108 30, 108 66 L108 110 C108 115, 104 118, 99 118 L17 118 C12 118, 8 115, 8 110 L8 66 C8 30, 26 6, 58 6 Z"
+          fill="none"
+          stroke="#2c1604"
+          strokeWidth="2"
+        />
+        {/* Top Ornamental Keystone Crest */}
+        <polygon
+          points="58,0 67,10 58,18 49,10"
+          fill={`url(#hero-gold-${testId})`}
+          stroke="#2c1604"
+          strokeWidth="1.8"
+        />
+        <circle cx="58" cy="10" r="3" fill={typeMeta.border} stroke="#2c1604" strokeWidth="1" />
+      </svg>
+
+      {/* Recessed Cathedral-Arch Portrait Artwork with Elemental Aura */}
+      <div
+        className="pkst-hero-portrait-clip relative h-[102px] w-[94px] overflow-hidden"
+        style={{
+          background: `radial-gradient(ellipse at 50% 38%, ${typeMeta.border}cc 0%, ${typeMeta.bg} 56%, #140b05 100%)`,
+        }}
+      >
         <img
           src={assets.officialArtworkRegular}
           alt={heroMeta?.pokemonName ?? hero.class}
           draggable={false}
-          className="h-full w-full object-contain p-1 drop-shadow-[0_4px_5px_rgba(14,8,3,0.7)]"
+          className="h-full w-full scale-[1.18] object-contain object-center drop-shadow-[0_6px_8px_rgba(10,4,1,0.85)]"
         />
         {hero.frozen && (
           <div
             data-testid={`${testId}-frozen`}
-            className="pkst-hero-portrait-inner pointer-events-none absolute inset-0 border-2 border-[#74c0fc] bg-[#74c0fc]/25"
+            className="pkst-hero-portrait-clip pointer-events-none absolute inset-0 border-2 border-[#74c0fc] bg-[#74c0fc]/30"
           />
         )}
       </div>
-
-      {/* Subtle Type Crest (tucked cleanly inside lower-left edge so it never clips top) */}
-      <span
-        className="pointer-events-none absolute bottom-1.5 left-1 z-20 inline-flex items-center gap-0.5 rounded-full border px-1 py-[0.5px] text-[7px] font-extrabold uppercase tracking-wider shadow"
-        style={{
-          backgroundColor: typeMeta.bg,
-          borderColor: typeMeta.border,
-          color: typeMeta.text,
-        }}
-      >
-        <span aria-hidden="true">{typeMeta.crest}</span>
-      </span>
 
       {/* Active Secrets Indicator Orbs */}
       {secretCount > 0 && (
         <div
           data-testid={`${testId}-secrets`}
           title={`${secretCount} active Secret${secretCount === 1 ? '' : 's'}`}
-          className="pointer-events-none absolute -top-1.5 -right-1.5 z-30 flex items-center gap-0.5 rounded-full border border-[#f5d47a] bg-[#4a2b63] px-1.5 py-0.5 text-[9px] font-black text-[#fff3cc] shadow"
+          className="pointer-events-none absolute -top-2 -right-2 z-30 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#fae082] bg-[#5c2b82] font-black text-[11px] text-[#fff8dc] shadow-lg"
         >
-          <span aria-hidden="true">?</span>
-          <span>{secretCount}</span>
+          ?
         </div>
       )}
 
-      {/* Hero Name Ribbon */}
-      <div className="pointer-events-none absolute -bottom-2.5 left-1/2 z-20 max-w-[78px] -translate-x-1/2 truncate rounded border border-[#c9a66b] bg-[#241509]/95 px-1.5 py-[0.5px] font-serif text-[8.5px] font-bold text-[#fff4d4] shadow">
-        {label}
-      </div>
-
-      {/* Attack Badge (Bottom-Left, when armed) */}
+      {/* Oversized Attack Orb (Bottom-Left, when Hero has Attack) */}
       {heroAttack > 0 && (
         <div
           data-testid={`${testId}-attack`}
-          className="pointer-events-none absolute -bottom-1.5 -left-3 z-30 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-[#d98316] font-black text-xs text-white shadow"
+          className="pointer-events-none absolute -bottom-2 -left-3 z-30 flex h-9 w-9 items-center justify-center"
         >
-          {heroAttack}
+          <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full drop-shadow-[0_3px_5px_rgba(0,0,0,0.85)]" aria-hidden="true">
+            <circle cx="20" cy="20" r="16.5" fill="#e59a1c" stroke="#361c04" strokeWidth="3" />
+          </svg>
+          <span className="hs-stat-text relative z-10 text-[20px] leading-none text-white">
+            {heroAttack}
+          </span>
         </div>
       )}
 
-      {/* Health Ruby Droplet (Bottom-Right) */}
+      {/* Iconic Glossy Crimson Blood-Drop Health Gem (Bottom-Right) */}
       <div
         data-testid={`${testId}-hp`}
-        className="pointer-events-none absolute -bottom-1.5 -right-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-gradient-to-b from-[#e03a28] to-[#8a140b] font-black text-xs text-white shadow-[0_3px_6px_rgba(12,4,2,0.75)]"
+        className="pointer-events-none absolute -bottom-2.5 -right-3.5 z-30 flex h-[46px] w-[42px] items-center justify-center"
       >
-        {hero.hp}
+        <svg viewBox="0 0 40 46" className="absolute inset-0 h-full w-full drop-shadow-[0_4px_6px_rgba(0,0,0,0.88)]" aria-hidden="true">
+          <defs>
+            <radialGradient id={`hero-hp-${testId}`} cx="36%" cy="32%" r="68%">
+              <stop offset="0%" stopColor="#ff7a75" />
+              <stop offset="48%" stopColor="#d12019" />
+              <stop offset="100%" stopColor="#5e0705" />
+            </radialGradient>
+          </defs>
+          <path
+            d="M20 2 C27 14, 37 21, 37 29.5 C37 38.5, 29.5 44, 20 44 C10.5 44, 3 38.5, 3 29.5 C3 21, 13 14, 20 2 Z"
+            fill={`url(#hero-hp-${testId})`}
+            stroke="#360906"
+            strokeWidth="3"
+          />
+          <path
+            d="M12.5 25 C12.5 21, 15.5 16.5, 17.5 12.5"
+            fill="none"
+            stroke="rgba(255,232,232,0.58)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="hs-stat-text relative z-10 mt-2 text-[22px] leading-none text-white">
+          {hero.hp}
+        </span>
       </div>
 
-      {/* Armor Shield Badge (Right) */}
+      {/* Metallic Heater Armor Shield (Right, above Health) */}
       {hero.armor > 0 && (
         <div
           data-testid={`${testId}-armor`}
           title={`${hero.armor} Armor`}
-          className="pointer-events-none absolute right-[-12px] top-4 z-30 flex h-6 w-6 items-center justify-center rounded-md border-2 border-[#d4dce3] bg-gradient-to-b from-[#8b98a6] to-[#4c5763] text-[10px] font-black text-white shadow"
+          className="pointer-events-none absolute -right-3.5 top-8 z-30 flex h-8 w-7 items-center justify-center"
         >
-          {hero.armor}
+          <svg viewBox="0 0 32 36" className="absolute inset-0 h-full w-full drop-shadow-[0_3px_4px_rgba(0,0,0,0.85)]" aria-hidden="true">
+            <path
+              d="M16 2 L30 7 L28 21 C27 28, 22 32, 16 34 C10 32, 5 28, 4 21 L2 7 Z"
+              fill="#7c8a99"
+              stroke="#242b33"
+              strokeWidth="2.4"
+            />
+          </svg>
+          <span className="hs-stat-text relative z-10 text-[15px] leading-none text-white">
+            {hero.armor}
+          </span>
         </div>
       )}
 
-      {/* Subtle Enemy Indicator */}
+      {/* Subtle Enemy Type Burst Indicator */}
       {isEnemy && hero.type_burst_charges > 0 && (
         <span
           title={`Opponent Type Burst charges: ${hero.type_burst_charges}`}
-          className="pointer-events-none absolute -left-2 top-3 z-20 rounded-full border border-[#f0c76e] bg-[#4a2810] px-1 py-[0.5px] font-mono text-[8px] font-bold text-[#fae18e] shadow"
+          className="pointer-events-none absolute -left-2.5 top-3 z-20 rounded-full border border-[#f0c76e] bg-[#4a2810] px-1.5 py-[0.5px] font-mono text-[9px] font-black text-[#fae18e] shadow"
         >
           ⚡{hero.type_burst_charges}
         </span>
@@ -1358,41 +1428,58 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           className="h-full w-full"
         />
 
-        {/* Layer 2: Exact 16:9 Hearthstone Tabletop HUD anchored to hearthstone-board.webp */}
+        {/* Layer 2: Pixel-Exact 16:9 Blizzard Hearthstone Tabletop HUD */}
         <div className="pointer-events-none absolute inset-0 z-20">
-          {/* Discreet Velvet-Edge Turn Crest (Top-Left dark margin, outside wooden board) */}
-          <div className="pointer-events-auto absolute left-[1.2%] top-[2%] z-26 flex items-center gap-1.5 rounded-lg border border-[#b88735]/55 bg-[#12202e]/82 px-2 py-0.5 text-[10px] shadow">
-            <span data-testid="match-turn-badge" className="font-serif font-bold text-[#f3d999]">
-              Turn {match.state.turn_number}
+          {/* Classic Hearthstone Top-Left Opponent Nameplate & Subtle Turn Readout */}
+          <div className="pointer-events-auto absolute left-[1.4%] top-[2.4%] z-26 flex flex-col leading-tight">
+            <span className="pkst-player-nameplate text-[12px] tracking-wide">
+              {match.opponentNickname}
             </span>
-            <span className="text-[#c9a66b]/55">·</span>
-            <span className="font-serif text-[9px] text-[#d9c7a3]">
-              {isYourTurn ? 'Your Turn' : `${match.opponentNickname}`}
+            <span
+              data-testid="match-turn-badge"
+              className="mt-0.5 font-serif text-[10px] font-bold text-[#e6cf9c]/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+            >
+              Turn {match.state.turn_number} · {isYourTurn ? 'Your Turn' : 'Enemy Turn'}
             </span>
             <span data-testid="active-match-id" className="sr-only">
               {match.matchId}
             </span>
           </div>
 
-          {/* OPPONENT HAND CARD-BACKS (Peeking from top-center edge) */}
+          {/* Classic Hearthstone Bottom-Left Player Nameplate */}
+          <div className="pointer-events-none absolute bottom-[2.4%] left-[1.4%] z-26 flex flex-col leading-tight">
+            <span className="pkst-player-nameplate text-[12px] tracking-wide">
+              You
+            </span>
+            <span className="font-serif text-[9.5px] font-semibold text-[#d9c497]/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+              {viewer.hero.class} Trainer
+            </span>
+          </div>
+
+          {/* OPPONENT HAND CARD-BACKS (Ornate Hearthstone backs fanning from top-center edge) */}
           <div
             data-testid="opponent-hand-backs"
             aria-label={`Opponent holds ${match.state.opponent_hand_count} cards`}
-            className="pointer-events-auto absolute -top-3.5 left-1/2 z-25 flex -translate-x-1/2 items-center"
+            className="pointer-events-auto absolute -top-4 left-1/2 z-25 flex -translate-x-1/2 items-center"
           >
-            {Array.from({ length: Math.min(10, match.state.opponent_hand_count) }).map((_, i) => (
-              <div
-                key={i}
-                className="pkst-card-back -ml-3 first:ml-0 h-11 w-8 rounded-md"
-                style={{
-                  transform: `rotate(${(i - Math.min(10, match.state.opponent_hand_count) / 2) * 2.5}deg)`,
-                }}
-              />
-            ))}
+            {Array.from({ length: Math.min(10, match.state.opponent_hand_count) }).map((_, i, arr) => {
+              const mid = (arr.length - 1) / 2;
+              const angle = (i - mid) * 3.2;
+              return (
+                <div
+                  key={i}
+                  className="pkst-card-back pkst-card-back-textured -ml-4 first:ml-0 h-[56px] w-[40px] rounded-[6px]"
+                  style={{
+                    backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
+                    transform: `rotate(${angle.toFixed(1)}deg)`,
+                  }}
+                />
+              );
+            })}
           </div>
 
-          {/* OPPONENT HERO (Top-Center arched portrait frame) */}
-          <div className="pointer-events-auto absolute left-1/2 top-[5.8%] z-26 -translate-x-1/2">
+          {/* OPPONENT HERO (Top-Center sculpted cathedral-arch portrait) */}
+          <div className="pointer-events-auto absolute left-1/2 top-[5.2%] z-26 -translate-x-1/2">
             <HeroMedallion
               testId="opponent-hero-medallion"
               hero={opponent.hero}
@@ -1422,58 +1509,74 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           {opponent.hero.weapon && (
             <div
               data-testid="opponent-weapon-slot"
-              className="pointer-events-auto absolute right-[56.8%] top-[10.8%] z-26 flex h-[52px] w-[52px] flex-col items-center justify-center rounded-full border-2 border-[#d4a64a] bg-gradient-to-b from-[#5e3a1a] to-[#2e1a09] text-center text-[#fff3d2] shadow-lg"
+              className="pointer-events-auto absolute right-[58.2%] top-[10.8%] z-26 flex h-[58px] w-[58px] flex-col items-center justify-center rounded-full border-[3px] border-[#d4a64a] bg-gradient-to-b from-[#5e3a1a] to-[#241306] text-center text-[#fff3d2] shadow-[0_6px_14px_rgba(0,0,0,0.82)]"
             >
-              <span className="text-xs" aria-hidden="true">
-                🗡
+              <span className="text-sm" aria-hidden="true">
+                ⚔
               </span>
-              <span className="font-mono text-[10px] font-black">
+              <span className="hs-stat-text text-[13px] leading-none text-white">
                 {opponent.hero.weapon.attack}/{opponent.hero.weapon.durability}
               </span>
             </div>
           )}
 
-          {/* OPPONENT HERO POWER (Right of Opponent Hero) */}
+          {/* OPPONENT 3D HERO POWER COIN (Right of Opponent Hero) */}
           <div
             data-testid="opponent-hero-power"
             data-used={opponent.hero.hero_power_used ? 'true' : 'false'}
             title={`${opponentHeroPowerMeta.name}: ${opponentHeroPowerMeta.description}`}
-            className="pkst-hero-power-disc pointer-events-auto absolute left-[56.8%] top-[10.6%] z-26 flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full text-center text-[8px] font-bold text-[#fff8e0]"
+            className="pkst-hero-power-coin pointer-events-auto absolute left-[58.2%] top-[10.4%] z-26 flex h-[62px] w-[62px] items-center justify-center rounded-full"
           >
-            <span className="absolute -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#d0ebff] bg-[#1956a6] font-mono text-[9px] font-black text-white shadow">
-              2
-            </span>
-            <span className="max-w-[44px] truncate px-0.5 font-serif text-[8px] font-extrabold leading-tight">
-              {opponent.hero.hero_power_used ? 'Used' : opponentHeroPowerMeta.name}
-            </span>
+            {!opponent.hero.hero_power_used && (
+              <span className="pointer-events-none absolute -top-2.5 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-[#c9ebff] bg-gradient-to-b from-[#45a8ff] to-[#124aa3] shadow-md">
+                <span className="hs-stat-text text-[13px] leading-none text-white">2</span>
+              </span>
+            )}
+            <HeroPowerIcon
+              heroClass={opponent.hero.class}
+              used={opponent.hero.hero_power_used}
+              className="h-9 w-9 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
+            />
           </div>
 
-          {/* OPPONENT MANA PILL (Top-Right of board frame) */}
+          {/* OPPONENT MANA BADGE (Tucked into top-right stone border) */}
           <div
             data-testid="opponent-mana-deck"
             title={`Opponent Mana ${opponent.mana}/${opponent.max_mana} · Deck ${match.state.opponent_deck_count}`}
-            className="pointer-events-auto absolute left-[64.5%] top-[3.4%] z-26 flex items-center gap-1.5 rounded-full border border-[#b88735]/80 bg-[#2a1a0e]/92 px-2.5 py-0.5 text-[10px] font-bold text-[#fae3a8] shadow"
+            className="pkst-mana-tray pointer-events-auto absolute left-[63.5%] top-[3.4%] z-26 flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
           >
-            <span className="font-mono text-[#8ecbff]">
-              ◆ {opponent.mana}/{opponent.max_mana}
+            <span className="pkst-mana-gem !h-[14px] !w-[12px]" data-state="full" aria-hidden="true" />
+            <span className="hs-stat-text text-[13px] leading-none text-[#c5e8ff]">
+              {opponent.mana}/{opponent.max_mana}
             </span>
           </div>
 
-          {/* OPPONENT DECK COUNT BADGE (Seated in upper-right wooden deck groove) */}
+          {/* OPPONENT 3D DECK STACK (Seated exact pixel-for-pixel in upper-right deck groove) */}
           <div
             title={`Opponent Deck: ${match.state.opponent_deck_count} cards remaining`}
-            className="pointer-events-auto absolute left-[82.6%] top-[27.5%] z-24 flex h-[13.5%] w-[3.8%] items-center justify-center"
+            className="pointer-events-auto absolute left-[84.3%] top-[34%] z-24 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"
           >
-            <span className="rounded border border-[#c99a45]/80 bg-[#2b1a0c]/92 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#fae3a8] shadow">
-              {match.state.opponent_deck_count}
-            </span>
+            <div
+              className="pkst-card-back pkst-card-back-textured flex h-[96px] w-[42px] items-center justify-center rounded-[5px]"
+              style={{
+                backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
+                boxShadow:
+                  match.state.opponent_deck_count > 10
+                    ? '2px 2px 0 #8a642c, 4px 4px 0 #5c401a, 6px 6px 10px rgba(0,0,0,0.82)'
+                    : '2px 2px 0 #6e4e20, 4px 4px 8px rgba(0,0,0,0.75)',
+              }}
+            >
+              <span className="hs-stat-text rounded bg-black/55 px-1.5 py-0.5 text-[14px] leading-none text-[#ffe8a3]">
+                {match.state.opponent_deck_count}
+              </span>
+            </div>
           </div>
 
-          {/* LEFT VERTICAL ICON ACTION HISTORY BAR (Tucked inside board's left stone groove) */}
+          {/* LEFT RECESSED STONE ACTION HISTORY RAIL (Exact fit inside board's left stone groove) */}
           <aside
             data-testid="action-history-bar"
             aria-label="Action history"
-            className="pkst-history-rail pointer-events-auto absolute bottom-[27%] left-[14.6%] top-[27%] z-25 flex w-[38px] flex-col items-center gap-1.5 overflow-y-auto py-1"
+            className="pkst-history-rail pointer-events-auto absolute bottom-[31.5%] left-[15.2%] top-[28.0%] z-25 flex w-[3.1%] flex-col items-center gap-1.5 overflow-y-auto py-1"
           >
             {historyEntries.map((entry) => (
               <div
@@ -1481,12 +1584,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 data-testid="action-history-item"
                 title={`${entry.label} — ${entry.detail}`}
                 className={[
-                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 text-xs shadow-md transition-transform hover:scale-110',
+                  'pkst-history-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border-2 text-xs transition-transform hover:scale-115',
                   entry.tone === 'burst'
-                    ? 'border-[#f5c742] bg-[#782b12]/95 text-[#fff6db]'
+                    ? 'border-[#ffcf48] text-[#fff6db]'
                     : entry.tone === 'combat'
-                      ? 'border-[#c47c45] bg-[#4a2614]/95 text-[#fae7cc]'
-                      : 'border-[#a88248] bg-[#301e10]/95 text-[#ead6b3]',
+                      ? 'border-[#e0583c] text-[#ffe2d6]'
+                      : 'border-[#4da3ff] text-[#dff0ff]',
                 ].join(' ')}
               >
                 <span aria-hidden="true">{entry.icon}</span>
@@ -1505,10 +1608,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             </div>
           )}
 
-          {/* OPPONENT 7-SLOT MINION ROW (Clean open sandstone — zero border/placeholder at rest) */}
+          {/* OPPONENT 7-SLOT MINION ROW (Open sunlit sandstone battlefield) */}
           <div
             data-testid="opponent-board-row"
-            className="pointer-events-auto absolute left-1/2 top-[34.5%] z-24 flex min-h-[112px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 px-2"
+            className="pointer-events-auto absolute left-1/2 top-[38.2%] z-24 flex min-h-[118px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2.5 px-2"
           >
             {opponent.board.slice(0, 7).map((m) => {
               const targetRef: TargetRef = { Minion: m.entity_id };
@@ -1520,7 +1623,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   ref={(el) => {
                     minionRefs.current[m.entity_id] = el;
                   }}
-                  className="scale-[0.84] origin-center"
+                  className="scale-[0.86] origin-center"
                 >
                   <MinionToken
                     minion={token}
@@ -1540,12 +1643,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             })}
           </div>
 
-          {/* 15s BURNING TURN ROPE (Burns right along center sandstone dividing crack) */}
+          {/* 15s BURNING TURN ROPE (Burns directly along center sandstone crack) */}
           {match.rope && ropeRemainingMs !== null && (
             <div
               data-testid="turn-rope-bar"
               role="status"
-              className="pointer-events-none absolute left-1/2 top-[48.6%] z-27 flex h-3 w-[56%] -translate-x-1/2 -translate-y-1/2 items-center rounded-full border border-[#8f5e24] bg-[#29170a]/85 px-1 shadow-md"
+              className="pointer-events-none absolute left-1/2 top-[49.8%] z-27 flex h-3 w-[56%] -translate-x-1/2 -translate-y-1/2 items-center rounded-full border border-[#8f5e24] bg-[#29170a]/85 px-1 shadow-md"
             >
               <div
                 className="h-1.5 rounded-full bg-gradient-to-r from-[#d9480f] via-[#f08c00] to-[#ffe066] transition-all duration-200"
@@ -1561,7 +1664,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             </div>
           )}
 
-          {/* PLAYER 7-SLOT MINION ROW & PLAY-CARD DROP ZONE (Clean open sandstone at rest) */}
+          {/* PLAYER 7-SLOT MINION ROW & PLAY-CARD DROP ZONE */}
           <div
             ref={boardDropRef}
             data-testid="player-board-row"
@@ -1574,9 +1677,9 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               }
             }}
             className={[
-              'pointer-events-auto absolute left-1/2 top-[60.5%] z-24 flex min-h-[112px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 rounded-2xl px-2 transition-all duration-150',
+              'pointer-events-auto absolute left-1/2 top-[56.8%] z-24 flex min-h-[118px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2.5 rounded-2xl px-2 transition-all duration-150',
               isSelectingUntargetedCard || dragState?.mode === 'play'
-                ? 'cursor-pointer border-2 border-[#8ce99a]/90 bg-[#366b24]/25 shadow-[0_0_22px_rgba(116,207,78,0.4)]'
+                ? 'cursor-pointer border-2 border-[#8ce99a]/90 bg-[#366b24]/25 shadow-[0_0_24px_rgba(116,207,78,0.45)]'
                 : 'border border-transparent bg-transparent',
             ].join(' ')}
           >
@@ -1595,7 +1698,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   ref={(el) => {
                     minionRefs.current[m.entity_id] = el;
                   }}
-                  className="scale-[0.84] origin-center"
+                  className="scale-[0.86] origin-center"
                 >
                   <MinionToken
                     minion={token}
@@ -1648,7 +1751,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             })}
           </div>
 
-          {/* END TURN PILL (Seated directly inside the board's right stone oval socket) */}
+          {/* END TURN PILL (Exact pixel-for-pixel fit inside board's right stone oval socket) */}
           <button
             type="button"
             data-testid="end-turn-button"
@@ -1659,29 +1762,40 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               setChooseOnePending(null);
               client.sendAction({ EndTurn: { player: match.yourPlayerId } });
             }}
-            className="pkst-end-turn-btn pointer-events-auto absolute left-[80.7%] top-[48.6%] z-28 flex h-[38px] min-w-[94px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full px-3 font-serif text-[11px] font-black uppercase tracking-wider"
+            className="pkst-end-turn-btn pointer-events-auto absolute left-[80.7%] top-[48.8%] z-28 flex h-[40px] min-w-[96px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full px-3 text-[11px] uppercase tracking-wider"
           >
             {isYourTurn ? 'End Turn' : 'Enemy Turn'}
           </button>
 
-          {/* PLAYER DECK COUNTER (Seated in lower-right wooden deck groove) */}
+          {/* PLAYER 3D DECK STACK (Exact pixel-for-pixel fit in lower-right deck groove) */}
           <div
             data-testid="player-deck-counter"
             title={`Your Deck: ${viewer.deck_count} cards remaining`}
-            className="pointer-events-auto absolute left-[82.6%] top-[58%] z-24 flex h-[13.5%] w-[3.8%] flex-col items-center justify-center"
+            className="pointer-events-auto absolute left-[84.3%] top-[63%] z-24 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center"
           >
-            <span className="rounded border border-[#d4a64a]/90 bg-[#2b1a0c]/94 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#fae3a8] shadow">
-              {viewer.deck_count}
-            </span>
-            {viewer.deck_count === 0 && (
-              <span className="mt-0.5 rounded bg-[#6b140d]/95 px-1 text-[8px] font-bold text-[#ffb8ad]">
-                -{viewer.fatigue_counter + 1}
+            <div
+              className="pkst-card-back pkst-card-back-textured flex h-[96px] w-[42px] flex-col items-center justify-center rounded-[5px]"
+              style={{
+                backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
+                boxShadow:
+                  viewer.deck_count > 10
+                    ? '2px 2px 0 #8a642c, 4px 4px 0 #5c401a, 6px 6px 10px rgba(0,0,0,0.82)'
+                    : '2px 2px 0 #6e4e20, 4px 4px 8px rgba(0,0,0,0.75)',
+              }}
+            >
+              <span className="hs-stat-text rounded bg-black/55 px-1.5 py-0.5 text-[14px] leading-none text-[#ffe8a3]">
+                {viewer.deck_count}
               </span>
-            )}
+              {viewer.deck_count === 0 && (
+                <span className="mt-1 rounded bg-[#6b140d]/95 px-1 text-[8px] font-bold text-[#ffb8ad]">
+                  -{viewer.fatigue_counter + 1}
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* PLAYER HERO (Bottom-Center arched gold portrait frame — sits cleanly above bottom hand) */}
-          <div className="pointer-events-auto absolute bottom-[16.5%] left-1/2 z-28 -translate-x-1/2">
+          {/* PLAYER HERO (Bottom-Center sculpted cathedral-arch portrait, cleanly below minions & above bottom hand) */}
+          <div className="pointer-events-auto absolute bottom-[17.4%] left-1/2 z-28 -translate-x-1/2">
             <HeroMedallion
               testId="player-hero-medallion"
               hero={viewer.hero}
@@ -1721,17 +1835,17 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
-          {/* PLAYER TYPE BURST & WEAPON (Immediately to the LEFT of Player Hero, clear of HandArc) */}
-          <div className="pointer-events-auto absolute bottom-[19.2%] right-[56.8%] z-29 flex items-center gap-2">
+          {/* PLAYER TYPE BURST & WEAPON (Symmetrical LEFT of Player Hero, clear of HandArc) */}
+          <div className="pointer-events-auto absolute bottom-[20.2%] right-[58.2%] z-29 flex items-center gap-2">
             {viewer.hero.weapon && (
               <div
                 data-testid="player-weapon-slot"
-                className="flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border-[3px] border-[#f0cb72] bg-gradient-to-b from-[#6e4620] to-[#3b210d] text-center text-[#fff6dc] shadow-lg"
+                className="flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border-[3px] border-[#f0cb72] bg-gradient-to-b from-[#6e4620] to-[#2e1707] text-center text-[#fff6dc] shadow-[0_6px_14px_rgba(0,0,0,0.82)]"
               >
-                <span className="text-xs" aria-hidden="true">
-                  🗡
+                <span className="text-sm" aria-hidden="true">
+                  ⚔
                 </span>
-                <span className="font-mono text-[10px] font-black">
+                <span className="hs-stat-text text-[13px] leading-none text-white">
                   {viewer.hero.weapon.attack}/{viewer.hero.weapon.durability}
                 </span>
               </div>
@@ -1746,7 +1860,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
-          {/* PLAYER 2-MANA HERO POWER DISC (Immediately to the RIGHT of Player Hero, clear of HandArc) */}
+          {/* PLAYER 3D FLIPPING HERO POWER COIN (Symmetrical RIGHT of Player Hero) */}
           <button
             type="button"
             data-testid="hero-power-button"
@@ -1756,25 +1870,31 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             onClick={handleHeroPowerClick}
             title={`${viewerHeroPowerMeta.name} (${viewerHeroPowerMeta.cost} Mana): ${viewerHeroPowerMeta.description}`}
             className={[
-              'pkst-hero-power-disc pointer-events-auto absolute bottom-[18.8%] left-[56.8%] z-29 flex h-[58px] w-[58px] flex-col items-center justify-center rounded-full text-center text-[#fff8e0]',
-              viewerHeroPowerReady ? 'cursor-pointer ring-2 ring-[#8ce99a]' : 'cursor-not-allowed',
-              selection?.kind === 'hero_power' ? 'ring-4 ring-[#fae082] scale-105' : '',
+              'pkst-hero-power-coin pointer-events-auto absolute bottom-[19.6%] left-[58.2%] z-29 flex h-[66px] w-[66px] items-center justify-center rounded-full',
+              viewerHeroPowerReady ? 'cursor-pointer' : 'cursor-not-allowed',
+              selection?.kind === 'hero_power' ? 'ring-4 ring-[#fae082] scale-106' : '',
             ]
               .filter(Boolean)
               .join(' ')}
           >
-            <span className="absolute -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-[#d0ebff] bg-[#1956a6] font-mono text-[10px] font-black text-white shadow">
-              {viewerHeroPowerMeta.cost}
-            </span>
-            <span className="px-1 font-serif text-[8.5px] font-extrabold leading-tight">
-              {viewer.hero.hero_power_used ? 'Used' : viewerHeroPowerMeta.name}
-            </span>
+            {!viewer.hero.hero_power_used && (
+              <span className="pointer-events-none absolute -top-2.5 flex h-[24px] w-[24px] items-center justify-center rounded-full border-2 border-[#d0eeff] bg-gradient-to-b from-[#4db0ff] to-[#124ba8] shadow-md">
+                <span className="hs-stat-text text-[14px] leading-none text-white">
+                  {viewerHeroPowerMeta.cost}
+                </span>
+              </span>
+            )}
+            <HeroPowerIcon
+              heroClass={viewer.hero.class}
+              used={viewer.hero.hero_power_used}
+              className="h-10 w-10 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
+            />
           </button>
 
-          {/* PLAYER FANNED HAND ARC (Bottom-Center, tucked cleanly inside bottom edge with zero viewport overflow) */}
+          {/* PLAYER FANNED HAND ARC (Bottom-Center — 100% inside 16:9 viewport, ZERO scroll/overlap, zooms cleanly on hover) */}
           <div className="pointer-events-none absolute bottom-0 left-1/2 z-30 -translate-x-1/2">
             <HandArc
-              className="scale-[0.54] origin-bottom !pt-0 !pb-0"
+              className="scale-[0.51] origin-bottom !pt-0 !pb-0"
               cards={handEntries}
               selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
               draggingInstanceId={dragState?.instanceId ?? null}
@@ -1860,14 +1980,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
-          {/* PLAYER MANA CRYSTAL & OVERLOAD TRAY (Bottom-Right single horizontal Hearthstone bar) */}
+          {/* PLAYER MANA CRYSTAL & OVERLOAD TRAY (Bottom-Right carved bronze Hearthstone tray, clear of 7-card hand) */}
           <div
             data-testid="mana-crystal-tray"
-            className="pointer-events-auto absolute bottom-[2.2%] right-[16.2%] z-27 flex items-center gap-2 rounded-full border-2 border-[#c99a45]/90 bg-[#2b1a0c]/92 px-3 py-1 shadow-lg"
+            className="pkst-mana-tray pointer-events-auto absolute bottom-[2.2%] right-[12.2%] z-27 flex items-center gap-1.5 rounded-full px-2.5 py-1"
           >
             <span
               data-testid="mana-readout"
-              className="font-mono text-xs font-black text-[#a5d8ff]"
+              className="hs-stat-text text-[15px] leading-none text-[#c5e8ff]"
             >
               {viewer.mana}/{viewer.max_mana}
             </span>
@@ -1901,7 +2021,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             </div>
           </div>
 
-          {/* DISCREET VELVET-EDGE UTILITY CONTROLS (Bottom-Right dark margin, outside board) */}
+          {/* DISCREET HEARTHSTONE BRONZE CORNER ICON CONTROLS (Mute + Concede flag — zero big red box!) */}
           <div className="pointer-events-auto absolute bottom-[2%] right-[1.2%] z-28 flex items-center gap-1.5">
             <button
               type="button"
@@ -1909,7 +2029,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               aria-pressed={isMuted}
               onClick={() => audio.toggleMute()}
               title={isMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
-              className="cursor-pointer rounded-lg border border-[#c99a45]/70 bg-[#1a2b3d]/90 px-2 py-1 text-xs font-bold text-[#fae8bc] shadow hover:brightness-110"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-[#c99a45]/85 bg-gradient-to-b from-[#3d2916] to-[#1f1309] text-xs text-[#fae8bc] shadow-lg transition-transform hover:scale-105 hover:brightness-115"
             >
               {isMuted ? '🔇' : '🔊'}
             </button>
@@ -1918,27 +2038,29 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               <button
                 type="button"
                 data-testid="match-concede-btn"
+                title="Concede Match"
+                aria-label="Concede"
                 onClick={() =>
                   client.sendAction({ Concede: { player: match.yourPlayerId } })
                 }
-                className="cursor-pointer rounded-lg border border-[#b57a3c]/80 bg-[#5e1f15]/92 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#fff2d6] shadow hover:brightness-110"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-[#c99a45]/85 bg-gradient-to-b from-[#5e2418] to-[#2e100a] text-xs text-[#fae8bc] shadow-lg transition-transform hover:scale-105 hover:brightness-115"
               >
-                Concede
+                🏳
               </button>
             )}
           </div>
 
-          {/* Super Effective / Type Burst Impact Callout */}
+          {/* Transient Elemental Impact Callout (compact, non-blocking) */}
           {impactCallout && (
             <div
               data-testid="type-burst-callout"
               data-tone={impactCallout.tone}
-              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[48.6%] z-40 rounded-xl border-2 border-[#fae187] bg-gradient-to-b from-[#b82918]/95 via-[#8c1d10]/95 to-[#541008]/95 px-4 py-1.5 text-center shadow-2xl"
+              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[26%] z-40 rounded-lg border-2 border-[#fae187] bg-gradient-to-b from-[#b82918]/92 via-[#8c1d10]/92 to-[#541008]/92 px-3.5 py-1 text-center shadow-2xl"
             >
-              <div className="font-mono text-base font-black text-[#ffe066]">
+              <div className="hs-stat-text text-[15px] text-[#ffe066]">
                 {impactCallout.multiplier} {impactCallout.headline}
               </div>
-              <div className="font-serif text-[10px] font-bold text-[#fff4d6]">
+              <div className="font-serif text-[9.5px] font-bold text-[#fff4d6]">
                 {impactCallout.detail}
               </div>
             </div>

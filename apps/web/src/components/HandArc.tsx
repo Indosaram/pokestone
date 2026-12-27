@@ -83,14 +83,14 @@ export const HandArc: React.FC<HandArcProps> = ({
   }, [onDragEnd, onDragMove, onDragStart]);
 
   const count = cards.length;
-  const maxSpreadDeg = Math.min(34, Math.max(10, count * 5.2));
-  const overlapPx = count > 6 ? -44 : count > 4 ? -28 : -16;
+  const maxSpreadDeg = Math.min(28, Math.max(8, count * 4.4));
+  const overlapPx = count > 7 ? -58 : count > 5 ? -46 : count > 3 ? -32 : -22;
 
   return (
     <div
       data-testid="hand-arc"
       className={[
-        'pointer-events-none relative flex items-end justify-center px-4 pt-2 pb-1 select-none',
+        'pointer-events-none relative flex items-end justify-center px-3 select-none',
         className,
       ]
         .filter(Boolean)
@@ -101,15 +101,17 @@ export const HandArc: React.FC<HandArcProps> = ({
           const mid = (count - 1) / 2;
           const norm = count <= 1 ? 0 : (idx - mid) / Math.max(1, mid);
           const angleDeg = norm * (maxSpreadDeg / 2);
-          const archDropPx = Math.round(norm * norm * (count > 5 ? 24 : 14));
+          const archDropPx = Math.round(norm * norm * (count > 5 ? 20 : 12));
 
           const isHovered = hoveredId === entry.instanceId;
           const isSelected = selectedInstanceId === entry.instanceId;
           const isDragging = draggingInstanceId === entry.instanceId;
 
-          const transform = isHovered || isSelected
-            ? `translate3d(0, -42px, 0) rotate(0deg) scale3d(1.18, 1.18, 1)`
-            : `translate3d(0, ${archDropPx}px, 0) rotate(${angleDeg.toFixed(2)}deg)`;
+          const transform = isHovered
+            ? `translate3d(0, -108px, 0) rotate(0deg) scale3d(1.42, 1.42, 1)`
+            : isSelected
+              ? `translate3d(0, -64px, 0) rotate(0deg) scale3d(1.24, 1.24, 1)`
+              : `translate3d(0, ${archDropPx}px, 0) rotate(${angleDeg.toFixed(2)}deg)`;
 
           return (
             <div
@@ -119,10 +121,10 @@ export const HandArc: React.FC<HandArcProps> = ({
               style={{
                 marginLeft: idx === 0 ? 0 : overlapPx,
                 transform,
-                zIndex: isHovered ? 50 : isSelected ? 45 : idx + 1,
-                opacity: isDragging ? 0.52 : 1,
+                zIndex: isHovered ? 80 : isSelected ? 65 : idx + 1,
+                opacity: isDragging ? 0.48 : 1,
                 transformOrigin: 'bottom center',
-                transition: 'transform 175ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
+                transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
               }}
             >
               <CardView

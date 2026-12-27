@@ -276,18 +276,18 @@ export const CardView: React.FC<CardViewProps> = ({
         {/* Portrait Frame */}
         <div
           className={[
-            'relative mx-auto mt-1 flex w-[88%] items-center justify-center overflow-hidden border-[2.5px] shadow-inner',
+            'relative mx-auto mt-1 flex w-[90%] items-center justify-center overflow-hidden border-[3px] shadow-[inset_0_4px_10px_rgba(0,0,0,0.65)]',
             card.kind === 'Minion'
-              ? 'h-[45%] rounded-[48%_48%_44%_44%/50%_50%_46%_46%]'
+              ? 'h-[47%] rounded-[48%_48%_44%_44%/50%_50%_46%_46%]'
               : card.kind === 'Spell'
-                ? 'h-[44%] rounded-t-[26px] rounded-b-[10px]'
-                : 'h-[44%] rounded-full',
+                ? 'h-[45%] rounded-t-[26px] rounded-b-[10px]'
+                : 'h-[45%] rounded-full',
           ].join(' ')}
           style={{
-            borderColor: isGolden ? '#f6d56f' : '#b89456',
+            borderColor: isGolden ? '#f6d56f' : '#c9a35d',
             background: isGolden
               ? 'radial-gradient(circle at 50% 35%, #fff5cc 0%, #e6be63 54%, #7a5210 100%)'
-              : 'radial-gradient(circle at 50% 38%, #f8eed9 0%, #d8be92 60%, #7d5b34 100%)',
+              : `radial-gradient(circle at 50% 38%, ${typeMeta.border}dd 0%, ${typeMeta.bg} 62%, #1a0f08 100%)`,
           }}
         >
           <img
@@ -302,8 +302,8 @@ export const CardView: React.FC<CardViewProps> = ({
               }
             }}
             className={[
-              'relative z-[2] max-h-[90%] max-w-[90%] object-contain drop-shadow-[0_4px_6px_rgba(32,18,6,0.45)] transition-transform duration-200',
-              isGolden ? 'scale-105' : '',
+              'relative z-[2] max-h-[96%] max-w-[96%] scale-105 object-contain drop-shadow-[0_5px_6px_rgba(12,6,2,0.72)] transition-transform duration-200',
+              isGolden ? 'scale-110' : '',
             ].join(' ')}
           />
           {isGolden && (
@@ -318,15 +318,15 @@ export const CardView: React.FC<CardViewProps> = ({
 
         {/* Classic Hearthstone Scrolled Name Ribbon */}
         <div
-          className="relative z-10 -mt-2.5 mx-auto flex w-[96%] items-center justify-center rounded-md border px-2 py-0.5 text-center shadow-[0_2px_4px_rgba(18,10,4,0.65)]"
+          className="relative z-10 -mt-3 mx-auto flex w-[98%] items-center justify-center rounded-md border-[1.5px] px-2 py-0.5 text-center shadow-[0_3px_5px_rgba(12,6,2,0.82)]"
           style={{
             background: isGolden
-              ? 'linear-gradient(180deg, #b8841e 0%, #8a5c0d 55%, #5e3b05 100%)'
+              ? 'linear-gradient(180deg, #c99224 0%, #8a5c0d 55%, #5e3b05 100%)'
               : `linear-gradient(180deg, ${classTheme.ribbon} 0%, #24170d 100%)`,
-            borderColor: isGolden ? '#fae187' : '#c9a66b',
+            borderColor: isGolden ? '#fae187' : '#d6b26a',
           }}
         >
-          <span className="truncate font-serif text-[11px] font-bold tracking-wide text-[#fff8e6] drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]">
+          <span className="hs-banner-text truncate text-[11px] tracking-wide text-[#fff9e8]">
             {card.name}
           </span>
         </div>
@@ -416,93 +416,93 @@ export const CardView: React.FC<CardViewProps> = ({
         </div>
       </div>
 
-      {/* Sapphire Mana Crystal (Top-Left) */}
+      {/* Oversized Sapphire Mana Crystal (Top-Left) */}
       <div
         data-testid="mana-crystal"
-        className="pointer-events-none absolute -left-2.5 -top-2.5 z-20 flex h-10 w-10 items-center justify-center"
+        className="pointer-events-none absolute -left-3 -top-3 z-20 flex h-11 w-11 items-center justify-center"
       >
-        <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_4px_rgba(12,6,2,0.78)]">
+        <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_5px_rgba(10,5,2,0.88)]">
           <defs>
             <linearGradient id={`mana-grad-${card.cardId}`} x1="0" y1="0" x2="0.8" y2="1">
-              <stop offset="0%" stopColor="#74c0fc" />
-              <stop offset="42%" stopColor="#1c7ed6" />
-              <stop offset="100%" stopColor="#0b3d91" />
+              <stop offset="0%" stopColor="#99d6ff" />
+              <stop offset="40%" stopColor="#1e88e5" />
+              <stop offset="100%" stopColor="#09327a" />
             </linearGradient>
           </defs>
           <polygon
             points="22,2 38,11 38,33 22,42 6,33 6,11"
             fill={`url(#mana-grad-${card.cardId})`}
-            stroke={isGolden ? '#fae187' : '#d4b26a'}
-            strokeWidth="2.4"
+            stroke={isGolden ? '#fae187' : '#e0bd72'}
+            strokeWidth="2.8"
           />
-          <polygon points="22,5 34,12 22,19 10,12" fill="#d0ebff" opacity="0.45" />
+          <polygon points="22,5 34,12 22,19 10,12" fill="#d0ebff" opacity="0.52" />
         </svg>
         <span
-          className="hs-stat-text absolute text-[17px] leading-none"
+          className="hs-stat-text absolute text-[22px] leading-none"
           style={{ color: costColor }}
         >
           {card.cost}
         </span>
       </div>
 
-      {/* Amber Attack Medallion (Bottom-Left) */}
+      {/* Oversized Amber Attack Medallion (Bottom-Left) */}
       {hasCombatStats && card.attack !== undefined && (
         <div
           data-testid="attack-stat"
-          className="pointer-events-none absolute -bottom-2 -left-2 z-20 flex h-10 w-10 items-center justify-center"
+          className="pointer-events-none absolute -bottom-2.5 -left-2.5 z-20 flex h-11 w-11 items-center justify-center"
         >
-          <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_4px_rgba(15,8,2,0.82)]">
+          <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_5px_rgba(10,5,2,0.88)]">
             <defs>
               <radialGradient id={`atk-grad-${card.cardId}`} cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#ffe082" />
-                <stop offset="55%" stopColor="#e08b19" />
-                <stop offset="100%" stopColor="#8c4706" />
+                <stop offset="0%" stopColor="#fff099" />
+                <stop offset="52%" stopColor="#e89b1c" />
+                <stop offset="100%" stopColor="#7a3d05" />
               </radialGradient>
             </defs>
             <path
               d="M9 9 L35 35 M35 9 L9 35"
-              stroke="#d9c6a3"
-              strokeWidth="3.5"
+              stroke="#e6d4b3"
+              strokeWidth="4"
               strokeLinecap="round"
             />
             <circle
               cx="22"
               cy="22"
-              r="15.5"
+              r="16"
               fill={`url(#atk-grad-${card.cardId})`}
-              stroke={isGolden ? '#fff0a6' : '#63370a'}
-              strokeWidth="2.4"
+              stroke={isGolden ? '#fff0a6' : '#4a2606'}
+              strokeWidth="2.8"
             />
           </svg>
-          <span className="hs-stat-text absolute text-[16px] leading-none text-white">
+          <span className="hs-stat-text absolute text-[21px] leading-none text-white">
             {card.attack}
           </span>
         </div>
       )}
 
-      {/* Ruby Health Teardrop (Bottom-Right) */}
+      {/* Oversized Ruby Health Teardrop (Bottom-Right) */}
       {hasCombatStats && card.health !== undefined && (
         <div
           data-testid="health-stat"
-          className="pointer-events-none absolute -bottom-2 -right-2 z-20 flex h-10 w-10 items-center justify-center"
+          className="pointer-events-none absolute -bottom-2.5 -right-2.5 z-20 flex h-11 w-11 items-center justify-center"
         >
-          <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_4px_rgba(15,8,2,0.82)]">
+          <svg viewBox="0 0 44 44" className="h-full w-full drop-shadow-[0_3px_5px_rgba(10,5,2,0.88)]">
             <defs>
               <radialGradient id={`hp-grad-${card.cardId}`} cx="36%" cy="32%" r="68%">
                 <stop offset="0%" stopColor="#ff8787" />
-                <stop offset="48%" stopColor="#c92a2a" />
-                <stop offset="100%" stopColor="#700f0f" />
+                <stop offset="48%" stopColor="#cf201a" />
+                <stop offset="100%" stopColor="#5e0705" />
               </radialGradient>
             </defs>
             <path
-              d="M22 4 C29 14, 37 21, 37 28.5 C37 36.2, 30.3 41, 22 41 C13.7 41, 7 36.2, 7 28.5 C7 21, 15 14, 22 4 Z"
+              d="M22 3 C29 13, 37.5 20.5, 37.5 28.5 C37.5 36.8, 30.5 42, 22 42 C13.5 42, 6.5 36.8, 6.5 28.5 C6.5 20.5, 15 13, 22 3 Z"
               fill={`url(#hp-grad-${card.cardId})`}
-              stroke={isGolden ? '#fff0a6' : '#5e1612'}
-              strokeWidth="2.2"
+              stroke={isGolden ? '#fff0a6' : '#4a0d09'}
+              strokeWidth="2.8"
             />
-            <ellipse cx="16.5" cy="23" rx="3" ry="5" fill="#ffc9c9" opacity="0.48" />
+            <ellipse cx="16.5" cy="23" rx="3" ry="5" fill="#ffc9c9" opacity="0.52" />
           </svg>
-          <span className="hs-stat-text absolute pt-1.5 text-[16px] leading-none text-white">
+          <span className="hs-stat-text absolute pt-2 text-[21px] leading-none text-white">
             {card.health}
           </span>
         </div>
