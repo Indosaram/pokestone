@@ -3,6 +3,21 @@
 //! This crate is intentionally pure Rust (no async runtime, HTTP, or database dependencies)
 //! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
 
+pub mod events;
+pub mod rng;
+pub mod type_chart;
+pub mod types;
+
+pub use events::{EventQueue, GameEvent};
+pub use rng::DeterministicRng;
+pub use type_chart::{apply_type_damage, effectiveness, Effectiveness, TYPE_CHART};
+pub use types::{
+    CardDef, CardFinish, CardInstance, CardKind, EngineError, EntityId, GameAction, GamePhase,
+    GameState, HeroClass, HeroState, Keyword, MinionInstance, PendingDiscover, PlayerId,
+    PlayerState, PokemonType, Rarity, SecretInstance, TargetRef, ValidAction, WeaponState,
+    DEFAULT_HERO_HP, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA,
+};
+
 use serde::{Deserialize, Serialize};
 
 /// Semantic version of the `pokestone-core` rules engine.
