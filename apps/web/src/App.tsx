@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { assetManifest } from './assets/manifest';
 import { CardsShowcase } from './components/CardsShowcase';
 import { AuthPage } from './pages/AuthPage';
+import { MockupPage } from './pages/MockupPage';
 import {
   getStarterClassOption,
   hydrateSession,
@@ -9,27 +10,30 @@ import {
   useAuthStore,
 } from './state/authStore';
 
-function isCardsPreviewRoute(): boolean {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  return (
-    window.location.pathname === '/cards-preview' ||
-    window.location.hash === '#/cards-preview' ||
-    params.get('preview') === 'cards'
-  );
-}
-
 export default function App() {
   const auth = useAuthStore();
-  const cardsPreview = isCardsPreviewRoute();
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  const params = new URLSearchParams(search);
+
+  const isMockup = pathname.startsWith('/mockup');
+  const isCardsPreview =
+    pathname.startsWith('/cards-preview') ||
+    hash === '#/cards-preview' ||
+    params.get('preview') === 'cards';
 
   useEffect(() => {
-    if (!cardsPreview && auth.status === 'idle') {
+    if (!isMockup && !isCardsPreview && auth.status === 'idle') {
       void hydrateSession();
     }
-  }, [cardsPreview, auth.status]);
+  }, [isMockup, isCardsPreview, auth.status]);
 
-  if (cardsPreview) {
+  if (isMockup) {
+    return <MockupPage />;
+  }
+
+  if (isCardsPreview) {
     return <CardsShowcase />;
   }
 
@@ -55,6 +59,12 @@ export default function App() {
               </span>
             </div>
             <div className="flex items-center gap-3">
+              <a
+                href="/mockup"
+                className="rounded-lg border border-[#b58330] bg-[#4a2b14] px-3 py-1 text-xs font-semibold text-[#f7dca0] hover:brightness-110"
+              >
+                Mockup Arena
+              </a>
               <span
                 className="rounded-lg border border-[#b58330] bg-[#2c1709] px-3 py-1 text-xs font-semibold text-[#f7dca0]"
                 data-testid="hall-trainer-badge"

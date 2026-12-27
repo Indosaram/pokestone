@@ -1,0 +1,145 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { CardViewData } from './CardView';
+import { PackOpener, generateDemoPack } from './PackOpener';
+
+const CUSTOM_PACK: CardViewData[] = [
+  {
+    cardId: 'test_c1',
+    name: 'Charmander',
+    dexId: 4,
+    heroClass: 'Fire',
+    pokemonType: 'Fire',
+    kind: 'Minion',
+    rarity: 'Common',
+    finish: 'normal',
+    cost: 1,
+    attack: 2,
+    health: 1,
+    text: 'Battlecry: Deal 1 damage.',
+  },
+  {
+    cardId: 'test_c2',
+    name: 'Squirtle',
+    dexId: 7,
+    heroClass: 'Water',
+    pokemonType: 'Water',
+    kind: 'Minion',
+    rarity: 'Common',
+    finish: 'normal',
+    cost: 1,
+    attack: 1,
+    health: 3,
+    text: 'Taunt.',
+  },
+  {
+    cardId: 'test_r1',
+    name: 'Alakazam',
+    dexId: 65,
+    heroClass: 'Esper',
+    pokemonType: 'Psychic',
+    kind: 'Minion',
+    rarity: 'Rare',
+    finish: 'normal',
+    cost: 4,
+    attack: 3,
+    health: 4,
+    text: 'Spell Damage +1.',
+  },
+  {
+    cardId: 'test_e1',
+    name: 'Gengar',
+    dexId: 94,
+    heroClass: 'Ghost',
+    pokemonType: 'Ghost',
+    kind: 'Minion',
+    rarity: 'Epic',
+    finish: 'golden',
+    cost: 5,
+    attack: 5,
+    health: 4,
+    text: 'Stealth.',
+  },
+  {
+    cardId: 'test_l1',
+    name: 'Mewtwo',
+    dexId: 150,
+    heroClass: 'Esper',
+    pokemonType: 'Psychic',
+    kind: 'Minion',
+    rarity: 'Legendary',
+    finish: 'golden',
+    cost: 9,
+    attack: 8,
+    health: 8,
+    text: 'Spell Damage +2.',
+  },
+];
+
+describe('PackOpener', () => {
+  it('generates a 5-card demo pack containing both Normal and Golden Shiny cards', () => {
+    const pack = generateDemoPack(0);
+    expect(pack).toHaveLength(5);
+    expect(pack.some((c) => c.finish === 'normal')).toBe(true);
+    expect(pack.some((c) => c.finish === 'golden')).toBe(true);
+    expect(pack.some((c) => c.rarity === 'Legendary')).toBe(true);
+  });
+
+  it('keeps Done disabled until all 5 cards are flipped, then calls onDone with all 5 cards', () => {
+    const onDone = vi.fn();
+    render(
+      <PackOpener
+        cards={CUSTOM_PACK}
+        burstDurationMs={0}
+        onDone={onDone}
+      />,
+    );
+
+    const doneBtn = screen.getByTestId('pack-done-button') as HTMLButtonElement;
+    expect(doneBtn.disabled).toBe(true);
+    fireEvent.click(doneBtn);
+    expect(onDone).not.toHaveBeenCalled();
+
+    // Open sealed pack by clicking it
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+
+    // All 5 face-down card backs appear with rarity hover aura classes
+    expect(screen.getByTestId('pack-card-back-0').className).toContain('pk-aura-Common');
+    expect(screen.getByTestId('pack-card-back-2').className).toContain('pk-aura-Rare');
+    expect(screen.getByTestId('pack-card-back-3').className).toContain('pk-aura-Epic');
+    expect(screen.getByTestId('pack-card-back-4').className).toContain('pk-aura-Legendary');
+
+    // Flip 4 of 5 cards -> Done must remain strictly disabled
+    for (let i = 0; i < 4; i++) {
+      fireEvent.click(screen.getByTestId(`pack-card-back-${i}`));
+      expect(screen.getByTestId(`pack-slot-${i}`).getAttribute('data-revealed')).toBe('true');
+      expect(screen.getByTestId(`pack-rarity-pillar-${i}`)).toBeTruthy();
+      expect(doneBtn.disabled).toBe(true);
+      fireEvent.click(doneBtn);
+      expect(onDone).not.toHaveBeenCalled();
+    }
+
+    // Flip 5th card -> Golden Legendary sparkle appears and Done unlocks
+    fireEvent.click(screen.getByTestId('pack-card-back-4'));
+    expect(screen.getByTestId('pack-slot-4').getAttribute('data-revealed')).toBe('true');
+    expect(screen.getByTestId('pack-sparkle-4')).toBeTruthy();
+    expect(doneBtn.disabled).toBe(false);
+
+    fireEvent.click(doneBtn);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(CUSTOM_PACK);
+  });
+
+  it('supports drag-and-drop onto the ornate brass pedestal and demo mode badge', () => {
+    render(<PackOpener demoMode burstDurationMs={0} />);
+
+    expect(screen.getByTestId('pack-demo-badge')).toBeTruthy();
+
+    const pedestal = screen.getByTestId('pack-pedestal');
+    fireEvent.dragOver(pedestal);
+    fireEvent.drop(pedestal);
+
+    expect(screen.getByTestId('pack-cards-grid')).toBeTruthy();
+    expect(screen.getByTestId('pack-reveal-counter').textContent).toBe('0 / 5');
+  });
+});
