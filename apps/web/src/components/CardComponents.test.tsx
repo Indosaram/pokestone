@@ -1,0 +1,300 @@
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getAssetsByDexId, type Rarity } from '../assets/manifest';
+import { CardView, type CardViewData } from './CardView';
+import { HandArc, type HandCardEntry } from './HandArc';
+import { MinionToken, type MinionTokenData } from './MinionToken';
+import { TargetingArrow } from './TargetingArrow';
+import { TypeBurstGauge } from './TypeBurstGauge';
+import {
+  POKEMON_TYPES,
+  calculateTypeDamage,
+  getEffectiveness,
+} from './typeEffectiveness';
+
+afterEach(() => {
+  cleanup();
+});
+
+function makeCard(overrides: Partial<CardViewData> = {}): CardViewData {
+  return {
+    cardId: 'fire_charizard',
+    name: 'Charizard',
+    dexId: 6,
+    heroClass: 'Fire',
+    pokemonType: 'Fire',
+    kind: 'Minion',
+    rarity: 'Legendary',
+    finish: 'normal',
+    cost: 6,
+    attack: 6,
+    health: 6,
+    keywords: ['Charge', 'Battlecry'],
+    text: 'Charge. Battlecry: Deal 4 Fire damage.',
+    ...overrides,
+  };
+}
+
+function makeMinion(overrides: Partial<MinionTokenData> = {}): MinionTokenData {
+  return {
+    entityId: 'minion-1',
+    cardId: 'grass_venusaur',
+    name: 'Venusaur',
+    dexId: 3,
+    pokemonType: 'Grass',
+    finish: 'normal',
+    attack: 5,
+    health: 7,
+    maxHealth: 7,
+    keywords: ['Taunt'],
+    taunt: true,
+    ...overrides,
+  };
+}
+
+describe('CardView — Normal vs Golden (Shiny), Rarity Gems & Hearthstone Anatomy', () => {
+  it('renders Normal vs Golden (Shiny) CSS classes, holographic layer, and manifest artwork URLs with zero WebGL canvases', () => {
+    const assets = getAssetsByDexId(6);
+    const normalCard = makeCard({ cardId: 'charizard_normal', finish: 'normal' });
+    const goldenCard = makeCard({ cardId: 'charizard_golden', finish: 'golden' });
+
+    const { container } = render(
+      <div>
+        <CardView card={normalCard} playable />
+        <CardView card={goldenCard} comboActive />
+      </div>,
+    );
+
+    // Zero WebGL/canvas per card
+    expect(container.querySelectorAll('canvas').length).toBe(0);
+
+    const normalEl = screen.getByTestId('card-view-charizard_normal');
+    const goldenEl = screen.getByTestId('card-view-charizard_golden');
+
+    expect(normalEl.getAttribute('data-finish')).toBe('normal');
+    expect(normalEl.className).toContain('hs-card-normal');
+    expect(normalEl.className).toContain('hs-card-playable');
+    expect(normalEl.getAttribute('data-playable')).toBe('true');
+
+    expect(goldenEl.getAttribute('data-finish')).toBe('golden');
+    expect(goldenEl.className).toContain('hs-card-golden');
+    expect(goldenEl.className).toContain('hs-card-combo');
+    expect(goldenEl.getAttribute('data-combo-active')).toBe('true');
+
+    const normalArt = screen.getByTestId('card-artwork-charizard_normal') as HTMLImageElement;
+    const goldenArt = screen.getByTestId('card-artwork-charizard_golden') as HTMLImageElement;
+
+    expect(normalArt.src).toContain(assets.officialArtworkRegular);
+    expect(goldenArt.src).toContain(assets.showdownGifShiny);
+    expect(screen.getAllByTestId('golden-holo-layer')).toHaveLength(1);
+    expect(screen.getByTestId('shiny-badge')).toBeTruthy();
+  });
+
+  it('renders all 4 rarity gems (Common, Rare, Epic, Legendary) and Legendary dragon crown', () => {
+    const rarities: Rarity[] = ['Common', 'Rare', 'Epic', 'Legendary'];
+
+    render(
+      <div>
+        {rarities.map((rarity) => (
+          <CardView
+            key={rarity}
+            card={makeCard({
+              cardId: `card_${rarity.toLowerCase()}`,
+              rarity,
+            })}
+          />
+        ))}
+      </div>,
+    );
+
+    const gems = screen.getAllByTestId('rarity-gem');
+    expect(gems).toHaveLength(4);
+    expect(gems.map((g) => g.getAttribute('data-rarity'))).toEqual([
+      'Common',
+      'Rare',
+      'Epic',
+      'Legendary',
+    ]);
+
+    // Exactly 1 Legendary dragon crown finial
+    expect(screen.getAllByTestId('legendary-dragon-crown')).toHaveLength(1);
+  });
+
+  it('shows Hearthstone parchment tooltip when hovering a keyword chip', () => {
+    render(<CardView card={makeCard({ keywords: ['Taunt', 'Battlecry'] })} />);
+    const tauntChip = screen.getByTestId('keyword-chip-Taunt');
+    fireEvent.mouseEnter(tauntChip);
+    const tooltip = screen.getByTestId('keyword-tooltip-Taunt');
+    expect(tooltip.textContent).toContain('Enemies must attack this minion');
+  });
+});
+
+describe('MinionToken, HandArc & TargetingArrow', () => {
+  it('renders sculpted Taunt shield, Golden Divine Shield dome, and live damage preview badge', () => {
+    const preview = calculateTypeDamage(6, 'Fire', 'Grass', 0);
+    render(
+      <MinionToken
+        minion={makeMinion({ taunt: true, divineShield: true })}
+        damagePreview={preview}
+      />,
+    );
+
+    expect(screen.getByTestId('taunt-shield')).toBeTruthy();
+    expect(screen.getByTestId('divine-shield-dome')).toBeTruthy();
+    const badge = screen.getByTestId('damage-preview-badge');
+    expect(badge.getAttribute('data-effectiveness')).toBe('SuperEffective');
+    expect(badge.getAttribute('data-multiplier')).toBe('x2');
+    expect(badge.textContent).toContain('12 DMG');
+  });
+
+  it('renders fanned HandArc and curved SVG TargetingArrow overlay', () => {
+    const entries: HandCardEntry[] = [
+      { instanceId: 'h1', card: makeCard({ cardId: 'c1', name: 'Charmander', dexId: 4 }), playable: true },
+      { instanceId: 'h2', card: makeCard({ cardId: 'c2', name: 'Charizard', dexId: 6, finish: 'golden' }), playable: true },
+    ];
+    const preview = calculateTypeDamage(6, 'Fire', 'Grass', 0);
+
+    render(
+      <div>
+        <HandArc cards={entries} />
+        <TargetingArrow
+          origin={{ x: 100, y: 400 }}
+          target={{ x: 420, y: 180 }}
+          typeBurstActive
+          damagePreview={preview}
+        />
+      </div>,
+    );
+
+    expect(screen.getByTestId('hand-arc')).toBeTruthy();
+    expect(screen.getByTestId('hand-slot-h1')).toBeTruthy();
+    expect(screen.getByTestId('hand-slot-h2')).toBeTruthy();
+    expect(screen.getByTestId('targeting-arrow-overlay')).toBeTruthy();
+    expect(screen.getByTestId('targeting-arrow-preview').textContent).toContain('12 DMG');
+  });
+});
+
+describe('TypeBurstGauge — 2-Charge Decrement (2 -> 1 -> 0 -> disabled)', () => {
+  function StatefulTypeBurstHarness() {
+    const [charges, setCharges] = useState(2);
+    const [active, setActive] = useState(false);
+
+    return (
+      <div>
+        <TypeBurstGauge
+          charges={charges}
+          active={active}
+          onToggle={() => {
+            if (charges <= 0) return;
+            setActive((prev) => !prev);
+          }}
+        />
+        <button
+          type="button"
+          data-testid="fire-burst-attack"
+          onClick={() => {
+            if (active && charges > 0) {
+              setCharges((c) => Math.max(0, c - 1));
+              setActive(false);
+            }
+          }}
+        >
+          Execute Attack
+        </button>
+      </div>
+    );
+  }
+
+  it('decrements charges 2 -> 1 -> 0 and strictly disables toggling at 0 charges', () => {
+    render(<StatefulTypeBurstHarness />);
+    const toggle = screen.getByTestId('type-burst-toggle') as HTMLButtonElement;
+    const attackBtn = screen.getByTestId('fire-burst-attack');
+
+    // Start at 2 charges, enabled, inactive
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('data-charges')).toBe('2');
+    expect(toggle.getAttribute('data-active')).toBe('false');
+    expect(screen.getByTestId('type-burst-charge-count').textContent).toBe('2 / 2');
+
+    // Toggle ON and consume 1st charge -> 1/2
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('data-active')).toBe('true');
+    fireEvent.click(attackBtn);
+    expect(toggle.getAttribute('data-charges')).toBe('1');
+    expect(toggle.getAttribute('data-active')).toBe('false');
+    expect(toggle.disabled).toBe(false);
+
+    // Toggle ON and consume 2nd charge -> 0/2 (disabled)
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('data-active')).toBe('true');
+    fireEvent.click(attackBtn);
+    expect(toggle.getAttribute('data-charges')).toBe('0');
+    expect(toggle.getAttribute('data-active')).toBe('false');
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
+
+    // Attempt to toggle when charges == 0 -> stays strictly disabled & inactive
+    fireEvent.click(toggle);
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute('data-active')).toBe('false');
+  });
+
+  it('never calls onToggle when rendered with 0 charges', () => {
+    const onToggle = vi.fn();
+    render(<TypeBurstGauge charges={0} active={false} onToggle={onToggle} />);
+    const toggle = screen.getByTestId('type-burst-toggle') as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    fireEvent.click(toggle);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('typeEffectiveness — 18-Type Matrix & Exact Damage Math', () => {
+  it('covers all 18 Pokemon types and exact 8 Gen 6+ immunities', () => {
+    expect(POKEMON_TYPES).toHaveLength(18);
+    const immunities: Array<[string, string]> = [];
+    for (const atk of POKEMON_TYPES) {
+      for (const def of POKEMON_TYPES) {
+        if (getEffectiveness(atk, def) === 'Immune') {
+          immunities.push([atk, def]);
+        }
+      }
+    }
+    expect(immunities).toHaveLength(8);
+    expect(immunities).toContainEqual(['Normal', 'Ghost']);
+    expect(immunities).toContainEqual(['Electric', 'Ground']);
+    expect(immunities).toContainEqual(['Fighting', 'Ghost']);
+    expect(immunities).toContainEqual(['Poison', 'Steel']);
+    expect(immunities).toContainEqual(['Ground', 'Flying']);
+    expect(immunities).toContainEqual(['Psychic', 'Dark']);
+    expect(immunities).toContainEqual(['Ghost', 'Normal']);
+    expect(immunities).toContainEqual(['Dragon', 'Fairy']);
+  });
+
+  it('computes x2 Super Effective, x0.5 floor min 1, x0 Immune, and Spell Damage before multiplier', () => {
+    // x2 Super Effective: Fire -> Grass (6 + 0) * 2 = 12
+    const superEff = calculateTypeDamage(6, 'Fire', 'Grass');
+    expect(superEff.effectiveness).toBe('SuperEffective');
+    expect(superEff.multiplierLabel).toBe('x2');
+    expect(superEff.finalDamage).toBe(12);
+
+    // Spell Damage added before multiplier: (4 + 2) * 2 = 12
+    const withSpellDmg = calculateTypeDamage(4, 'Fire', 'Grass', 2);
+    expect(withSpellDmg.finalDamage).toBe(12);
+
+    // x0.5 Not Very Effective: floor min 1 (never 0!)
+    expect(calculateTypeDamage(1, 'Fire', 'Water').finalDamage).toBe(1);
+    expect(calculateTypeDamage(2, 'Fire', 'Water').finalDamage).toBe(1);
+    expect(calculateTypeDamage(3, 'Fire', 'Water').finalDamage).toBe(1);
+    expect(calculateTypeDamage(5, 'Fire', 'Water').finalDamage).toBe(2);
+    expect(calculateTypeDamage(6, 'Fire', 'Water').finalDamage).toBe(3);
+    expect(calculateTypeDamage(3, 'Fire', 'Water').multiplierLabel).toBe('x0.5');
+
+    // x0 Immune: always exact 0 regardless of base + spell damage
+    const immune = calculateTypeDamage(10, 'Electric', 'Ground', 5);
+    expect(immune.effectiveness).toBe('Immune');
+    expect(immune.multiplierLabel).toBe('x0');
+    expect(immune.finalDamage).toBe(0);
+  });
+});
