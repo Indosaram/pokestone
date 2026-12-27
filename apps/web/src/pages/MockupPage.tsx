@@ -187,6 +187,137 @@ const INITIAL_FRIENDLY_MINIONS: MinionTokenData[] = [
   },
 ];
 
+const STRESS_14_ENEMY_MINIONS: MinionTokenData[] = [
+  ...INITIAL_ENEMY_MINIONS,
+  {
+    entityId: 'enemy-gengar',
+    cardId: 'ghost_gengar',
+    name: 'Gengar',
+    dexId: 94,
+    pokemonType: 'Ghost',
+    finish: 'normal',
+    attack: 5,
+    health: 4,
+    maxHealth: 4,
+    keywords: ['Stealth'],
+    stealth: true,
+    isEnemy: true,
+  },
+  {
+    entityId: 'enemy-machamp',
+    cardId: 'fighting_machamp',
+    name: 'Machamp',
+    dexId: 68,
+    pokemonType: 'Fighting',
+    finish: 'normal',
+    attack: 6,
+    health: 6,
+    maxHealth: 6,
+    keywords: ['Taunt'],
+    taunt: true,
+    isEnemy: true,
+  },
+  {
+    entityId: 'enemy-dragonite',
+    cardId: 'dragon_dragonite',
+    name: 'Dragonite',
+    dexId: 149,
+    pokemonType: 'Dragon',
+    finish: 'golden',
+    attack: 7,
+    health: 7,
+    maxHealth: 7,
+    keywords: ['DivineShield'],
+    divineShield: true,
+    isEnemy: true,
+  },
+  {
+    entityId: 'enemy-lapras',
+    cardId: 'water_lapras',
+    name: 'Lapras',
+    dexId: 131,
+    pokemonType: 'Ice',
+    finish: 'normal',
+    attack: 4,
+    health: 8,
+    maxHealth: 8,
+    keywords: ['Taunt'],
+    taunt: true,
+    isEnemy: true,
+  },
+];
+
+const STRESS_14_FRIENDLY_MINIONS: MinionTokenData[] = [
+  ...INITIAL_FRIENDLY_MINIONS,
+  {
+    entityId: 'ally-alakazam',
+    cardId: 'esper_alakazam',
+    name: 'Alakazam',
+    dexId: 65,
+    pokemonType: 'Psychic',
+    finish: 'normal',
+    attack: 3,
+    health: 4,
+    maxHealth: 4,
+    keywords: ['SpellDamage'],
+    canAttack: true,
+  },
+  {
+    entityId: 'ally-arcanine',
+    cardId: 'fire_arcanine',
+    name: 'Arcanine',
+    dexId: 59,
+    pokemonType: 'Fire',
+    finish: 'normal',
+    attack: 5,
+    health: 5,
+    maxHealth: 5,
+    keywords: ['Rush'],
+    canAttack: true,
+  },
+  {
+    entityId: 'ally-snorlax',
+    cardId: 'normal_snorlax',
+    name: 'Snorlax',
+    dexId: 143,
+    pokemonType: 'Normal',
+    finish: 'normal',
+    attack: 4,
+    health: 9,
+    maxHealth: 9,
+    keywords: ['Taunt'],
+    taunt: true,
+    canAttack: true,
+  },
+  {
+    entityId: 'ally-gardevoir',
+    cardId: 'fairy_gardevoir',
+    name: 'Gardevoir',
+    dexId: 282,
+    pokemonType: 'Fairy',
+    finish: 'golden',
+    attack: 4,
+    health: 5,
+    maxHealth: 5,
+    keywords: ['Lifesteal'],
+    canAttack: true,
+  },
+  {
+    entityId: 'ally-lucario',
+    cardId: 'fighting_lucario',
+    name: 'Lucario',
+    dexId: 448,
+    pokemonType: 'Fighting',
+    finish: 'normal',
+    attack: 4,
+    health: 4,
+    maxHealth: 4,
+    keywords: ['Windfury'],
+    windfury: true,
+    canAttack: true,
+  },
+];
+
 interface ActiveDragState {
   mode: 'play' | 'attack';
   origin: ScreenPoint;
@@ -196,23 +327,29 @@ interface ActiveDragState {
 }
 
 export const MockupPage: React.FC = () => {
-  const initialBoard = useMemo<BoardThemeId>(() => {
-    if (typeof window === 'undefined') return BOARD_THEMES[0].id;
-    const param = new URLSearchParams(window.location.search).get('board') as BoardThemeId | null;
-    if (param && BOARD_THEMES.some((t) => t.id === param)) {
-      return param;
+  const initialQueryFlags = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { board: BOARD_THEMES[0].id, stress14: false, perfHud: false };
     }
-    return BOARD_THEMES[0].id;
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get('board') as BoardThemeId | null;
+    const board =
+      param && BOARD_THEMES.some((t) => t.id === param) ? param : BOARD_THEMES[0].id;
+    const stress14 = params.get('stress') === '14' || params.get('minions') === '14';
+    const perfHud = stress14 || params.get('perf') === '1';
+    return { board, stress14, perfHud };
   }, []);
 
-  const [themeId, setThemeId] = useState<BoardThemeId>(initialBoard);
-  const [showPerfHud, setShowPerfHud] = useState<boolean>(false);
+  const [themeId, setThemeId] = useState<BoardThemeId>(initialQueryFlags.board);
+  const [showPerfHud, setShowPerfHud] = useState<boolean>(initialQueryFlags.perfHud);
   const [mana, setMana] = useState<number>(10);
   const [hand, setHand] = useState<HandCardEntry[]>(INITIAL_HAND);
-  const [friendlyMinions, setFriendlyMinions] = useState<MinionTokenData[]>(
-    INITIAL_FRIENDLY_MINIONS,
+  const [friendlyMinions, setFriendlyMinions] = useState<MinionTokenData[]>(() =>
+    initialQueryFlags.stress14 ? STRESS_14_FRIENDLY_MINIONS : INITIAL_FRIENDLY_MINIONS,
   );
-  const [enemyMinions, setEnemyMinions] = useState<MinionTokenData[]>(INITIAL_ENEMY_MINIONS);
+  const [enemyMinions, setEnemyMinions] = useState<MinionTokenData[]>(() =>
+    initialQueryFlags.stress14 ? STRESS_14_ENEMY_MINIONS : INITIAL_ENEMY_MINIONS,
+  );
   const [selectedHandId, setSelectedHandId] = useState<string | null>(null);
   const [selectedAttackerId, setSelectedAttackerId] = useState<string>('ally-charizard');
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
