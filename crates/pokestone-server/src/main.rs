@@ -1,4 +1,5 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 
 use pokestone_server::{build_app_with_config, db::Db, AppConfig};
 use tokio::net::TcpListener;
@@ -14,22 +15,38 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    let host: IpAddr = std::env::var("POKESTONE_HOST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| IpAddr::from([127, 0, 0, 1]));
+
     let port: u16 = std::env::var("POKESTONE_PORT")
+        .or_else(|_| std::env::var("PORT"))
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(8787);
 
     let db_path = std::env::var("POKESTONE_DB_PATH")
         .unwrap_or_else(|_| "data/pokestone.sqlite3".to_string());
+    let static_dir = std::env::var("POKESTONE_STATIC_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from);
+
     let db = Db::open_file(&db_path).expect("failed to initialize SQLite WAL database");
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = SocketAddr::from((host, port));
     let listener = TcpListener::bind(addr)
         .await
         .expect("failed to bind pokestone-server TCP listener");
 
-    tracing::info!(%addr, %db_path, "pokestone-server listening");
-    axum::serve(listener, build_app_with_config(db, AppConfig::default()))
+    let config = AppConfig {
+        static_dir: static_dir.clone(),
+        ..AppConfig::default()
+    };
+
+    tracing::info!(%addr, %db_path, ?static_dir, "pokestone-server listening");
+    axum::serve(listener, build_app_with_config(db, config))
         .await
         .expect("pokestone-server exited with error");
 }

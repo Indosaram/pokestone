@@ -37,3 +37,25 @@ bun run --cwd apps/web typecheck
 bun run --cwd apps/web build
 bun run --cwd apps/web test
 ```
+
+## Deploy to Google Cloud Run (Always Free Tier)
+
+`Dockerfile` bundles both the built Vite web client (`apps/web/dist`) and the `pokestone-server` release binary into a single container, with optional [Litestream](https://litestream.io/) SQLite replication to Google Cloud Storage.
+
+```bash
+# 1. Authenticate & select your GCP project
+gcloud auth login
+gcloud config set project YOUR_GCP_PROJECT_ID
+
+# 2. Deploy (ephemeral SQLite, scales to zero in us-west1)
+./scripts/deploy-cloudrun.sh pokestone us-west1
+
+# 2b. Optional: Deploy with persistent SQLite synced to an Always Free GCS bucket (us-west1, 5GB free)
+gcloud storage buckets create gs://YOUR_BUCKET_NAME --location=us-west1
+./scripts/deploy-cloudrun.sh pokestone us-west1 YOUR_BUCKET_NAME
+```
+
+Notes:
+- `--max-instances 1` is required so all players share the same in-memory Room Code lobby & WebSocket match actors.
+- `--timeout 3600` keeps WebSocket matches alive up to 60 minutes.
+- Local Docker is not required; `gcloud run deploy --source .` builds the image remotely on Cloud Build.

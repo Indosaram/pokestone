@@ -7,13 +7,19 @@ pub mod economy;
 pub mod gacha;
 pub mod ws;
 
+use std::path::PathBuf;
+
 use axum::{
     routing::{get, post},
     Json, Router,
 };
 use pokestone_core::EngineInfo;
 use serde::{Deserialize, Serialize};
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{
+    cors::CorsLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 
 use crate::auth::{login_handler, me_handler, register_handler, RateLimitConfig, SlidingWindowRateLimiter};
 use crate::db::Db;
@@ -31,6 +37,7 @@ pub struct AppConfig {
     pub rate_limit: RateLimitConfig,
     pub session_ttl_secs: u64,
     pub match_config: MatchConfig,
+    pub static_dir: Option<PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -39,6 +46,7 @@ impl Default for AppConfig {
             rate_limit: RateLimitConfig::default(),
             session_ttl_secs: 60 * 60 * 24, // 24 hours
             match_config: MatchConfig::default(),
+            static_dir: None,
         }
     }
 }
@@ -68,6 +76,7 @@ pub fn build_app() -> Router {
 
 /// Builds the Axum HTTP/WebSocket application router with explicit DB and configuration.
 pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
+    let static_dir = config.static_dir.clone();
     let state = AppState {
         db,
         config,
@@ -75,7 +84,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         lobby: Lobby::new(),
     };
 
-    Router::new()
+    let mut router = Router::new()
         .route("/health", get(health_handler))
         .route("/ws", get(ws_handler))
         .route("/api/matches/active", get(active_match_handler))
@@ -94,7 +103,16 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
                 .put(update_deck_handler)
                 .delete(delete_deck_handler),
         )
-        .with_state(state)
+        .with_state(state);
+
+    if let Some(dir) = static_dir.filter(|p| p.exists()) {
+        let index_file = dir.join("index.html");
+        router = router.fallback_service(
+            ServeDir::new(dir).not_found_service(ServeFile::new(index_file)),
+        );
+    }
+
+    router
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
