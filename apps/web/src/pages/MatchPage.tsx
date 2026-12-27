@@ -483,7 +483,7 @@ function HeroMedallion({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className={[
-        'pkst-hero-medallion relative flex h-[88px] w-[88px] shrink-0 select-none items-center justify-center rounded-full',
+        'pkst-hero-medallion relative flex h-[96px] w-[92px] shrink-0 select-none items-center justify-center',
         targetable || canAttack ? 'cursor-pointer' : 'cursor-default',
         canAttack ? 'ring-4 ring-[#74cf4e]' : '',
       ]
@@ -496,7 +496,7 @@ function HeroMedallion({
           data-testid="hero-damage-preview-badge"
           data-effectiveness={damagePreview.effectiveness}
           data-multiplier={damagePreview.multiplierLabel}
-          className="pointer-events-none absolute -top-9 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2 py-0.5 text-[10px] font-extrabold text-[#fff7e0] shadow-lg -translate-x-1/2"
+          className="pointer-events-none absolute -top-8 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2 py-0.5 text-[10px] font-extrabold text-[#fff7e0] shadow-lg -translate-x-1/2"
         >
           <span className="mr-1 font-mono">{damagePreview.multiplierLabel}</span>
           <span>
@@ -507,25 +507,25 @@ function HeroMedallion({
         </div>
       )}
 
-      {/* Portrait Artwork */}
-      <div className="relative h-[74px] w-[74px] overflow-hidden rounded-full">
+      {/* Arched Portrait Artwork */}
+      <div className="pkst-hero-portrait-inner relative h-[84px] w-[80px] overflow-hidden">
         <img
           src={assets.officialArtworkRegular}
           alt={heroMeta?.pokemonName ?? hero.class}
           draggable={false}
-          className="h-full w-full object-contain p-1 drop-shadow-[0_3px_4px_rgba(24,12,4,0.55)]"
+          className="h-full w-full object-contain p-1 drop-shadow-[0_4px_5px_rgba(14,8,3,0.7)]"
         />
         {hero.frozen && (
           <div
             data-testid={`${testId}-frozen`}
-            className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#74c0fc] bg-[#74c0fc]/25"
+            className="pkst-hero-portrait-inner pointer-events-none absolute inset-0 border-2 border-[#74c0fc] bg-[#74c0fc]/25"
           />
         )}
       </div>
 
-      {/* Top Type Crest */}
+      {/* Subtle Type Crest (tucked cleanly inside lower-left edge so it never clips top) */}
       <span
-        className="pointer-events-none absolute -top-2.5 z-20 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-[1px] text-[8px] font-extrabold uppercase tracking-wider shadow"
+        className="pointer-events-none absolute bottom-1.5 left-1 z-20 inline-flex items-center gap-0.5 rounded-full border px-1 py-[0.5px] text-[7px] font-extrabold uppercase tracking-wider shadow"
         style={{
           backgroundColor: typeMeta.bg,
           borderColor: typeMeta.border,
@@ -533,7 +533,6 @@ function HeroMedallion({
         }}
       >
         <span aria-hidden="true">{typeMeta.crest}</span>
-        <span>{typeMeta.label}</span>
       </span>
 
       {/* Active Secrets Indicator Orbs */}
@@ -541,7 +540,7 @@ function HeroMedallion({
         <div
           data-testid={`${testId}-secrets`}
           title={`${secretCount} active Secret${secretCount === 1 ? '' : 's'}`}
-          className="pointer-events-none absolute -top-2 -right-2 z-30 flex items-center gap-0.5 rounded-full border border-[#f5d47a] bg-[#4a2b63] px-1.5 py-0.5 text-[9px] font-black text-[#fff3cc] shadow"
+          className="pointer-events-none absolute -top-1.5 -right-1.5 z-30 flex items-center gap-0.5 rounded-full border border-[#f5d47a] bg-[#4a2b63] px-1.5 py-0.5 text-[9px] font-black text-[#fff3cc] shadow"
         >
           <span aria-hidden="true">?</span>
           <span>{secretCount}</span>
@@ -549,7 +548,7 @@ function HeroMedallion({
       )}
 
       {/* Hero Name Ribbon */}
-      <div className="pointer-events-none absolute -bottom-2.5 left-1/2 z-20 max-w-[104px] -translate-x-1/2 truncate rounded border border-[#c9a66b] bg-[#2e1b0d]/95 px-2 py-[1px] font-serif text-[9px] font-bold text-[#fff4d4] shadow">
+      <div className="pointer-events-none absolute -bottom-2.5 left-1/2 z-20 max-w-[78px] -translate-x-1/2 truncate rounded border border-[#c9a66b] bg-[#241509]/95 px-1.5 py-[0.5px] font-serif text-[8.5px] font-bold text-[#fff4d4] shadow">
         {label}
       </div>
 
@@ -557,7 +556,7 @@ function HeroMedallion({
       {heroAttack > 0 && (
         <div
           data-testid={`${testId}-attack`}
-          className="pointer-events-none absolute -bottom-1 -left-2 z-30 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-[#d98316] font-black text-xs text-white shadow"
+          className="pointer-events-none absolute -bottom-1.5 -left-3 z-30 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-[#d98316] font-black text-xs text-white shadow"
         >
           {heroAttack}
         </div>
@@ -566,7 +565,7 @@ function HeroMedallion({
       {/* Health Ruby Droplet (Bottom-Right) */}
       <div
         data-testid={`${testId}-hp`}
-        className="pointer-events-none absolute -bottom-1 -right-2 z-30 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-gradient-to-b from-[#d93829] to-[#8f1810] font-black text-xs text-white shadow"
+        className="pointer-events-none absolute -bottom-1.5 -right-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f7dc7e] bg-gradient-to-b from-[#e03a28] to-[#8a140b] font-black text-xs text-white shadow-[0_3px_6px_rgba(12,4,2,0.75)]"
       >
         {hero.hp}
       </div>
@@ -1340,639 +1339,606 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     <div
       data-testid="active-match-stage"
       data-match-id={match.matchId}
-      className="pkst-match-shell fixed inset-0 z-40 flex items-center justify-center overflow-hidden p-2 text-[#f8ead0]"
+      className="pkst-match-shell fixed inset-0 z-40 flex items-center justify-center overflow-hidden text-[#f8ead0]"
     >
-      {/* Strict 16:9 Horizontal Hearthstone Tabletop Arena */}
+      {/* Strict 16:9 Blizzard Hearthstone Tabletop Arena */}
       <div
         ref={stageRef}
         data-testid="match-tabletop-stage"
-        className="pkst-match-stage-frame relative aspect-video w-full max-h-[calc(100vh-16px)] max-w-[min(calc(100vw-16px),calc((100vh-16px)*16/9))] overflow-hidden rounded-2xl"
+        className="pkst-match-stage-frame relative aspect-video w-full max-h-screen max-w-[min(100vw,calc(100vh*16/9))] overflow-hidden"
       >
         {/* Layer 1: Single Shared WebGL2 BattlefieldCanvas (strictly 1 <canvas>, 2D fallback on webglcontextlost) */}
         <BattlefieldCanvas
           themeId={boardThemeId}
           occupants={boardOccupants}
           showPerfHud={showPerfHud}
+          hideChrome={!showPerfHud}
           onTogglePerfHud={() => setShowPerfHud((prev) => !prev)}
           onToyTriggered={handleToyTriggered}
           className="h-full w-full"
         />
 
-        {/* Layer 2: Hearthstone 16:9 Tabletop Gameplay HUD */}
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between">
-          {/* TOP BAR: Opponent Hand Card-Backs, Opponent Hero, Weapon, Hero Power, Mana & Match Utility Controls */}
-          <div className="relative flex items-start justify-between px-3 pt-2">
-            {/* Top-Left: Match Info Plaque & Opponent Weapon */}
-            <div className="pointer-events-auto flex items-center gap-2">
-              <div className="rounded-xl border-2 border-[#c99a45] bg-[#362010]/90 px-2.5 py-1 text-[10px] shadow-md">
-                <div className="flex items-center gap-1.5 font-serif font-bold text-[#fae3a8]">
-                  <span>{boardTheme.name}</span>
-                  <span className="opacity-60">·</span>
-                  <span data-testid="match-turn-badge">Turn {match.state.turn_number}</span>
-                </div>
-                <div className="flex items-center gap-1.5 font-mono text-[9px] text-[#e5cba0]/85">
-                  <span data-testid="active-match-id">{match.matchId}</span>
-                  <span>·</span>
-                  <span>{isYourTurn ? 'Your Turn' : `${match.opponentNickname}'s Turn`}</span>
-                </div>
-              </div>
-
-              {opponent.hero.weapon && (
-                <div
-                  data-testid="opponent-weapon-slot"
-                  className="flex items-center gap-1.5 rounded-xl border-2 border-[#b88735] bg-[#422814]/95 px-2.5 py-1 text-[10px] font-bold text-[#fff3d2] shadow"
-                >
-                  <span aria-hidden="true">🗡</span>
-                  <span>
-                    {opponent.hero.weapon.attack}/{opponent.hero.weapon.durability}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Top-Center: Opponent Redacted Hand Card-Backs + Opponent Hero Medallion + Opponent Hero Power */}
-            <div className="pointer-events-auto flex items-start gap-3">
-              {/* Opponent Card Backs */}
-              <div
-                data-testid="opponent-hand-backs"
-                aria-label={`Opponent holds ${match.state.opponent_hand_count} cards`}
-                className="mt-1 hidden sm:flex items-center"
-              >
-                {Array.from({ length: Math.min(10, match.state.opponent_hand_count) }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="pkst-card-back -ml-3 first:ml-0 h-12 w-8 rounded-md"
-                    style={{ transform: `rotate(${(i - 2) * 3}deg)` }}
-                  />
-                ))}
-              </div>
-
-              <HeroMedallion
-                testId="opponent-hero-medallion"
-                hero={opponent.hero}
-                label={match.opponentNickname}
-                isEnemy={true}
-                secretCount={match.state.opponent_secret_count}
-                targetable={isTargetValid({ Hero: opponent.id })}
-                targeted={targetsEqual(hoveredTarget, { Hero: opponent.id })}
-                damagePreview={getDamagePreviewForTarget(
-                  { Hero: opponent.id },
-                  opponent.hero.primary_type,
-                )}
-                medallionRef={(el) => {
-                  heroRefs.current[opponent.id] = el;
-                }}
-                onMouseEnter={() => setHoveredTarget({ Hero: opponent.id })}
-                onMouseLeave={() =>
-                  setHoveredTarget((prev) =>
-                    targetsEqual(prev, { Hero: opponent.id }) ? null : prev,
-                  )
-                }
-                onClick={() => handleTargetClick({ Hero: opponent.id })}
-              />
-
-              {/* Opponent Hero Power Disc (read-only indicator) */}
-              <div
-                data-testid="opponent-hero-power"
-                data-used={opponent.hero.hero_power_used ? 'true' : 'false'}
-                title={`${opponentHeroPowerMeta.name}: ${opponentHeroPowerMeta.description}`}
-                className="pkst-hero-power-disc mt-2 flex h-12 w-12 flex-col items-center justify-center rounded-full text-center text-[8px] font-bold text-[#fff8e0]"
-              >
-                <span className="font-mono text-[10px] font-black text-[#a5d8ff]">2</span>
-                <span className="max-w-[40px] truncate leading-tight">
-                  {opponent.hero.hero_power_used ? 'Used' : opponentHeroPowerMeta.name}
-                </span>
-              </div>
-            </div>
-
-            {/* Top-Right: Opponent Mana/Deck + Audio Mute + Concede (offset from BattlefieldCanvas Perf HUD pill) */}
-            <div className="pointer-events-auto mr-28 flex items-center gap-1.5">
-              <div
-                data-testid="opponent-mana-deck"
-                className="flex items-center gap-2 rounded-xl border-2 border-[#b88735] bg-[#362010]/90 px-2.5 py-1 text-[10px] font-bold text-[#fae3a8] shadow"
-              >
-                <span className="font-mono text-[#a5d8ff]">
-                  ◆ {opponent.mana}/{opponent.max_mana}
-                </span>
-                <span className="opacity-50">|</span>
-                <span title="Opponent deck remaining">Deck: {match.state.opponent_deck_count}</span>
-              </div>
-
-              <button
-                type="button"
-                data-testid="match-audio-mute-btn"
-                aria-pressed={isMuted}
-                onClick={() => audio.toggleMute()}
-                title={isMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
-                className="cursor-pointer rounded-lg border border-[#c99a45] bg-[#462a14]/95 px-2 py-1 text-xs font-bold text-[#fae8bc] shadow hover:brightness-110"
-              >
-                {isMuted ? '🔇' : '🔊'}
-              </button>
-
-              {!match.ended && (
-                <button
-                  type="button"
-                  data-testid="match-concede-btn"
-                  onClick={() =>
-                    client.sendAction({ Concede: { player: match.yourPlayerId } })
-                  }
-                  className="cursor-pointer rounded-lg border border-[#b57a3c] bg-[#6e2418]/92 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#fff2d6] shadow hover:brightness-110"
-                >
-                  Concede
-                </button>
-              )}
-            </div>
+        {/* Layer 2: Exact 16:9 Hearthstone Tabletop HUD anchored to hearthstone-board.webp */}
+        <div className="pointer-events-none absolute inset-0 z-20">
+          {/* Discreet Velvet-Edge Turn Crest (Top-Left dark margin, outside wooden board) */}
+          <div className="pointer-events-auto absolute left-[1.2%] top-[2%] z-26 flex items-center gap-1.5 rounded-lg border border-[#b88735]/55 bg-[#12202e]/82 px-2 py-0.5 text-[10px] shadow">
+            <span data-testid="match-turn-badge" className="font-serif font-bold text-[#f3d999]">
+              Turn {match.state.turn_number}
+            </span>
+            <span className="text-[#c9a66b]/55">·</span>
+            <span className="font-serif text-[9px] text-[#d9c7a3]">
+              {isYourTurn ? 'Your Turn' : `${match.opponentNickname}`}
+            </span>
+            <span data-testid="active-match-id" className="sr-only">
+              {match.matchId}
+            </span>
           </div>
 
-          {/* CENTER BATTLEFIELD: 7-Slot Opponent Row + Burning Rope + 7-Slot Player Row */}
-          <div className="relative flex flex-1 flex-col items-center justify-center gap-2 px-24">
-            {/* Opponent Disconnected Banner */}
-            {match.opponentDisconnected && (
+          {/* OPPONENT HAND CARD-BACKS (Peeking from top-center edge) */}
+          <div
+            data-testid="opponent-hand-backs"
+            aria-label={`Opponent holds ${match.state.opponent_hand_count} cards`}
+            className="pointer-events-auto absolute -top-3.5 left-1/2 z-25 flex -translate-x-1/2 items-center"
+          >
+            {Array.from({ length: Math.min(10, match.state.opponent_hand_count) }).map((_, i) => (
               <div
-                role="status"
-                data-testid="match-opponent-disconnected"
-                className="pointer-events-auto rounded-full border-2 border-[#e5b858] bg-[#4f2c12]/95 px-4 py-1 text-xs font-bold text-[#fff3cc] shadow-lg"
-              >
-                {match.opponentNickname} disconnected — waiting {match.opponentDisconnected.graceSeconds}s for reconnect…
-              </div>
-            )}
+                key={i}
+                className="pkst-card-back -ml-3 first:ml-0 h-11 w-8 rounded-md"
+                style={{
+                  transform: `rotate(${(i - Math.min(10, match.state.opponent_hand_count) / 2) * 2.5}deg)`,
+                }}
+              />
+            ))}
+          </div>
 
-            {/* Opponent 7-Slot Minion Row */}
-            <div
-              data-testid="opponent-board-row"
-              className="pointer-events-auto flex min-h-[126px] min-w-[440px] max-w-[92%] items-center justify-center gap-2.5 rounded-2xl border border-[#c99a45]/45 bg-[#2a1a0e]/28 px-4 py-1"
-            >
-              {opponent.board.length === 0 ? (
-                <span className="font-serif text-[11px] italic text-[#f3dfb8]/70">
-                  Opponent battlefield empty
-                </span>
-              ) : (
-                opponent.board.slice(0, 7).map((m) => {
-                  const targetRef: TargetRef = { Minion: m.entity_id };
-                  const valid = isTargetValid(targetRef);
-                  const token = minionToTokenData(m, true, false);
-                  return (
-                    <div
-                      key={m.entity_id}
-                      ref={(el) => {
-                        minionRefs.current[m.entity_id] = el;
-                      }}
-                      className="scale-[0.84] origin-center"
-                    >
-                      <MinionToken
-                        minion={token}
-                        highlighted={valid}
-                        targeted={targetsEqual(hoveredTarget, targetRef)}
-                        damagePreview={getDamagePreviewForTarget(targetRef, m.pokemon_type)}
-                        onMouseEnter={() => setHoveredTarget(targetRef)}
-                        onMouseLeave={() =>
-                          setHoveredTarget((prev) =>
-                            targetsEqual(prev, targetRef) ? null : prev,
-                          )
-                        }
-                        onClick={() => handleTargetClick(targetRef)}
-                      />
-                    </div>
-                  );
-                })
+          {/* OPPONENT HERO (Top-Center arched portrait frame) */}
+          <div className="pointer-events-auto absolute left-1/2 top-[5.8%] z-26 -translate-x-1/2">
+            <HeroMedallion
+              testId="opponent-hero-medallion"
+              hero={opponent.hero}
+              label={match.opponentNickname}
+              isEnemy={true}
+              secretCount={match.state.opponent_secret_count}
+              targetable={isTargetValid({ Hero: opponent.id })}
+              targeted={targetsEqual(hoveredTarget, { Hero: opponent.id })}
+              damagePreview={getDamagePreviewForTarget(
+                { Hero: opponent.id },
+                opponent.hero.primary_type,
               )}
-            </div>
-
-            {/* 15s Burning Turn Rope Bar */}
-            {match.rope && ropeRemainingMs !== null && (
-              <div
-                data-testid="turn-rope-bar"
-                role="status"
-                className="pointer-events-none relative my-0.5 flex h-3 w-[72%] items-center rounded-full border border-[#8f5e24] bg-[#29170a]/85 px-1 shadow-md"
-              >
-                <div
-                  className="h-1.5 rounded-full bg-gradient-to-r from-[#d9480f] via-[#f08c00] to-[#ffe066] transition-all duration-200"
-                  style={{ width: `${ropePercent}%` }}
-                />
-                <span
-                  className="pkst-rope-spark absolute h-4 w-4 rounded-full border-2 border-[#fff3bf] bg-[#ff6b00] shadow"
-                  style={{ left: `calc(${ropePercent}% - 8px)`, top: '50%' }}
-                />
-                <span className="absolute -top-5 right-1 rounded bg-[#5c1e12]/95 px-2 py-0.5 font-mono text-[10px] font-black text-[#ffe8a3] shadow">
-                  Rope: {Math.ceil(ropeRemainingMs / 1000)}s
-                </span>
-              </div>
-            )}
-
-            {/* Player 7-Slot Minion Row & Play-Card Drop Zone */}
-            <div
-              ref={boardDropRef}
-              data-testid="player-board-row"
-              data-drop-active={
-                isSelectingUntargetedCard || dragState?.mode === 'play' ? 'true' : 'false'
-              }
-              onClick={() => {
-                if (isSelectingUntargetedCard && selection?.kind === 'card') {
-                  dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
-                }
+              medallionRef={(el) => {
+                heroRefs.current[opponent.id] = el;
               }}
-              className={[
-                'pointer-events-auto flex min-h-[126px] min-w-[440px] max-w-[92%] items-center justify-center gap-2.5 rounded-2xl border-2 px-4 py-1 transition-all duration-150',
-                isSelectingUntargetedCard || dragState?.mode === 'play'
-                  ? 'cursor-pointer border-[#8ce99a] bg-[#2e4d20]/45 shadow-[0_0_20px_rgba(116,207,78,0.4)]'
-                  : 'border-[#c99a45]/45 bg-[#2a1a0e]/25',
-              ].join(' ')}
+              onMouseEnter={() => setHoveredTarget({ Hero: opponent.id })}
+              onMouseLeave={() =>
+                setHoveredTarget((prev) =>
+                  targetsEqual(prev, { Hero: opponent.id }) ? null : prev,
+                )
+              }
+              onClick={() => handleTargetClick({ Hero: opponent.id })}
+            />
+          </div>
+
+          {/* OPPONENT WEAPON (Left of Opponent Hero, only when equipped) */}
+          {opponent.hero.weapon && (
+            <div
+              data-testid="opponent-weapon-slot"
+              className="pointer-events-auto absolute right-[56.8%] top-[10.8%] z-26 flex h-[52px] w-[52px] flex-col items-center justify-center rounded-full border-2 border-[#d4a64a] bg-gradient-to-b from-[#5e3a1a] to-[#2e1a09] text-center text-[#fff3d2] shadow-lg"
             >
-              {viewer.board.length === 0 ? (
-                <span className="font-serif text-[11px] italic text-[#f3dfb8]/80">
-                  {isSelectingUntargetedCard
-                    ? 'Click here to play card onto the battlefield'
-                    : 'Summon Pokemon minions here (up to 7)'}
-                </span>
-              ) : (
-                viewer.board.slice(0, 7).map((m) => {
-                  const selfRef: TargetRef = { Minion: m.entity_id };
-                  const attackable = isYourTurn && canAttackWith(match.validActions, selfRef);
-                  const validFriendlyTarget = isTargetValid(selfRef);
-                  const isSelectedAttacker =
-                    selection?.kind === 'attacker' &&
-                    targetsEqual(selection.attacker, selfRef);
-                  const token = minionToTokenData(m, false, attackable);
-
-                  return (
-                    <div
-                      key={m.entity_id}
-                      ref={(el) => {
-                        minionRefs.current[m.entity_id] = el;
-                      }}
-                      className="scale-[0.84] origin-center"
-                    >
-                      <MinionToken
-                        minion={token}
-                        highlighted={isSelectedAttacker || validFriendlyTarget}
-                        targeted={validFriendlyTarget && targetsEqual(hoveredTarget, selfRef)}
-                        onMouseEnter={() => setHoveredTarget(selfRef)}
-                        onMouseLeave={() =>
-                          setHoveredTarget((prev) =>
-                            targetsEqual(prev, selfRef) ? null : prev,
-                          )
-                        }
-                        onClick={(eMinion) => {
-                          if (validFriendlyTarget && selection && selection.kind !== 'attacker') {
-                            handleTargetClick(selfRef);
-                            return;
-                          }
-                          if (isSelectingUntargetedCard && selection?.kind === 'card') {
-                            dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
-                            return;
-                          }
-                          if (!attackable) return;
-                          setSelection((prev) =>
-                            prev?.kind === 'attacker' && targetsEqual(prev.attacker, selfRef)
-                              ? null
-                              : {
-                                  kind: 'attacker',
-                                  attacker: selfRef,
-                                  attackPower: eMinion.attack,
-                                  pokemonType: eMinion.pokemonType,
-                                },
-                          );
-                        }}
-                        onPointerDown={(eMinion, e) => {
-                          if (e.button !== 0 || !attackable) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          attackDragRef.current = {
-                            attacker: selfRef,
-                            attackPower: eMinion.attack,
-                            pokemonType: eMinion.pokemonType,
-                            origin: {
-                              x: rect.left + rect.width / 2,
-                              y: rect.top + rect.height / 2,
-                            },
-                            started: false,
-                          };
-                        }}
-                      />
-                    </div>
-                  );
-                })
-              )}
+              <span className="text-xs" aria-hidden="true">
+                🗡
+              </span>
+              <span className="font-mono text-[10px] font-black">
+                {opponent.hero.weapon.attack}/{opponent.hero.weapon.durability}
+              </span>
             </div>
+          )}
+
+          {/* OPPONENT HERO POWER (Right of Opponent Hero) */}
+          <div
+            data-testid="opponent-hero-power"
+            data-used={opponent.hero.hero_power_used ? 'true' : 'false'}
+            title={`${opponentHeroPowerMeta.name}: ${opponentHeroPowerMeta.description}`}
+            className="pkst-hero-power-disc pointer-events-auto absolute left-[56.8%] top-[10.6%] z-26 flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full text-center text-[8px] font-bold text-[#fff8e0]"
+          >
+            <span className="absolute -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#d0ebff] bg-[#1956a6] font-mono text-[9px] font-black text-white shadow">
+              2
+            </span>
+            <span className="max-w-[44px] truncate px-0.5 font-serif text-[8px] font-extrabold leading-tight">
+              {opponent.hero.hero_power_used ? 'Used' : opponentHeroPowerMeta.name}
+            </span>
           </div>
 
-          {/* BOTTOM EDGE: Player Hero, Weapon, Hero Power, Fanned HandArc, TypeBurstGauge & Mana/Overload Tray */}
-          <div className="relative flex items-end justify-between px-3 pb-1.5">
-            {/* Bottom-Left: Weapon + Player Hero Medallion + 2-Mana Hero Power Disc */}
-            <div className="pointer-events-auto flex items-end gap-2.5 pb-1">
-              {/* Player Weapon Slot */}
-              <div
-                data-testid="player-weapon-slot"
-                className={[
-                  'flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 text-center shadow-md',
-                  viewer.hero.weapon
-                    ? 'border-[#f0cb72] bg-gradient-to-b from-[#6e4620] to-[#3b210d] text-[#fff6dc]'
-                    : 'border-[#8c6b3a]/60 bg-[#2a180c]/75 text-[#c7b08a]/65',
-                ].join(' ')}
-              >
-                {viewer.hero.weapon ? (
-                  <>
-                    <span className="text-sm" aria-hidden="true">
-                      🗡
-                    </span>
-                    <span className="font-mono text-[11px] font-black">
-                      {viewer.hero.weapon.attack}/{viewer.hero.weapon.durability}
-                    </span>
-                  </>
-                ) : (
-                  <span className="font-serif text-[9px] font-bold uppercase">Weapon</span>
-                )}
-              </div>
-
-              <HeroMedallion
-                testId="player-hero-medallion"
-                hero={viewer.hero}
-                label="You"
-                isEnemy={false}
-                secretCount={viewer.secret_count}
-                targetable={isTargetValid({ Hero: viewer.id })}
-                targeted={targetsEqual(hoveredTarget, { Hero: viewer.id })}
-                canAttack={viewerHeroCanAttack}
-                medallionRef={(el) => {
-                  heroRefs.current[viewer.id] = el;
-                }}
-                onMouseEnter={() => setHoveredTarget({ Hero: viewer.id })}
-                onMouseLeave={() =>
-                  setHoveredTarget((prev) =>
-                    targetsEqual(prev, { Hero: viewer.id }) ? null : prev,
-                  )
-                }
-                onClick={() => {
-                  if (isTargetValid({ Hero: viewer.id }) && selection && selection.kind !== 'attacker') {
-                    handleTargetClick({ Hero: viewer.id });
-                    return;
-                  }
-                  if (!viewerHeroCanAttack) return;
-                  const heroRef: TargetRef = { Hero: viewer.id };
-                  setSelection((prev) =>
-                    prev?.kind === 'attacker' && targetsEqual(prev.attacker, heroRef)
-                      ? null
-                      : {
-                          kind: 'attacker',
-                          attacker: heroRef,
-                          attackPower: viewer.hero.weapon?.attack ?? 1,
-                          pokemonType: viewer.hero.primary_type,
-                        },
-                  );
-                }}
-              />
-
-              {/* Interactive 2-Mana Hero Power Disc */}
-              <button
-                type="button"
-                data-testid="hero-power-button"
-                data-used={viewer.hero.hero_power_used ? 'true' : 'false'}
-                data-ready={viewerHeroPowerReady ? 'true' : 'false'}
-                disabled={!viewerHeroPowerReady}
-                onClick={handleHeroPowerClick}
-                title={`${viewerHeroPowerMeta.name} (${viewerHeroPowerMeta.cost} Mana): ${viewerHeroPowerMeta.description}`}
-                className={[
-                  'pkst-hero-power-disc relative flex h-16 w-16 flex-col items-center justify-center rounded-full text-center text-[#fff8e0]',
-                  viewerHeroPowerReady ? 'cursor-pointer ring-2 ring-[#8ce99a]' : 'cursor-not-allowed',
-                  selection?.kind === 'hero_power' ? 'ring-4 ring-[#fae082] scale-105' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <span className="absolute -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-[#d0ebff] bg-[#1956a6] font-mono text-[10px] font-black text-white shadow">
-                  {viewerHeroPowerMeta.cost}
-                </span>
-                <span className="px-1 font-serif text-[9px] font-extrabold leading-tight">
-                  {viewer.hero.hero_power_used ? 'Used' : viewerHeroPowerMeta.name}
-                </span>
-              </button>
-            </div>
-
-            {/* Bottom-Center: Fanned HandArc */}
-            <div className="pointer-events-auto flex flex-1 justify-center">
-              <HandArc
-                className="scale-[0.76] origin-bottom !pt-1 !pb-0"
-                cards={handEntries}
-                selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
-                draggingInstanceId={dragState?.instanceId ?? null}
-                cardSize="sm"
-                onCardClick={(entry) => {
-                  const handIndex = handEntries.findIndex(
-                    (h) => h.instanceId === entry.instanceId,
-                  );
-                  if (handIndex < 0) return;
-                  if (selection?.kind === 'card' && selection.handIndex === handIndex) {
-                    if (validTargets.length === 0) {
-                      dispatchPlayCard(handIndex, null, selection.chooseOneIndex);
-                    } else {
-                      setSelection(null);
-                    }
-                    return;
-                  }
-                  beginPlayHandIndex(handIndex, entry, false);
-                }}
-                onDragStart={(entry, origin) => {
-                  if (!entry.playable) return;
-                  const handIndex = handEntries.findIndex(
-                    (h) => h.instanceId === entry.instanceId,
-                  );
-                  if (handIndex < 0) return;
-                  beginPlayHandIndex(handIndex, entry, false);
-                  setDragState({
-                    mode: 'play',
-                    origin,
-                    target: origin,
-                    handIndex,
-                    instanceId: entry.instanceId,
-                    card: entry.card,
-                  });
-                }}
-                onDragMove={(entry, point) => {
-                  setDragState((prev) =>
-                    prev
-                      ? { ...prev, target: point }
-                      : { mode: 'play', origin: point, target: point, instanceId: entry.instanceId },
-                  );
-                }}
-                onDragEnd={(entry, point) => {
-                  const handIndex = handEntries.findIndex(
-                    (h) => h.instanceId === entry.instanceId,
-                  );
-                  setDragState(null);
-                  if (handIndex < 0 || !entry.playable) return;
-
-                  const targets = validTargetsFor(match.validActions, {
-                    kind: 'play_card',
-                    handIndex,
-                  });
-                  if (targets.length > 0) {
-                    // Check if dropped on a valid target minion or hero
-                    for (const t of targets) {
-                      const el =
-                        'Hero' in t
-                          ? heroRefs.current[t.Hero]
-                          : minionRefs.current[t.Minion];
-                      if (!el) continue;
-                      const r = el.getBoundingClientRect();
-                      if (
-                        point.x >= r.left - 12 &&
-                        point.x <= r.right + 12 &&
-                        point.y >= r.top - 12 &&
-                        point.y <= r.bottom + 12
-                      ) {
-                        dispatchPlayCard(handIndex, t, null);
-                        return;
-                      }
-                    }
-                    return;
-                  }
-
-                  // Non-targeted card: play if released above hand area
-                  const stageEl = stageRef.current;
-                  if (stageEl) {
-                    const sr = stageEl.getBoundingClientRect();
-                    if (point.y <= sr.top + sr.height * 0.74) {
-                      beginPlayHandIndex(handIndex, entry, true);
-                    }
-                  }
-                }}
-              />
-            </div>
-
-            {/* Bottom-Right: TypeBurstGauge + Mana Crystals & Overload Tray */}
-            <div className="pointer-events-auto flex flex-col items-end gap-1.5 pb-1">
-              <div className="scale-[0.84] origin-bottom-right">
-                <TypeBurstGauge
-                  charges={viewer.hero.type_burst_charges}
-                  active={typeBurstActive}
-                  disabled={!isYourTurn}
-                  onToggle={handleToggleTypeBurst}
-                />
-              </div>
-
-              {/* Carved Mana Crystal & Overload Tray */}
-              <div
-                data-testid="mana-crystal-tray"
-                className="flex flex-col items-end gap-1 rounded-xl border-2 border-[#c99a45] bg-[#362010]/94 px-2.5 py-1.5 shadow-lg"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    data-testid="mana-readout"
-                    className="font-mono text-xs font-extrabold text-[#a5d8ff]"
-                  >
-                    {viewer.mana} / {viewer.max_mana}
-                  </span>
-                  {viewer.overloaded_mana > 0 && (
-                    <span
-                      data-testid="mana-overloaded-badge"
-                      className="rounded border border-[#d4a654] bg-[#5c3c1e] px-1.5 py-[1px] text-[9px] font-bold text-[#ffd89b]"
-                    >
-                      🔒 {viewer.overloaded_mana} Locked
-                    </span>
-                  )}
-                  {viewer.next_turn_overload > 0 && (
-                    <span
-                      data-testid="mana-next-overload-badge"
-                      className="rounded border border-[#e07a3d] bg-[#632c14] px-1.5 py-[1px] text-[9px] font-bold text-[#ffd1b3]"
-                    >
-                      ⚡ Next: -{viewer.next_turn_overload}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1" aria-label="Mana crystals">
-                  {manaSlots.map((slotState, i) => (
-                    <span
-                      key={i}
-                      data-testid={`mana-gem-${i}`}
-                      data-state={slotState}
-                      className="pkst-mana-gem inline-flex items-center justify-center text-[8px] font-black text-[#fff3cc]"
-                    >
-                      {slotState === 'locked' ? '🔒' : ''}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {/* OPPONENT MANA PILL (Top-Right of board frame) */}
+          <div
+            data-testid="opponent-mana-deck"
+            title={`Opponent Mana ${opponent.mana}/${opponent.max_mana} · Deck ${match.state.opponent_deck_count}`}
+            className="pointer-events-auto absolute left-[64.5%] top-[3.4%] z-26 flex items-center gap-1.5 rounded-full border border-[#b88735]/80 bg-[#2a1a0e]/92 px-2.5 py-0.5 text-[10px] font-bold text-[#fae3a8] shadow"
+          >
+            <span className="font-mono text-[#8ecbff]">
+              ◆ {opponent.mana}/{opponent.max_mana}
+            </span>
           </div>
 
-          {/* LEFT VERTICAL ACTION HISTORY BAR */}
+          {/* OPPONENT DECK COUNT BADGE (Seated in upper-right wooden deck groove) */}
+          <div
+            title={`Opponent Deck: ${match.state.opponent_deck_count} cards remaining`}
+            className="pointer-events-auto absolute left-[82.6%] top-[27.5%] z-24 flex h-[13.5%] w-[3.8%] items-center justify-center"
+          >
+            <span className="rounded border border-[#c99a45]/80 bg-[#2b1a0c]/92 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#fae3a8] shadow">
+              {match.state.opponent_deck_count}
+            </span>
+          </div>
+
+          {/* LEFT VERTICAL ICON ACTION HISTORY BAR (Tucked inside board's left stone groove) */}
           <aside
             data-testid="action-history-bar"
             aria-label="Action history"
-            className="pkst-history-rail pointer-events-auto absolute left-2.5 top-1/2 z-20 flex max-h-[56%] w-[148px] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-xl p-2"
+            className="pkst-history-rail pointer-events-auto absolute bottom-[27%] left-[14.6%] top-[27%] z-25 flex w-[38px] flex-col items-center gap-1.5 overflow-y-auto py-1"
           >
-            <div className="border-b border-[#b5883e]/50 pb-1 font-serif text-[10px] font-extrabold uppercase tracking-wider text-[#f3d48c]">
-              Battle Log
-            </div>
-            {historyEntries.length === 0 ? (
-              <p className="py-2 text-[10px] italic text-[#dfcaa4]/75">
-                Duel begins on {boardTheme.name}…
-              </p>
-            ) : (
-              historyEntries.map((entry) => (
-                <div
-                  key={entry.id}
-                  data-testid="action-history-item"
-                  className={[
-                    'rounded-lg border px-1.5 py-1 text-[10px] leading-tight',
-                    entry.tone === 'burst'
-                      ? 'border-[#f5c742] bg-[#6e2a12]/85 text-[#fff6db]'
-                      : entry.tone === 'combat'
-                        ? 'border-[#b86f42] bg-[#4a2614]/80 text-[#fae7cc]'
-                        : 'border-[#8f6a38]/60 bg-[#2e1b0d]/80 text-[#ead6b3]',
-                  ].join(' ')}
-                >
-                  <div className="flex items-center gap-1 font-bold">
-                    <span aria-hidden="true">{entry.icon}</span>
-                    <span className="truncate">{entry.label}</span>
-                  </div>
-                  <div className="truncate text-[9px] opacity-80">{entry.detail}</div>
-                </div>
-              ))
-            )}
+            {historyEntries.map((entry) => (
+              <div
+                key={entry.id}
+                data-testid="action-history-item"
+                title={`${entry.label} — ${entry.detail}`}
+                className={[
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 text-xs shadow-md transition-transform hover:scale-110',
+                  entry.tone === 'burst'
+                    ? 'border-[#f5c742] bg-[#782b12]/95 text-[#fff6db]'
+                    : entry.tone === 'combat'
+                      ? 'border-[#c47c45] bg-[#4a2614]/95 text-[#fae7cc]'
+                      : 'border-[#a88248] bg-[#301e10]/95 text-[#ead6b3]',
+                ].join(' ')}
+              >
+                <span aria-hidden="true">{entry.icon}</span>
+              </div>
+            ))}
           </aside>
 
-          {/* RIGHT SIDE: End Turn Bronze Button + Player Deck Stack */}
-          <aside className="pointer-events-auto absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2">
+          {/* Opponent Disconnected Banner */}
+          {match.opponentDisconnected && (
+            <div
+              role="status"
+              data-testid="match-opponent-disconnected"
+              className="pointer-events-auto absolute left-1/2 top-[22%] z-30 -translate-x-1/2 rounded-full border-2 border-[#e5b858] bg-[#4f2c12]/95 px-4 py-1 text-xs font-bold text-[#fff3cc] shadow-lg"
+            >
+              {match.opponentNickname} disconnected — waiting {match.opponentDisconnected.graceSeconds}s for reconnect…
+            </div>
+          )}
+
+          {/* OPPONENT 7-SLOT MINION ROW (Clean open sandstone — zero border/placeholder at rest) */}
+          <div
+            data-testid="opponent-board-row"
+            className="pointer-events-auto absolute left-1/2 top-[34.5%] z-24 flex min-h-[112px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 px-2"
+          >
+            {opponent.board.slice(0, 7).map((m) => {
+              const targetRef: TargetRef = { Minion: m.entity_id };
+              const valid = isTargetValid(targetRef);
+              const token = minionToTokenData(m, true, false);
+              return (
+                <div
+                  key={m.entity_id}
+                  ref={(el) => {
+                    minionRefs.current[m.entity_id] = el;
+                  }}
+                  className="scale-[0.84] origin-center"
+                >
+                  <MinionToken
+                    minion={token}
+                    highlighted={valid}
+                    targeted={targetsEqual(hoveredTarget, targetRef)}
+                    damagePreview={getDamagePreviewForTarget(targetRef, m.pokemon_type)}
+                    onMouseEnter={() => setHoveredTarget(targetRef)}
+                    onMouseLeave={() =>
+                      setHoveredTarget((prev) =>
+                        targetsEqual(prev, targetRef) ? null : prev,
+                      )
+                    }
+                    onClick={() => handleTargetClick(targetRef)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 15s BURNING TURN ROPE (Burns right along center sandstone dividing crack) */}
+          {match.rope && ropeRemainingMs !== null && (
+            <div
+              data-testid="turn-rope-bar"
+              role="status"
+              className="pointer-events-none absolute left-1/2 top-[48.6%] z-27 flex h-3 w-[56%] -translate-x-1/2 -translate-y-1/2 items-center rounded-full border border-[#8f5e24] bg-[#29170a]/85 px-1 shadow-md"
+            >
+              <div
+                className="h-1.5 rounded-full bg-gradient-to-r from-[#d9480f] via-[#f08c00] to-[#ffe066] transition-all duration-200"
+                style={{ width: `${ropePercent}%` }}
+              />
+              <span
+                className="pkst-rope-spark absolute h-4 w-4 rounded-full border-2 border-[#fff3bf] bg-[#ff6b00] shadow"
+                style={{ left: `calc(${ropePercent}% - 8px)`, top: '50%' }}
+              />
+              <span className="absolute -top-5 right-1 rounded bg-[#5c1e12]/95 px-2 py-0.5 font-mono text-[10px] font-black text-[#ffe8a3] shadow">
+                Rope: {Math.ceil(ropeRemainingMs / 1000)}s
+              </span>
+            </div>
+          )}
+
+          {/* PLAYER 7-SLOT MINION ROW & PLAY-CARD DROP ZONE (Clean open sandstone at rest) */}
+          <div
+            ref={boardDropRef}
+            data-testid="player-board-row"
+            data-drop-active={
+              isSelectingUntargetedCard || dragState?.mode === 'play' ? 'true' : 'false'
+            }
+            onClick={() => {
+              if (isSelectingUntargetedCard && selection?.kind === 'card') {
+                dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
+              }
+            }}
+            className={[
+              'pointer-events-auto absolute left-1/2 top-[60.5%] z-24 flex min-h-[112px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 rounded-2xl px-2 transition-all duration-150',
+              isSelectingUntargetedCard || dragState?.mode === 'play'
+                ? 'cursor-pointer border-2 border-[#8ce99a]/90 bg-[#366b24]/25 shadow-[0_0_22px_rgba(116,207,78,0.4)]'
+                : 'border border-transparent bg-transparent',
+            ].join(' ')}
+          >
+            {viewer.board.slice(0, 7).map((m) => {
+              const selfRef: TargetRef = { Minion: m.entity_id };
+              const attackable = isYourTurn && canAttackWith(match.validActions, selfRef);
+              const validFriendlyTarget = isTargetValid(selfRef);
+              const isSelectedAttacker =
+                selection?.kind === 'attacker' &&
+                targetsEqual(selection.attacker, selfRef);
+              const token = minionToTokenData(m, false, attackable);
+
+              return (
+                <div
+                  key={m.entity_id}
+                  ref={(el) => {
+                    minionRefs.current[m.entity_id] = el;
+                  }}
+                  className="scale-[0.84] origin-center"
+                >
+                  <MinionToken
+                    minion={token}
+                    highlighted={isSelectedAttacker || validFriendlyTarget}
+                    targeted={validFriendlyTarget && targetsEqual(hoveredTarget, selfRef)}
+                    onMouseEnter={() => setHoveredTarget(selfRef)}
+                    onMouseLeave={() =>
+                      setHoveredTarget((prev) =>
+                        targetsEqual(prev, selfRef) ? null : prev,
+                      )
+                    }
+                    onClick={(eMinion) => {
+                      if (validFriendlyTarget && selection && selection.kind !== 'attacker') {
+                        handleTargetClick(selfRef);
+                        return;
+                      }
+                      if (isSelectingUntargetedCard && selection?.kind === 'card') {
+                        dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
+                        return;
+                      }
+                      if (!attackable) return;
+                      setSelection((prev) =>
+                        prev?.kind === 'attacker' && targetsEqual(prev.attacker, selfRef)
+                          ? null
+                          : {
+                              kind: 'attacker',
+                              attacker: selfRef,
+                              attackPower: eMinion.attack,
+                              pokemonType: eMinion.pokemonType,
+                            },
+                      );
+                    }}
+                    onPointerDown={(eMinion, e) => {
+                      if (e.button !== 0 || !attackable) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      attackDragRef.current = {
+                        attacker: selfRef,
+                        attackPower: eMinion.attack,
+                        pokemonType: eMinion.pokemonType,
+                        origin: {
+                          x: rect.left + rect.width / 2,
+                          y: rect.top + rect.height / 2,
+                        },
+                        started: false,
+                      };
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* END TURN PILL (Seated directly inside the board's right stone oval socket) */}
+          <button
+            type="button"
+            data-testid="end-turn-button"
+            data-all-done={isYourTurn && !hasAnyOtherPlayableAction ? 'true' : 'false'}
+            disabled={!isYourTurn || !canEndTurn(match.validActions)}
+            onClick={() => {
+              setSelection(null);
+              setChooseOnePending(null);
+              client.sendAction({ EndTurn: { player: match.yourPlayerId } });
+            }}
+            className="pkst-end-turn-btn pointer-events-auto absolute left-[80.7%] top-[48.6%] z-28 flex h-[38px] min-w-[94px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full px-3 font-serif text-[11px] font-black uppercase tracking-wider"
+          >
+            {isYourTurn ? 'End Turn' : 'Enemy Turn'}
+          </button>
+
+          {/* PLAYER DECK COUNTER (Seated in lower-right wooden deck groove) */}
+          <div
+            data-testid="player-deck-counter"
+            title={`Your Deck: ${viewer.deck_count} cards remaining`}
+            className="pointer-events-auto absolute left-[82.6%] top-[58%] z-24 flex h-[13.5%] w-[3.8%] flex-col items-center justify-center"
+          >
+            <span className="rounded border border-[#d4a64a]/90 bg-[#2b1a0c]/94 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#fae3a8] shadow">
+              {viewer.deck_count}
+            </span>
+            {viewer.deck_count === 0 && (
+              <span className="mt-0.5 rounded bg-[#6b140d]/95 px-1 text-[8px] font-bold text-[#ffb8ad]">
+                -{viewer.fatigue_counter + 1}
+              </span>
+            )}
+          </div>
+
+          {/* PLAYER HERO (Bottom-Center arched gold portrait frame — sits cleanly above bottom hand) */}
+          <div className="pointer-events-auto absolute bottom-[16.5%] left-1/2 z-28 -translate-x-1/2">
+            <HeroMedallion
+              testId="player-hero-medallion"
+              hero={viewer.hero}
+              label="You"
+              isEnemy={false}
+              secretCount={viewer.secret_count}
+              targetable={isTargetValid({ Hero: viewer.id })}
+              targeted={targetsEqual(hoveredTarget, { Hero: viewer.id })}
+              canAttack={viewerHeroCanAttack}
+              medallionRef={(el) => {
+                heroRefs.current[viewer.id] = el;
+              }}
+              onMouseEnter={() => setHoveredTarget({ Hero: viewer.id })}
+              onMouseLeave={() =>
+                setHoveredTarget((prev) =>
+                  targetsEqual(prev, { Hero: viewer.id }) ? null : prev,
+                )
+              }
+              onClick={() => {
+                if (isTargetValid({ Hero: viewer.id }) && selection && selection.kind !== 'attacker') {
+                  handleTargetClick({ Hero: viewer.id });
+                  return;
+                }
+                if (!viewerHeroCanAttack) return;
+                const heroRef: TargetRef = { Hero: viewer.id };
+                setSelection((prev) =>
+                  prev?.kind === 'attacker' && targetsEqual(prev.attacker, heroRef)
+                    ? null
+                    : {
+                        kind: 'attacker',
+                        attacker: heroRef,
+                        attackPower: viewer.hero.weapon?.attack ?? 1,
+                        pokemonType: viewer.hero.primary_type,
+                      },
+                );
+              }}
+            />
+          </div>
+
+          {/* PLAYER TYPE BURST & WEAPON (Immediately to the LEFT of Player Hero, clear of HandArc) */}
+          <div className="pointer-events-auto absolute bottom-[19.2%] right-[56.8%] z-29 flex items-center gap-2">
+            {viewer.hero.weapon && (
+              <div
+                data-testid="player-weapon-slot"
+                className="flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border-[3px] border-[#f0cb72] bg-gradient-to-b from-[#6e4620] to-[#3b210d] text-center text-[#fff6dc] shadow-lg"
+              >
+                <span className="text-xs" aria-hidden="true">
+                  🗡
+                </span>
+                <span className="font-mono text-[10px] font-black">
+                  {viewer.hero.weapon.attack}/{viewer.hero.weapon.durability}
+                </span>
+              </div>
+            )}
+
+            <TypeBurstGauge
+              compact
+              charges={viewer.hero.type_burst_charges}
+              active={typeBurstActive}
+              disabled={!isYourTurn}
+              onToggle={handleToggleTypeBurst}
+            />
+          </div>
+
+          {/* PLAYER 2-MANA HERO POWER DISC (Immediately to the RIGHT of Player Hero, clear of HandArc) */}
+          <button
+            type="button"
+            data-testid="hero-power-button"
+            data-used={viewer.hero.hero_power_used ? 'true' : 'false'}
+            data-ready={viewerHeroPowerReady ? 'true' : 'false'}
+            disabled={!viewerHeroPowerReady}
+            onClick={handleHeroPowerClick}
+            title={`${viewerHeroPowerMeta.name} (${viewerHeroPowerMeta.cost} Mana): ${viewerHeroPowerMeta.description}`}
+            className={[
+              'pkst-hero-power-disc pointer-events-auto absolute bottom-[18.8%] left-[56.8%] z-29 flex h-[58px] w-[58px] flex-col items-center justify-center rounded-full text-center text-[#fff8e0]',
+              viewerHeroPowerReady ? 'cursor-pointer ring-2 ring-[#8ce99a]' : 'cursor-not-allowed',
+              selection?.kind === 'hero_power' ? 'ring-4 ring-[#fae082] scale-105' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <span className="absolute -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-[#d0ebff] bg-[#1956a6] font-mono text-[10px] font-black text-white shadow">
+              {viewerHeroPowerMeta.cost}
+            </span>
+            <span className="px-1 font-serif text-[8.5px] font-extrabold leading-tight">
+              {viewer.hero.hero_power_used ? 'Used' : viewerHeroPowerMeta.name}
+            </span>
+          </button>
+
+          {/* PLAYER FANNED HAND ARC (Bottom-Center, tucked cleanly inside bottom edge with zero viewport overflow) */}
+          <div className="pointer-events-none absolute bottom-0 left-1/2 z-30 -translate-x-1/2">
+            <HandArc
+              className="scale-[0.54] origin-bottom !pt-0 !pb-0"
+              cards={handEntries}
+              selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
+              draggingInstanceId={dragState?.instanceId ?? null}
+              cardSize="sm"
+              onCardClick={(entry) => {
+                const handIndex = handEntries.findIndex(
+                  (h) => h.instanceId === entry.instanceId,
+                );
+                if (handIndex < 0) return;
+                if (selection?.kind === 'card' && selection.handIndex === handIndex) {
+                  if (validTargets.length === 0) {
+                    dispatchPlayCard(handIndex, null, selection.chooseOneIndex);
+                  } else {
+                    setSelection(null);
+                  }
+                  return;
+                }
+                beginPlayHandIndex(handIndex, entry, false);
+              }}
+              onDragStart={(entry, origin) => {
+                if (!entry.playable) return;
+                const handIndex = handEntries.findIndex(
+                  (h) => h.instanceId === entry.instanceId,
+                );
+                if (handIndex < 0) return;
+                beginPlayHandIndex(handIndex, entry, false);
+                setDragState({
+                  mode: 'play',
+                  origin,
+                  target: origin,
+                  handIndex,
+                  instanceId: entry.instanceId,
+                  card: entry.card,
+                });
+              }}
+              onDragMove={(entry, point) => {
+                setDragState((prev) =>
+                  prev
+                    ? { ...prev, target: point }
+                    : { mode: 'play', origin: point, target: point, instanceId: entry.instanceId },
+                );
+              }}
+              onDragEnd={(entry, point) => {
+                const handIndex = handEntries.findIndex(
+                  (h) => h.instanceId === entry.instanceId,
+                );
+                setDragState(null);
+                if (handIndex < 0 || !entry.playable) return;
+
+                const targets = validTargetsFor(match.validActions, {
+                  kind: 'play_card',
+                  handIndex,
+                });
+                if (targets.length > 0) {
+                  for (const t of targets) {
+                    const el =
+                      'Hero' in t
+                        ? heroRefs.current[t.Hero]
+                        : minionRefs.current[t.Minion];
+                    if (!el) continue;
+                    const r = el.getBoundingClientRect();
+                    if (
+                      point.x >= r.left - 12 &&
+                      point.x <= r.right + 12 &&
+                      point.y >= r.top - 12 &&
+                      point.y <= r.bottom + 12
+                    ) {
+                      dispatchPlayCard(handIndex, t, null);
+                      return;
+                    }
+                  }
+                  return;
+                }
+
+                const stageEl = stageRef.current;
+                if (stageEl) {
+                  const sr = stageEl.getBoundingClientRect();
+                  if (point.y <= sr.top + sr.height * 0.74) {
+                    beginPlayHandIndex(handIndex, entry, true);
+                  }
+                }
+              }}
+            />
+          </div>
+
+          {/* PLAYER MANA CRYSTAL & OVERLOAD TRAY (Bottom-Right single horizontal Hearthstone bar) */}
+          <div
+            data-testid="mana-crystal-tray"
+            className="pointer-events-auto absolute bottom-[2.2%] right-[16.2%] z-27 flex items-center gap-2 rounded-full border-2 border-[#c99a45]/90 bg-[#2b1a0c]/92 px-3 py-1 shadow-lg"
+          >
+            <span
+              data-testid="mana-readout"
+              className="font-mono text-xs font-black text-[#a5d8ff]"
+            >
+              {viewer.mana}/{viewer.max_mana}
+            </span>
+            {viewer.overloaded_mana > 0 && (
+              <span
+                data-testid="mana-overloaded-badge"
+                className="rounded border border-[#d4a654] bg-[#5c3c1e] px-1.5 py-[0.5px] text-[9px] font-bold text-[#ffd89b]"
+              >
+                🔒 {viewer.overloaded_mana} Locked
+              </span>
+            )}
+            {viewer.next_turn_overload > 0 && (
+              <span
+                data-testid="mana-next-overload-badge"
+                className="rounded border border-[#e07a3d] bg-[#632c14] px-1.5 py-[0.5px] text-[9px] font-bold text-[#ffd1b3]"
+              >
+                ⚡ Next: -{viewer.next_turn_overload}
+              </span>
+            )}
+            <div className="flex items-center gap-0.5" aria-label="Mana crystals">
+              {manaSlots.map((slotState, i) => (
+                <span
+                  key={i}
+                  data-testid={`mana-gem-${i}`}
+                  data-state={slotState}
+                  className="pkst-mana-gem inline-flex items-center justify-center text-[8px] font-black text-[#fff3cc]"
+                >
+                  {slotState === 'locked' ? '🔒' : ''}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* DISCREET VELVET-EDGE UTILITY CONTROLS (Bottom-Right dark margin, outside board) */}
+          <div className="pointer-events-auto absolute bottom-[2%] right-[1.2%] z-28 flex items-center gap-1.5">
             <button
               type="button"
-              data-testid="end-turn-button"
-              data-all-done={isYourTurn && !hasAnyOtherPlayableAction ? 'true' : 'false'}
-              disabled={!isYourTurn || !canEndTurn(match.validActions)}
-              onClick={() => {
-                setSelection(null);
-                setChooseOnePending(null);
-                client.sendAction({ EndTurn: { player: match.yourPlayerId } });
-              }}
-              className="pkst-end-turn-btn cursor-pointer rounded-full px-4 py-2.5 font-serif text-xs font-black uppercase tracking-wider"
+              data-testid="match-audio-mute-btn"
+              aria-pressed={isMuted}
+              onClick={() => audio.toggleMute()}
+              title={isMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
+              className="cursor-pointer rounded-lg border border-[#c99a45]/70 bg-[#1a2b3d]/90 px-2 py-1 text-xs font-bold text-[#fae8bc] shadow hover:brightness-110"
             >
-              {isYourTurn ? 'End Turn' : 'Enemy Turn'}
+              {isMuted ? '🔇' : '🔊'}
             </button>
 
-            <div
-              data-testid="player-deck-counter"
-              className="rounded-xl border-2 border-[#b88735] bg-[#362010]/92 px-2.5 py-1 text-center text-[10px] font-bold text-[#fae3a8] shadow"
-            >
-              <div>Deck: {viewer.deck_count}</div>
-              {viewer.deck_count === 0 && (
-                <div className="text-[9px] text-[#ff9a8b]">
-                  Fatigue ({viewer.fatigue_counter + 1})
-                </div>
-              )}
-            </div>
-          </aside>
+            {!match.ended && (
+              <button
+                type="button"
+                data-testid="match-concede-btn"
+                onClick={() =>
+                  client.sendAction({ Concede: { player: match.yourPlayerId } })
+                }
+                className="cursor-pointer rounded-lg border border-[#b57a3c]/80 bg-[#5e1f15]/92 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#fff2d6] shadow hover:brightness-110"
+              >
+                Concede
+              </button>
+            )}
+          </div>
 
           {/* Super Effective / Type Burst Impact Callout */}
           {impactCallout && (
             <div
               data-testid="type-burst-callout"
               data-tone={impactCallout.tone}
-              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-1/2 z-40 rounded-2xl border-4 border-[#fae187] bg-gradient-to-b from-[#b82918] via-[#8c1d10] to-[#541008] px-6 py-3 text-center shadow-2xl"
+              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[48.6%] z-40 rounded-xl border-2 border-[#fae187] bg-gradient-to-b from-[#b82918]/95 via-[#8c1d10]/95 to-[#541008]/95 px-4 py-1.5 text-center shadow-2xl"
             >
-              <div className="font-mono text-2xl font-black text-[#ffe066]">
+              <div className="font-mono text-base font-black text-[#ffe066]">
                 {impactCallout.multiplier} {impactCallout.headline}
               </div>
-              <div className="mt-0.5 font-serif text-xs font-bold text-[#fff4d6]">
+              <div className="font-serif text-[10px] font-bold text-[#fff4d6]">
                 {impactCallout.detail}
               </div>
             </div>

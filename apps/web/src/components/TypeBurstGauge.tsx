@@ -6,6 +6,7 @@ export interface TypeBurstGaugeProps {
   maxCharges?: number;
   active: boolean;
   disabled?: boolean;
+  compact?: boolean;
   onToggle: () => void;
   className?: string;
 }
@@ -19,6 +20,7 @@ export const TypeBurstGauge: React.FC<TypeBurstGaugeProps> = ({
   maxCharges = 2,
   active,
   disabled = false,
+  compact = false,
   onToggle,
   className = '',
 }) => {
@@ -33,6 +35,91 @@ export const TypeBurstGauge: React.FC<TypeBurstGaugeProps> = ({
     }
     onToggle();
   };
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        data-testid="type-burst-toggle"
+        data-charges={clampedCharges}
+        data-active={isEngaged ? 'true' : 'false'}
+        disabled={isDisabled}
+        aria-disabled={isDisabled}
+        aria-pressed={isEngaged}
+        title={
+          isDepleted
+            ? 'Type Burst Depleted (0/2)'
+            : isEngaged
+              ? 'Type Burst Armed — Next attack applies type multiplier (2× / 0.5× / 0×)'
+              : `Type Burst (${clampedCharges}/${maxCharges}) — Click to arm`
+        }
+        onClick={handleClick}
+        className={[
+          'group relative inline-flex h-[56px] w-[56px] flex-col items-center justify-center rounded-full border-[3px] transition-all duration-150 focus:outline-none',
+          isDisabled
+            ? 'cursor-not-allowed border-[#7a6b58] bg-gradient-to-b from-[#4f4439] to-[#2e2720] text-[#a39686] opacity-75 shadow-inner'
+            : isEngaged
+              ? 'hs-type-burst-active cursor-pointer border-[#fff0a6] bg-gradient-to-b from-[#d9480f] via-[#a6290c] to-[#5e1406] text-[#fff8e6] ring-2 ring-[#ffe066]'
+              : 'cursor-pointer border-[#e6be6c] bg-gradient-to-b from-[#7a5026] via-[#543416] to-[#331d0a] text-[#f9ebd0] shadow-[0_5px_12px_rgba(14,7,2,0.68)] hover:border-[#fae082] hover:brightness-110',
+          className,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <svg
+          viewBox="0 0 40 40"
+          className="h-6 w-6 shrink-0 drop-shadow-[0_2px_2px_rgba(16,8,2,0.75)]"
+          aria-hidden="true"
+        >
+          <circle
+            cx="20"
+            cy="20"
+            r="16.5"
+            fill={isDisabled ? '#524940' : isEngaged ? '#f76707' : '#b87d28'}
+            stroke={isDisabled ? '#7a6f63' : '#fae082'}
+            strokeWidth="2.4"
+          />
+          <line x1="5" y1="20" x2="35" y2="20" stroke="#2c1506" strokeWidth="2.8" />
+          <circle
+            cx="20"
+            cy="20"
+            r="5.2"
+            fill={isDisabled ? '#6e6256' : isEngaged ? '#fff3bf' : '#f7e6c4'}
+            stroke="#2c1506"
+            strokeWidth="2.2"
+          />
+        </svg>
+
+        <div className="mt-0.5 flex items-center gap-1">
+          {Array.from({ length: maxCharges }).map((_, index) => {
+            const filled = index < clampedCharges;
+            return (
+              <span
+                key={index}
+                data-testid={`type-burst-orb-${index}`}
+                data-filled={filled ? 'true' : 'false'}
+                className={[
+                  'inline-block h-2 w-2 rounded-full border',
+                  filled
+                    ? isEngaged
+                      ? 'border-[#fff3bf] bg-[#ffe066] shadow-[0_0_6px_rgba(255,224,102,0.9)]'
+                      : 'border-[#f5d782] bg-[#f08c00]'
+                    : 'border-[#5c5044] bg-[#211c17]',
+                ].join(' ')}
+              />
+            );
+          })}
+        </div>
+
+        <span
+          data-testid="type-burst-charge-count"
+          className="absolute -top-1.5 -right-1 rounded-full border border-[#f0cb72] bg-[#361f0d] px-1 font-mono text-[9px] font-black leading-tight text-[#ffe899] shadow"
+        >
+          {clampedCharges}/{maxCharges}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <button

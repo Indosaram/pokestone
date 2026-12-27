@@ -90,13 +90,13 @@ export const HandArc: React.FC<HandArcProps> = ({
     <div
       data-testid="hand-arc"
       className={[
-        'relative flex items-end justify-center px-6 pt-8 pb-2 select-none',
+        'pointer-events-none relative flex items-end justify-center px-4 pt-2 pb-1 select-none',
         className,
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      <div className="relative flex items-end justify-center">
+      <div className="pointer-events-none relative flex items-end justify-center">
         {cards.map((entry, idx) => {
           const mid = (count - 1) / 2;
           const norm = count <= 1 ? 0 : (idx - mid) / Math.max(1, mid);
@@ -108,13 +108,14 @@ export const HandArc: React.FC<HandArcProps> = ({
           const isDragging = draggingInstanceId === entry.instanceId;
 
           const transform = isHovered || isSelected
-            ? `translate3d(0, -34px, 0) rotate(0deg) scale3d(1.14, 1.14, 1)`
+            ? `translate3d(0, -42px, 0) rotate(0deg) scale3d(1.18, 1.18, 1)`
             : `translate3d(0, ${archDropPx}px, 0) rotate(${angleDeg.toFixed(2)}deg)`;
 
           return (
             <div
               key={entry.instanceId}
               data-testid={`hand-slot-${entry.instanceId}`}
+              className="pointer-events-auto"
               style={{
                 marginLeft: idx === 0 ? 0 : overlapPx,
                 transform,

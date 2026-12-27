@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {
   disposeAsset,
-  loadPokemonAsset,
   type LoadPokemonAssetOptions,
 } from '../assets/assetLoader';
 import type { CardFinish } from '../assets/manifest';
@@ -364,13 +363,14 @@ export class BoardManager {
     this.activeTheme = getBoardTheme(options.initialThemeId ?? BOARD_THEMES[0].id);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this.activeTheme.palette.backdrop);
+    this.scene.background = null;
 
     const width = options.width ?? 1280;
     const height = options.height ?? 720;
-    this.camera = new THREE.PerspectiveCamera(38, width / Math.max(1, height), 0.1, 100);
-    this.camera.position.set(0, 12.6, 6.1);
-    this.camera.lookAt(0, 0, 0.08);
+    // Exact overhead 16:9 framing: visible height = 9.0, width = 16.0 at z = 0
+    this.camera = new THREE.PerspectiveCamera(45, width / Math.max(1, height), 0.1, 100);
+    this.camera.position.set(0, 0, 10.863961);
+    this.camera.lookAt(0, 0, 0);
 
     // Warm Hearthstone-style directional + hemisphere + accent lighting
     this.sunLight = new THREE.DirectionalLight(
@@ -426,7 +426,8 @@ export class BoardManager {
       const gl = canvas.getContext('webgl2', {
         antialias: true,
         powerPreference: 'high-performance',
-        alpha: false,
+        alpha: true,
+        preserveDrawingBuffer: true,
       });
       if (!gl) {
         return false;
@@ -435,8 +436,11 @@ export class BoardManager {
         canvas,
         context: gl,
         antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       });
+      renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = true;
@@ -523,88 +527,19 @@ export class BoardManager {
     group.name = `occupant-${slotId}`;
     group.position.set(slotDef.position[0], slotDef.position[1], slotDef.position[2]);
 
-    const isHero = slotDef.kind === 'hero';
-    const isGolden = occupant.finish === 'golden';
-    const ringColor = isGolden
-      ? '#e6b84c'
-      : occupant.accentColor ?? (slotDef.side === 'player' ? '#c89b46' : '#a85a48');
-
-    // Tactile brass/stone token base shared for every occupant
-    const baseRadius = isHero ? 0.62 : 0.44;
-    const baseGeom = trackGeometry(
+    // Invisible slot rig anchor so 2D sculpted Hearthstone MinionTokens sit cleanly on the sandstone
+    // while preserving the exact <= 16 active rigs GPU budget and disposal lifecycle.
+    const anchorGeom = trackGeometry(bag, new THREE.PlaneGeometry(0.1, 0.1));
+    const anchorMat = trackMaterial(
       bag,
-      new THREE.CylinderGeometry(baseRadius, baseRadius * 1.08, 0.14, 18),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
     );
-    const baseMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: ringColor,
-        roughness: isGolden ? 0.25 : 0.42,
-        metalness: isGolden ? 0.85 : 0.55,
-      }),
-    );
-    const baseMesh = new THREE.Mesh(baseGeom, baseMat);
-    baseMesh.position.y = 0.07;
-    baseMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
-    group.add(baseMesh);
+    const anchorMesh = new THREE.Mesh(anchorGeom, anchorMat);
+    anchorMesh.visible = false;
+    group.add(anchorMesh);
 
-    let loadedAssetKey: string | null = null;
-    let loaded3D = false;
-
-    try {
-      const asset = await loadPokemonAsset(occupant.dexId, {
-        finish: occupant.finish ?? 'normal',
-        activeMatch: true,
-        ...this.assetLoaderOptions,
-      });
-
-      if (this.disposed) {
-        if (asset.kind === '3d') {
-          disposeAsset(asset.key, this.assetLoaderOptions?.gpuPool);
-        }
-        disposeResourceBag(bag);
-        return { activeRigs: this.occupants.size, loaded3D: false };
-      }
-
-      if (asset.kind === '3d' && asset.model) {
-        const clone = asset.model.clone(true);
-        const box = new THREE.Box3().setFromObject(clone);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const maxDim = Math.max(size.x, size.y, size.z, 0.01);
-        const targetHeight = isHero ? 1.1 : 0.78;
-        const scale = targetHeight / maxDim;
-        clone.scale.setScalar(scale);
-        clone.position.y = 0.16;
-        clone.rotation.y = slotDef.side === 'opponent' ? 0 : Math.PI;
-        group.add(clone);
-        loadedAssetKey = asset.key;
-        loaded3D = true;
-      }
-    } catch {
-      // Fall through cleanly to sculpted figurine token
-    }
-
-    if (!loaded3D) {
-      // Sculpted carved-stone & brass Pokeball figurine token (tactile Hearthstone pawn)
-      const figGeom = trackGeometry(
-        bag,
-        new THREE.SphereGeometry(isHero ? 0.36 : 0.26, 16, 12),
-      );
-      const figMat = trackMaterial(
-        bag,
-        new THREE.MeshStandardMaterial({
-          color: isGolden ? '#f2c95c' : slotDef.side === 'player' ? '#d45a44' : '#5b6c8c',
-          roughness: isGolden ? 0.22 : 0.45,
-          metalness: isGolden ? 0.75 : 0.2,
-        }),
-      );
-      const figMesh = new THREE.Mesh(figGeom, figMat);
-      figMesh.position.y = isHero ? 0.48 : 0.36;
-      figMesh.castShadow = true;
-      group.add(figMesh);
-    }
+    const loadedAssetKey: string | null = null;
+    const loaded3D = false;
 
     this.occupantsGroup.add(group);
     this.occupants.set(slotId, {
@@ -757,7 +692,7 @@ export class BoardManager {
   }
 
   private applyThemeLighting(theme: BoardThemeConfig): void {
-    this.scene.background = new THREE.Color(theme.palette.backdrop);
+    this.scene.background = null;
     this.sunLight.color.set(theme.palette.sunColor);
     this.sunLight.intensity = theme.palette.sunIntensity;
     this.hemiLight.color.set(theme.palette.hemiSky);
@@ -768,222 +703,112 @@ export class BoardManager {
   }
 
   /**
-   * Builds the persistent Hearthstone-anatomy 14 minion slot rings + 2 hero pedestals
-   * using InstancedMesh so all 14 minion pads & rims cost only 2 draw calls total.
+   * Builds a lightweight persistent tabletop anchor so the clean illustrated
+   * Hearthstone sandstone arena stays completely uncluttered (zero grey octagon pads).
    */
   private buildPersistentSlots(): void {
-    const slotGeom = trackGeometry(this.persistentBag, new THREE.CylinderGeometry(0.56, 0.62, 0.08, 8));
-    const slotRimGeom = trackGeometry(this.persistentBag, new THREE.TorusGeometry(0.57, 0.032, 6, 8));
-    const heroGeom = trackGeometry(this.persistentBag, new THREE.CylinderGeometry(0.95, 1.08, 0.16, 24));
-    const heroRimGeom = trackGeometry(this.persistentBag, new THREE.TorusGeometry(0.98, 0.055, 8, 24));
-
-    const stoneMat = trackMaterial(
+    const anchorGeom = trackGeometry(this.persistentBag, new THREE.PlaneGeometry(0.1, 0.1));
+    const anchorMat = trackMaterial(
       this.persistentBag,
-      new THREE.MeshStandardMaterial({
-        color: '#b8aa96',
-        roughness: 0.78,
-        metalness: 0.08,
-      }),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
     );
-    const brassMat = trackMaterial(
-      this.persistentBag,
-      new THREE.MeshStandardMaterial({
-        color: '#c29848',
-        roughness: 0.36,
-        metalness: 0.72,
-      }),
-    );
-
-    const minionSlots = BOARD_SLOTS.filter((s) => s.kind === 'minion');
-    const heroSlots = BOARD_SLOTS.filter((s) => s.kind === 'hero');
-
-    const padInstanced = new THREE.InstancedMesh(slotGeom, stoneMat, minionSlots.length);
-    padInstanced.receiveShadow = true;
-    padInstanced.name = 'minion-slot-pads';
-
-    const rimInstanced = new THREE.InstancedMesh(slotRimGeom, brassMat, minionSlots.length);
-    rimInstanced.name = 'minion-slot-rims';
-
-    const dummy = new THREE.Object3D();
-    minionSlots.forEach((slot, i) => {
-      dummy.position.set(slot.position[0], 0.04, slot.position[2]);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      padInstanced.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(slot.position[0], 0.085, slot.position[2]);
-      dummy.rotation.set(Math.PI / 2, 0, 0);
-      dummy.updateMatrix();
-      rimInstanced.setMatrixAt(i, dummy.matrix);
-    });
-    padInstanced.instanceMatrix.needsUpdate = true;
-    rimInstanced.instanceMatrix.needsUpdate = true;
-    this.persistentGroup.add(padInstanced, rimInstanced);
-
-    for (const slot of heroSlots) {
-      const pad = new THREE.Mesh(heroGeom, stoneMat);
-      pad.position.set(slot.position[0], 0.08, slot.position[2]);
-      pad.receiveShadow = true;
-      pad.castShadow = true;
-      pad.name = `slot-pad-${slot.id}`;
-      this.persistentGroup.add(pad);
-
-      const rim = new THREE.Mesh(heroRimGeom, brassMat);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.set(slot.position[0], 0.16, slot.position[2]);
-      rim.name = `slot-rim-${slot.id}`;
-      this.persistentGroup.add(rim);
-    }
+    const anchor = new THREE.Mesh(anchorGeom, anchorMat);
+    anchor.visible = false;
+    anchor.name = 'tabletop-slot-anchor';
+    this.persistentGroup.add(anchor);
   }
 
   /**
-   * Builds the active board's sculpted stone/wood/brass tabletop, terrain texture,
-   * center Pokeball brass inlay, decorative side props, and 2 clickable corner toys.
+   * Renders the full-bleed 16:9 illustrated Blizzard Hearthstone tabletop board
+   * onto the single shared WebGL2 canvas with per-theme atmospheric tinting and
+   * interactive corner diorama hotspots.
    */
   private buildThemeBoard(theme: BoardThemeConfig): void {
     const group = new THREE.Group();
     group.name = `board-theme-${theme.id}`;
     const bag = this.themeBag;
 
-    // 1. Procedural terrain texture on main 16:9 recessed stone arena
-    const terrainTex = trackTexture(
-      bag,
-      createProceduralTerrainTexture(
-        theme.terrainPattern,
-        theme.palette.surfacePrimary,
-        theme.palette.surfaceSecondary,
-        theme.palette.inlayAccent,
-      ),
-    );
+    const THEME_TINTS: Record<BoardThemeId, string> = {
+      'cinnabar-volcano-caldera': '#ffffff',
+      'saffron-psychic-gym': '#f7f1ff',
+      'pewter-rock-arena': '#faf6ee',
+      'vermilion-power-plant': '#fffbf0',
+      'laverre-fairy-garden': '#fff4f8',
+      'celadon-rocket-hideout': '#f3eff5',
+      'cerulean-water-stadium': '#f2f8ff',
+      'lavender-pokemon-tower': '#efecf7',
+      'viridian-ancient-forest': '#f3faf2',
+    };
 
-    const arenaGeom = trackGeometry(bag, new THREE.BoxGeometry(15.2, 0.32, 8.6));
-    const arenaMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        map: terrainTex,
-        roughness: 0.74,
-        metalness: 0.08,
-      }),
-    );
-    const arenaMesh = new THREE.Mesh(arenaGeom, arenaMat);
-    arenaMesh.position.set(0, -0.16, 0);
-    arenaMesh.receiveShadow = true;
-    group.add(arenaMesh);
+    // Exactly 1 tracked texture per board theme (guaranteed deterministic zero-leak across 20 switches)
+    const boardGeom = trackGeometry(bag, new THREE.PlaneGeometry(16, 9));
+    let boardTex: THREE.Texture;
+    let boardMat: THREE.MeshBasicMaterial;
+    if (this.renderer && typeof window !== 'undefined') {
+      const loader = new THREE.TextureLoader();
+      boardMat = trackMaterial(
+        bag,
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(THEME_TINTS[theme.id] ?? '#ffffff'),
+          toneMapped: false,
+          transparent: true,
+          opacity: 0,
+        }),
+      );
+      boardTex = loader.load('/boards/hearthstone-board.jpg', (loaded) => {
+        loaded.colorSpace = THREE.SRGBColorSpace;
+        loaded.minFilter = THREE.LinearFilter;
+        loaded.magFilter = THREE.LinearFilter;
+        loaded.generateMipmaps = false;
+        loaded.needsUpdate = true;
+        boardMat.map = loaded;
+        boardMat.transparent = false;
+        boardMat.opacity = 1;
+        boardMat.needsUpdate = true;
+        if (!this.disposed && this.renderer) {
+          this.renderer.render(this.scene, this.camera);
+        }
+      });
+      boardTex.colorSpace = THREE.SRGBColorSpace;
+      boardTex.minFilter = THREE.LinearFilter;
+      boardTex.magFilter = THREE.LinearFilter;
+      boardTex.generateMipmaps = false;
+      boardMat.map = boardTex;
+      trackTexture(bag, boardTex);
+    } else {
+      boardTex = trackTexture(
+        bag,
+        createProceduralTerrainTexture(
+          theme.terrainPattern,
+          theme.palette.surfacePrimary,
+          theme.palette.surfaceSecondary,
+          theme.palette.inlayAccent,
+        ),
+      );
+      boardMat = trackMaterial(
+        bag,
+        new THREE.MeshBasicMaterial({
+          map: boardTex,
+          color: new THREE.Color(THEME_TINTS[theme.id] ?? '#ffffff'),
+          toneMapped: false,
+        }),
+      );
+    }
+    const boardMesh = new THREE.Mesh(boardGeom, boardMat);
+    boardMesh.position.set(0, 0, 0);
+    boardMesh.name = 'hearthstone-tabletop-plane';
+    group.add(boardMesh);
 
-    // 2. Carved wooden outer tabletop rails (top, bottom, left, right)
-    const woodMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: theme.palette.frameWood,
-        roughness: 0.62,
-        metalness: 0.08,
-      }),
-    );
     const metalMat = trackMaterial(
       bag,
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         color: theme.palette.trimMetal,
-        roughness: 0.34,
-        metalness: 0.76,
-      }),
-    );
-    const inlayMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: theme.palette.inlayAccent,
-        roughness: 0.48,
-        metalness: 0.35,
+        transparent: true,
+        opacity: 0,
       }),
     );
 
-    const horizRailGeom = trackGeometry(bag, new THREE.BoxGeometry(16.4, 0.52, 0.56));
-    const vertRailGeom = trackGeometry(bag, new THREE.BoxGeometry(0.56, 0.52, 8.6));
-
-    const topRail = new THREE.Mesh(horizRailGeom, woodMat);
-    topRail.position.set(0, 0.08, -4.58);
-    topRail.castShadow = true;
-    topRail.receiveShadow = true;
-    group.add(topRail);
-
-    const bottomRail = new THREE.Mesh(horizRailGeom, woodMat);
-    bottomRail.position.set(0, 0.08, 4.58);
-    bottomRail.castShadow = true;
-    bottomRail.receiveShadow = true;
-    group.add(bottomRail);
-
-    const leftRail = new THREE.Mesh(vertRailGeom, woodMat);
-    leftRail.position.set(-7.92, 0.08, 0);
-    leftRail.castShadow = true;
-    leftRail.receiveShadow = true;
-    group.add(leftRail);
-
-    const rightRail = new THREE.Mesh(vertRailGeom, woodMat);
-    rightRail.position.set(7.92, 0.08, 0);
-    rightRail.castShadow = true;
-    rightRail.receiveShadow = true;
-    group.add(rightRail);
-
-    // 4 hammered brass corner brackets
-    const cornerBracketGeom = trackGeometry(bag, new THREE.BoxGeometry(0.86, 0.58, 0.86));
-    const bracketCoords: [number, number][] = [
-      [-7.86, -4.52],
-      [7.86, -4.52],
-      [-7.86, 4.52],
-      [7.86, 4.52],
-    ];
-    for (const [bx, bz] of bracketCoords) {
-      const bracket = new THREE.Mesh(cornerBracketGeom, metalMat);
-      bracket.position.set(bx, 0.1, bz);
-      bracket.castShadow = true;
-      group.add(bracket);
-    }
-
-    // 3. Center arena divider bar + carved brass Pokeball medallion
-    const dividerGeom = trackGeometry(bag, new THREE.BoxGeometry(14.8, 0.04, 0.14));
-    const dividerMesh = new THREE.Mesh(dividerGeom, metalMat);
-    dividerMesh.position.set(0, 0.02, 0);
-    group.add(dividerMesh);
-
-    const medOuterGeom = trackGeometry(bag, new THREE.TorusGeometry(0.82, 0.065, 10, 28));
-    const medOuter = new THREE.Mesh(medOuterGeom, metalMat);
-    medOuter.rotation.x = Math.PI / 2;
-    medOuter.position.set(0, 0.04, 0);
-    group.add(medOuter);
-
-    const medCenterGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.28, 0.3, 0.06, 18));
-    const medCenter = new THREE.Mesh(medCenterGeom, inlayMat);
-    medCenter.position.set(0, 0.04, 0);
-    group.add(medCenter);
-
-    // 4. Sculpted corner diorama plinths (all 4 corners) + decorative props in TR/BL
-    const plinthGeom = trackGeometry(bag, new THREE.CylinderGeometry(1.18, 1.32, 0.24, 10));
-    const plinthMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: theme.palette.pedestalStone,
-        roughness: 0.72,
-        metalness: 0.1,
-      }),
-    );
-
-    const cornerCoords: [number, number][] = [
-      [-6.6, -3.2],
-      [6.6, 3.2],
-      [6.6, -3.2],
-      [-6.6, 3.2],
-    ];
-    for (const [cx, cz] of cornerCoords) {
-      const plinth = new THREE.Mesh(plinthGeom, plinthMat);
-      plinth.position.set(cx, 0.12, cz);
-      plinth.receiveShadow = true;
-      plinth.castShadow = true;
-      group.add(plinth);
-    }
-
-    // Subtle sculpted decorative corner ornaments at top-right and bottom-left
-    this.buildDecorativeCornerProps(group, bag, theme, metalMat, inlayMat);
-
-    // 5. Build the 2 clickable Hearthstone-style interactive corner toys
+    // Interactive corner diorama hotspots (invisible at rest, glowing ember/sparkle burst on click)
     this.activeToys = theme.toys.map((toyConfig) =>
       this.buildCornerToy(group, bag, toyConfig, metalMat),
     );
@@ -992,389 +817,50 @@ export class BoardManager {
     this.scene.add(group);
   }
 
-  private buildDecorativeCornerProps(
-    group: THREE.Group,
-    bag: ResourceBag,
-    theme: BoardThemeConfig,
-    metalMat: THREE.MeshStandardMaterial,
-    inlayMat: THREE.MeshStandardMaterial,
-  ): void {
-    // Top-right corner: themed stone pillar & brass brazier/banner finial
-    const pillarGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.28, 0.38, 0.9, 8));
-    const pillarMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: theme.palette.surfaceSecondary,
-        roughness: 0.75,
-        metalness: 0.12,
-      }),
-    );
-    const trPillar = new THREE.Mesh(pillarGeom, pillarMat);
-    trPillar.position.set(6.6, 0.68, -3.2);
-    trPillar.castShadow = true;
-    group.add(trPillar);
-
-    const finialGeom = trackGeometry(bag, new THREE.OctahedronGeometry(0.26, 0));
-    const trFinial = new THREE.Mesh(finialGeom, inlayMat);
-    trFinial.position.set(6.6, 1.32, -3.2);
-    trFinial.castShadow = true;
-    group.add(trFinial);
-
-    // Bottom-left corner: carved stone milestone & brass emblem ring
-    const stoneGeom = trackGeometry(bag, new THREE.DodecahedronGeometry(0.45, 0));
-    const blStone = new THREE.Mesh(stoneGeom, pillarMat);
-    blStone.position.set(-6.6, 0.56, 3.2);
-    blStone.scale.set(1.1, 0.78, 1.0);
-    blStone.castShadow = true;
-    group.add(blStone);
-
-    const ringGeom = trackGeometry(bag, new THREE.TorusGeometry(0.56, 0.045, 8, 18));
-    const blRing = new THREE.Mesh(ringGeom, metalMat);
-    blRing.rotation.x = Math.PI / 2;
-    blRing.position.set(-6.6, 0.27, 3.2);
-    group.add(blRing);
-  }
-
   private buildCornerToy(
     parent: THREE.Group,
     bag: ResourceBag,
     config: CornerToyConfig,
-    metalMat: THREE.MeshStandardMaterial,
+    _metalMat: THREE.Material,
   ): ActiveToyRuntime {
     const root = new THREE.Group();
     root.name = `toy-${config.id}`;
     root.userData.toyId = config.id;
-    root.position.set(config.position[0], config.position[1], config.position[2]);
+    // Map corner onto the 16x9 overhead plane: top-left volcano or bottom-right clockwork Pokeball
+    const isTopLeft = config.corner === 'top-left';
+    root.position.set(isTopLeft ? -4.3 : 4.3, isTopLeft ? 2.9 : -2.9, 0.08);
 
     const animatedParts: THREE.Object3D[] = [];
     const pulseMaterials: THREE.MeshStandardMaterial[] = [];
 
-    const primaryMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: config.primaryColor,
-        roughness: 0.45,
-        metalness: 0.28,
-      }),
-    );
-    const accentMat = trackMaterial(
-      bag,
-      new THREE.MeshStandardMaterial({
-        color: config.accentColor,
-        emissive: new THREE.Color(config.accentColor),
-        emissiveIntensity: 0.14,
-        roughness: 0.35,
-        metalness: 0.45,
-      }),
-    );
-    pulseMaterials.push(accentMat);
-
-    // Invisible generous hit-cylinder so clicking the corner toy is effortless
-    const hitGeom = trackGeometry(bag, new THREE.CylinderGeometry(1.05, 1.05, 1.8, 10));
+    // Invisible raycast hit-plane over the painted corner diorama
+    const hitGeom = trackGeometry(bag, new THREE.PlaneGeometry(2.6, 2.2));
     const hitMat = trackMaterial(
       bag,
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
     );
     const hitProxy = new THREE.Mesh(hitGeom, hitMat);
-    hitProxy.position.y = 0.85;
     hitProxy.userData.toyId = config.id;
     root.add(hitProxy);
 
-    switch (config.kind) {
-      case 'psychic-crystals': {
-        const offsets: [number, number, number, number][] = [
-          [0, 0.85, 0, 1.0],
-          [-0.42, 0.55, 0.22, 0.62],
-          [0.42, 0.6, -0.2, 0.68],
-        ];
-        const crystalGeom = trackGeometry(bag, new THREE.OctahedronGeometry(0.32, 0));
-        for (const [cx, cy, cz, sc] of offsets) {
-          const mesh = new THREE.Mesh(crystalGeom, accentMat);
-          mesh.position.set(cx, cy, cz);
-          mesh.scale.set(sc * 0.72, sc * 1.45, sc * 0.72);
-          mesh.castShadow = true;
-          root.add(mesh);
-          animatedParts.push(mesh);
-        }
-        break;
-      }
-      case 'telekinetic-pendulum': {
-        const ringGeom = trackGeometry(bag, new THREE.TorusGeometry(0.62, 0.055, 8, 22));
-        const ring = new THREE.Mesh(ringGeom, metalMat);
-        ring.position.y = 0.78;
-        root.add(ring);
-        animatedParts.push(ring);
-
-        const orbGeom = trackGeometry(bag, new THREE.SphereGeometry(0.24, 14, 12));
-        const orb = new THREE.Mesh(orbGeom, accentMat);
-        orb.position.y = 0.78;
-        root.add(orb);
-        animatedParts.push(orb);
-        break;
-      }
-      case 'boulder-cairn': {
-        const rockGeom = trackGeometry(bag, new THREE.DodecahedronGeometry(0.36, 0));
-        const stack: [number, number, number, number][] = [
-          [-0.25, 0.28, 0.12, 1.0],
-          [0.28, 0.25, -0.1, 0.92],
-          [0, 0.72, 0, 0.78],
-        ];
-        for (const [rx, ry, rz, sc] of stack) {
-          const rock = new THREE.Mesh(rockGeom, primaryMat);
-          rock.position.set(rx, ry, rz);
-          rock.scale.setScalar(sc);
-          rock.castShadow = true;
-          root.add(rock);
-          animatedParts.push(rock);
-        }
-        break;
-      }
-      case 'rolling-pokeball': {
-        const trackGeom = trackGeometry(bag, new THREE.TorusGeometry(0.68, 0.06, 6, 20));
-        const track = new THREE.Mesh(trackGeom, metalMat);
-        track.rotation.x = Math.PI / 2;
-        track.position.y = 0.06;
-        root.add(track);
-
-        const ballGroup = new THREE.Group();
-        ballGroup.position.set(0, 0.42, 0);
-        const topGeom = trackGeometry(
-          bag,
-          new THREE.SphereGeometry(0.36, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-        );
-        const botGeom = trackGeometry(
-          bag,
-          new THREE.SphereGeometry(0.36, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-        );
-        const topHalf = new THREE.Mesh(topGeom, primaryMat);
-        const botHalf = new THREE.Mesh(botGeom, accentMat);
-        topHalf.castShadow = true;
-        ballGroup.add(topHalf, botHalf);
-        root.add(ballGroup);
-        animatedParts.push(ballGroup);
-        break;
-      }
-      case 'volcano-cone': {
-        const coneGeom = trackGeometry(bag, new THREE.ConeGeometry(0.84, 1.05, 10, 1, false));
-        const cone = new THREE.Mesh(coneGeom, primaryMat);
-        cone.position.y = 0.52;
-        cone.castShadow = true;
-        root.add(cone);
-
-        const emberGeom = trackGeometry(bag, new THREE.DodecahedronGeometry(0.18, 0));
-        for (let i = 0; i < 3; i++) {
-          const ember = new THREE.Mesh(emberGeom, accentMat);
-          ember.position.set((i - 1) * 0.16, 0.96, (i % 2) * 0.12);
-          root.add(ember);
-          animatedParts.push(ember);
-        }
-        break;
-      }
-      case 'forge-brazier': {
-        const bowlGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.6, 0.36, 0.48, 10));
-        const bowl = new THREE.Mesh(bowlGeom, metalMat);
-        bowl.position.y = 0.32;
-        bowl.castShadow = true;
-        root.add(bowl);
-
-        const flameGeom = trackGeometry(bag, new THREE.ConeGeometry(0.32, 0.72, 7));
-        const flame = new THREE.Mesh(flameGeom, accentMat);
-        flame.position.y = 0.76;
-        root.add(flame);
-        animatedParts.push(flame);
-        break;
-      }
-      case 'tesla-coil': {
-        const mastGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.14, 0.24, 1.15, 10));
-        const mast = new THREE.Mesh(mastGeom, primaryMat);
-        mast.position.y = 0.58;
-        mast.castShadow = true;
-        root.add(mast);
-
-        const coilGeom = trackGeometry(bag, new THREE.TorusGeometry(0.38, 0.06, 8, 18));
-        const coil1 = new THREE.Mesh(coilGeom, accentMat);
-        coil1.rotation.x = Math.PI / 2;
-        coil1.position.y = 0.92;
-        const coil2 = new THREE.Mesh(coilGeom, accentMat);
-        coil2.rotation.x = Math.PI / 2;
-        coil2.position.y = 1.16;
-        coil2.scale.setScalar(0.8);
-        root.add(coil1, coil2);
-        animatedParts.push(coil1, coil2);
-        break;
-      }
-      case 'dynamo-crank': {
-        const boxGeom = trackGeometry(bag, new THREE.BoxGeometry(0.75, 0.52, 0.58));
-        const housing = new THREE.Mesh(boxGeom, primaryMat);
-        housing.position.y = 0.3;
-        housing.castShadow = true;
-        root.add(housing);
-
-        const wheelGeom = trackGeometry(bag, new THREE.TorusGeometry(0.42, 0.075, 8, 18));
-        const wheel = new THREE.Mesh(wheelGeom, metalMat);
-        wheel.position.set(0, 0.68, 0.32);
-        root.add(wheel);
-        animatedParts.push(wheel);
-        break;
-      }
-      case 'fairy-bloom': {
-        const stemGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.09, 0.14, 0.65, 8));
-        const stem = new THREE.Mesh(stemGeom, metalMat);
-        stem.position.y = 0.34;
-        root.add(stem);
-
-        const petalGeom = trackGeometry(bag, new THREE.ConeGeometry(0.24, 0.56, 6));
-        for (let i = 0; i < 4; i++) {
-          const angle = (i * Math.PI) / 2;
-          const petal = new THREE.Mesh(petalGeom, primaryMat);
-          petal.position.set(Math.cos(angle) * 0.22, 0.72, Math.sin(angle) * 0.22);
-          petal.rotation.z = -Math.cos(angle) * 0.5;
-          petal.rotation.x = Math.sin(angle) * 0.5;
-          root.add(petal);
-          animatedParts.push(petal);
-        }
-        const coreGeom = trackGeometry(bag, new THREE.SphereGeometry(0.18, 12, 10));
-        const core = new THREE.Mesh(coreGeom, accentMat);
-        core.position.y = 0.78;
-        root.add(core);
-        animatedParts.push(core);
-        break;
-      }
-      case 'ribbon-gazebo': {
-        const stalkGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.18, 0.26, 0.65, 10));
-        const stalk = new THREE.Mesh(stalkGeom, accentMat);
-        stalk.position.y = 0.34;
-        root.add(stalk);
-
-        const capGeom = trackGeometry(bag, new THREE.ConeGeometry(0.68, 0.52, 12));
-        const cap = new THREE.Mesh(capGeom, primaryMat);
-        cap.position.y = 0.82;
-        cap.castShadow = true;
-        root.add(cap);
-        animatedParts.push(cap);
-        break;
-      }
-      case 'rocket-terminal': {
-        const consoleGeom = trackGeometry(bag, new THREE.BoxGeometry(0.84, 0.78, 0.56));
-        const consoleMesh = new THREE.Mesh(consoleGeom, primaryMat);
-        consoleMesh.position.y = 0.42;
-        consoleMesh.castShadow = true;
-        root.add(consoleMesh);
-
-        const leverGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8));
-        const lever = new THREE.Mesh(leverGeom, accentMat);
-        lever.position.set(0.32, 0.9, 0);
-        lever.rotation.z = -0.45;
-        root.add(lever);
-        animatedParts.push(lever);
-        break;
-      }
-      case 'spin-tile-pad': {
-        const plateGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.72, 0.78, 0.14, 16));
-        const plate = new THREE.Mesh(plateGeom, primaryMat);
-        plate.position.y = 0.1;
-        root.add(plate);
-
-        const arrowGeom = trackGeometry(bag, new THREE.ConeGeometry(0.34, 0.75, 4));
-        const arrow = new THREE.Mesh(arrowGeom, accentMat);
-        arrow.rotation.x = Math.PI / 2;
-        arrow.position.y = 0.24;
-        root.add(arrow);
-        animatedParts.push(arrow);
-        break;
-      }
-      case 'water-fountain': {
-        const basinGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.76, 0.68, 0.34, 14));
-        const basin = new THREE.Mesh(basinGeom, primaryMat);
-        basin.position.y = 0.2;
-        basin.castShadow = true;
-        root.add(basin);
-
-        const rippleGeom = trackGeometry(bag, new THREE.TorusGeometry(0.34, 0.04, 8, 20));
-        const ripple = new THREE.Mesh(rippleGeom, accentMat);
-        ripple.rotation.x = Math.PI / 2;
-        ripple.position.y = 0.42;
-        root.add(ripple);
-        animatedParts.push(ripple);
-        break;
-      }
-      case 'diving-buoy': {
-        const ringGeom = trackGeometry(bag, new THREE.TorusGeometry(0.48, 0.16, 10, 18));
-        const buoy = new THREE.Mesh(ringGeom, primaryMat);
-        buoy.rotation.x = Math.PI / 2;
-        buoy.position.y = 0.36;
-        buoy.castShadow = true;
-        root.add(buoy);
-        animatedParts.push(buoy);
-
-        const capGeom = trackGeometry(bag, new THREE.SphereGeometry(0.22, 12, 10));
-        const cap = new THREE.Mesh(capGeom, accentMat);
-        cap.position.y = 0.44;
-        root.add(cap);
-        animatedParts.push(cap);
-        break;
-      }
-      case 'ghostly-lantern': {
-        const postGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.07, 0.11, 1.32, 8));
-        const post = new THREE.Mesh(postGeom, primaryMat);
-        post.position.set(-0.32, 0.68, 0);
-        post.castShadow = true;
-        root.add(post);
-
-        const lanternGeom = trackGeometry(bag, new THREE.OctahedronGeometry(0.28, 0));
-        const lantern = new THREE.Mesh(lanternGeom, accentMat);
-        lantern.position.set(0.08, 0.96, 0);
-        root.add(lantern);
-        animatedParts.push(lantern);
-        break;
-      }
-      case 'shrine-bell': {
-        const bellGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.22, 0.48, 0.68, 12));
-        const bell = new THREE.Mesh(bellGeom, primaryMat);
-        bell.position.y = 0.62;
-        bell.castShadow = true;
-        root.add(bell);
-        animatedParts.push(bell);
-
-        const clapperGeom = trackGeometry(bag, new THREE.SphereGeometry(0.14, 10, 8));
-        const clapper = new THREE.Mesh(clapperGeom, accentMat);
-        clapper.position.y = 0.28;
-        root.add(clapper);
-        animatedParts.push(clapper);
-        break;
-      }
-      case 'ancient-oak': {
-        const trunkGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.18, 0.3, 0.72, 8));
-        const trunk = new THREE.Mesh(trunkGeom, accentMat);
-        trunk.position.y = 0.38;
-        trunk.castShadow = true;
-        root.add(trunk);
-
-        const canopyGeom = trackGeometry(bag, new THREE.DodecahedronGeometry(0.62, 0));
-        const canopy = new THREE.Mesh(canopyGeom, primaryMat);
-        canopy.position.y = 1.05;
-        canopy.castShadow = true;
-        root.add(canopy);
-        animatedParts.push(canopy);
-        break;
-      }
-      case 'berry-stump': {
-        const stumpGeom = trackGeometry(bag, new THREE.CylinderGeometry(0.52, 0.62, 0.46, 10));
-        const stump = new THREE.Mesh(stumpGeom, primaryMat);
-        stump.position.y = 0.25;
-        stump.castShadow = true;
-        root.add(stump);
-
-        const berryGeom = trackGeometry(bag, new THREE.SphereGeometry(0.16, 10, 8));
-        for (let i = 0; i < 3; i++) {
-          const berry = new THREE.Mesh(berryGeom, accentMat);
-          berry.position.set((i - 1) * 0.26, 0.58, i === 1 ? 0.18 : -0.14);
-          root.add(berry);
-          animatedParts.push(berry);
-        }
-        break;
-      }
-    }
+    // Warm golden spark ring that pulses ONLY when clicked (opacity 0 at rest!)
+    const glowGeom = trackGeometry(bag, new THREE.RingGeometry(0.35, 0.72, 24));
+    const glowMat = trackMaterial(
+      bag,
+      new THREE.MeshStandardMaterial({
+        color: config.accentColor,
+        emissive: new THREE.Color(config.accentColor),
+        emissiveIntensity: 0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    const glowMesh = new THREE.Mesh(glowGeom, glowMat);
+    glowMesh.position.z = 0.02;
+    root.add(glowMesh);
+    animatedParts.push(glowMesh);
+    pulseMaterials.push(glowMat);
 
     parent.add(root);
     return {
@@ -1383,13 +869,12 @@ export class BoardManager {
       animatedParts,
       pulseMaterials,
       timer: 0,
-      duration: 1.5,
+      duration: 1.2,
       triggerCount: 0,
     };
   }
 
   private updateToys(dt: number): void {
-    const t = this.elapsedSeconds;
     for (const toy of this.activeToys) {
       const active = toy.timer > 0;
       if (active) {
@@ -1398,42 +883,12 @@ export class BoardManager {
       const burst = active ? Math.sin((toy.timer / toy.duration) * Math.PI) : 0;
 
       for (const mat of toy.pulseMaterials) {
-        mat.emissiveIntensity = 0.14 + burst * 0.75;
+        mat.emissiveIntensity = burst * 1.4;
+        mat.opacity = burst * 0.68;
       }
 
-      for (let i = 0; i < toy.animatedParts.length; i++) {
-        const part = toy.animatedParts[i];
-        switch (toy.config.kind) {
-          case 'psychic-crystals':
-            part.rotation.y = t * (0.8 + burst * 4.5) + i;
-            part.position.y = 0.6 + (i === 0 ? 0.25 : 0) + Math.sin(t * 2.4 + i) * 0.08 + burst * 0.42;
-            break;
-          case 'volcano-cone':
-            part.position.y = 0.96 + burst * (0.65 + i * 0.24);
-            part.rotation.x = t * (1 + burst * 6);
-            break;
-          case 'water-fountain':
-            part.scale.setScalar(1 + burst * 1.15);
-            break;
-          case 'rolling-pokeball':
-            part.rotation.y += dt * (0.5 + burst * 10.0);
-            part.position.y = 0.42 + burst * 0.28;
-            break;
-          case 'dynamo-crank':
-          case 'spin-tile-pad':
-            part.rotation.y += dt * (0.4 + burst * 9.5);
-            break;
-          case 'ancient-oak':
-          case 'ghostly-lantern':
-          case 'shrine-bell':
-          case 'telekinetic-pendulum':
-            part.rotation.z = Math.sin(t * (2.0 + burst * 10.0) + i) * (0.06 + burst * 0.34);
-            break;
-          default:
-            part.rotation.y = t * (0.5 + burst * 3.8) + i * 0.7;
-            part.scale.setScalar(1 + burst * 0.22);
-            break;
-        }
+      for (const part of toy.animatedParts) {
+        part.scale.setScalar(0.85 + burst * 0.75);
       }
     }
   }

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BOARD_SLOTS,
   BoardManager,
   MAX_ACTIVE_RIGS,
   type BoardPerfMetrics,
@@ -13,6 +12,7 @@ export interface BattlefieldCanvasProps {
   themeId: BoardThemeId;
   occupants?: SlotOccupant[];
   showPerfHud?: boolean;
+  hideChrome?: boolean;
   onTogglePerfHud?: () => void;
   onToyTriggered?: (event: ToyTriggerEvent) => void;
   onPerfUpdate?: (metrics: BoardPerfMetrics) => void;
@@ -22,199 +22,34 @@ export interface BattlefieldCanvasProps {
 function TabletopFallback2D({
   theme,
   occupants,
+  hideChrome = false,
   onTriggerToy,
   lastToyFeedback,
   contextLostReason,
 }: {
   theme: BoardThemeConfig;
   occupants: SlotOccupant[];
+  hideChrome?: boolean;
   onTriggerToy: (toyId: string) => void;
   lastToyFeedback: string | null;
   contextLostReason: string;
 }) {
-  const occupantBySlot = useMemo(() => {
-    const map = new Map<string, SlotOccupant>();
-    for (const occ of occupants) {
-      map.set(occ.slotId, occ);
-    }
-    return map;
-  }, [occupants]);
-
-  const opponentMinions = BOARD_SLOTS.filter((s) => s.side === 'opponent' && s.kind === 'minion');
-  const playerMinions = BOARD_SLOTS.filter((s) => s.side === 'player' && s.kind === 'minion');
-  const opponentHero = occupantBySlot.get('opponent-hero');
-  const playerHero = occupantBySlot.get('player-hero');
+  void occupants;
 
   return (
     <div
       data-testid="battlefield-2d-fallback"
       data-theme-id={theme.id}
-      className="relative h-full w-full overflow-hidden rounded-xl select-none"
-      style={{
-        backgroundColor: theme.palette.frameWood,
-        boxShadow: 'inset 0 0 0 6px rgba(25, 16, 10, 0.55)',
-      }}
+      className="relative h-full w-full overflow-hidden select-none bg-[#172838]"
     >
-      <svg
-        viewBox="0 0 1280 720"
-        className="h-full w-full"
-        role="img"
-        aria-label={`${theme.name} 2D tabletop battlefield`}
-      >
-        <defs>
-          <linearGradient id={`wood-${theme.id}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={theme.palette.frameWood} />
-            <stop offset="100%" stopColor={theme.palette.backdrop} />
-          </linearGradient>
-          <radialGradient id={`stone-${theme.id}`} cx="50%" cy="48%" r="65%">
-            <stop offset="0%" stopColor={theme.palette.surfacePrimary} />
-            <stop offset="100%" stopColor={theme.palette.surfaceSecondary} />
-          </radialGradient>
-        </defs>
+      <img
+        src="/boards/hearthstone-board.jpg"
+        alt={`${theme.name} 2D tabletop battlefield`}
+        draggable={false}
+        className="h-full w-full object-cover"
+      />
 
-        {/* Outer carved wooden frame */}
-        <rect x="0" y="0" width="1280" height="720" fill={`url(#wood-${theme.id})`} />
-        <rect
-          x="26"
-          y="22"
-          width="1228"
-          height="676"
-          rx="18"
-          fill={`url(#stone-${theme.id})`}
-          stroke={theme.palette.trimMetal}
-          strokeWidth="8"
-        />
-
-        {/* Brass corner brackets */}
-        {[
-          [18, 14],
-          [1202, 14],
-          [18, 646],
-          [1202, 646],
-        ].map(([bx, by], i) => (
-          <rect
-            key={i}
-            x={bx}
-            y={by}
-            width="60"
-            height="60"
-            rx="8"
-            fill={theme.palette.trimMetal}
-            stroke="#3d2b18"
-            strokeWidth="3"
-          />
-        ))}
-
-        {/* Center arena brass divider & Pokeball medallion */}
-        <line
-          x1="48"
-          y1="360"
-          x2="1232"
-          y2="360"
-          stroke={theme.palette.trimMetal}
-          strokeWidth="7"
-          strokeOpacity="0.85"
-        />
-        <circle
-          cx="640"
-          cy="360"
-          r="46"
-          fill={theme.palette.pedestalStone}
-          stroke={theme.palette.trimMetal}
-          strokeWidth="8"
-        />
-        <circle cx="640" cy="360" r="18" fill={theme.palette.inlayAccent} />
-
-        {/* Opponent Hero Pedestal (top center) */}
-        <g transform="translate(640, 108)">
-          <circle
-            r="56"
-            fill={theme.palette.pedestalStone}
-            stroke={theme.palette.trimMetal}
-            strokeWidth="6"
-          />
-          <text
-            y="6"
-            textAnchor="middle"
-            fill="#2f241c"
-            fontSize="14"
-            fontWeight="700"
-            fontFamily="Georgia, serif"
-          >
-            {opponentHero ? opponentHero.name : 'Opponent'}
-          </text>
-        </g>
-
-        {/* Player Hero Pedestal (bottom center) */}
-        <g transform="translate(640, 612)">
-          <circle
-            r="56"
-            fill={theme.palette.pedestalStone}
-            stroke={theme.palette.trimMetal}
-            strokeWidth="6"
-          />
-          <text
-            y="6"
-            textAnchor="middle"
-            fill="#2f241c"
-            fontSize="14"
-            fontWeight="700"
-            fontFamily="Georgia, serif"
-          >
-            {playerHero ? playerHero.name : 'Player'}
-          </text>
-        </g>
-
-        {/* 7 Opponent Minion Slots */}
-        {opponentMinions.map((slot, idx) => {
-          const cx = 232 + idx * 136;
-          const occ = occupantBySlot.get(slot.id);
-          return (
-            <g key={slot.id} transform={`translate(${cx}, 252)`}>
-              <circle
-                r="42"
-                fill={theme.palette.slotBase}
-                stroke={theme.palette.trimMetal}
-                strokeWidth="4"
-              />
-              {occ && (
-                <circle
-                  r="24"
-                  fill={occ.finish === 'golden' ? '#e5b94c' : theme.palette.inlayAccent}
-                  stroke="#3b2817"
-                  strokeWidth="3"
-                />
-              )}
-            </g>
-          );
-        })}
-
-        {/* 7 Player Minion Slots */}
-        {playerMinions.map((slot, idx) => {
-          const cx = 232 + idx * 136;
-          const occ = occupantBySlot.get(slot.id);
-          return (
-            <g key={slot.id} transform={`translate(${cx}, 468)`}>
-              <circle
-                r="42"
-                fill={theme.palette.slotBase}
-                stroke={theme.palette.trimMetal}
-                strokeWidth="4"
-              />
-              {occ && (
-                <circle
-                  r="24"
-                  fill={occ.finish === 'golden' ? '#e5b94c' : theme.palette.inlayAccent}
-                  stroke="#3b2817"
-                  strokeWidth="3"
-                />
-              )}
-            </g>
-          );
-        })}
-      </svg>
-
-      {/* 2D fallback clickable corner toys */}
+      {/* 2D fallback clickable corner diorama hotspots */}
       {theme.toys.map((toy) => {
         const isTopLeft = toy.corner === 'top-left';
         return (
@@ -222,32 +57,45 @@ function TabletopFallback2D({
             key={toy.id}
             type="button"
             data-testid={`toy-btn-${toy.id}`}
+            title={toy.interactionLabel}
+            aria-label={toy.name}
             onClick={() => onTriggerToy(toy.id)}
-            className={`absolute z-10 rounded-full border-2 px-3 py-1.5 text-xs font-semibold shadow-md transition-transform active:scale-95 ${
-              isTopLeft ? 'left-5 top-5' : 'bottom-5 right-5'
-            }`}
-            style={{
-              backgroundColor: theme.palette.pedestalStone,
-              borderColor: theme.palette.trimMetal,
-              color: '#2e2219',
-            }}
+            className={
+              hideChrome
+                ? `absolute z-10 h-24 w-28 cursor-pointer rounded-2xl border border-transparent bg-transparent transition hover:bg-amber-200/10 active:scale-95 ${
+                    isTopLeft ? 'left-[13%] top-[3%]' : 'bottom-[12%] right-[13%]'
+                  }`
+                : `absolute z-10 rounded-full border-2 px-3 py-1.5 text-xs font-semibold shadow-md transition-transform active:scale-95 ${
+                    isTopLeft ? 'left-5 top-5' : 'bottom-5 right-5'
+                  }`
+            }
+            style={
+              hideChrome
+                ? undefined
+                : {
+                    backgroundColor: theme.palette.pedestalStone,
+                    borderColor: theme.palette.trimMetal,
+                    color: '#2e2219',
+                  }
+            }
           >
-            {toy.name}
+            {hideChrome ? <span className="sr-only">{toy.name}</span> : toy.name}
           </button>
         );
       })}
 
-      {/* Subtle parchment status ribbon */}
-      <div
-        className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border px-3 py-0.5 text-[11px] font-medium shadow"
-        style={{
-          backgroundColor: 'rgba(244, 236, 222, 0.92)',
-          borderColor: theme.palette.trimMetal,
-          color: '#3a2b1e',
-        }}
-      >
-        2D Tabletop Mode ({contextLostReason}) — {theme.name}
-      </div>
+      {!hideChrome && (
+        <div
+          className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border px-3 py-0.5 text-[11px] font-medium shadow"
+          style={{
+            backgroundColor: 'rgba(244, 236, 222, 0.92)',
+            borderColor: theme.palette.trimMetal,
+            color: '#3a2b1e',
+          }}
+        >
+          2D Tabletop Mode ({contextLostReason}) — {theme.name}
+        </div>
+      )}
 
       {lastToyFeedback && (
         <div
@@ -272,6 +120,7 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
   themeId,
   occupants = EMPTY_OCCUPANTS,
   showPerfHud = true,
+  hideChrome = false,
   onTogglePerfHud,
   onToyTriggered,
   onPerfUpdate,
@@ -510,10 +359,17 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
       ref={containerRef}
       data-testid="battlefield-stage"
       data-theme-id={theme.id}
-      className={`relative aspect-video w-full overflow-hidden rounded-2xl border-4 shadow-2xl ${className}`}
+      className={
+        hideChrome
+          ? `relative aspect-video w-full overflow-hidden ${className}`
+          : `relative aspect-video w-full overflow-hidden rounded-2xl border-4 shadow-2xl ${className}`
+      }
       style={{
-        borderColor: theme.palette.trimMetal,
-        backgroundColor: theme.palette.backdrop,
+        borderColor: hideChrome ? undefined : theme.palette.trimMetal,
+        backgroundColor: '#142230',
+        backgroundImage: "url('/boards/hearthstone-board.jpg')",
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
       }}
     >
       {/* Single shared WebGL2 canvas (hidden visually only when 2D fallback is active) */}
@@ -524,12 +380,13 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
         className={`block h-full w-full cursor-pointer ${isFallback2D ? 'hidden' : ''}`}
       />
 
-      {/* Tactile 2D SVG/CSS tabletop fallback when webglcontextlost or WebGL2 unavailable */}
+      {/* Tactile 2D tabletop fallback when webglcontextlost or WebGL2 unavailable */}
       {isFallback2D && (
         <div className="absolute inset-0">
           <TabletopFallback2D
             theme={theme}
             occupants={occupants}
+            hideChrome={hideChrome}
             onTriggerToy={triggerToyById}
             lastToyFeedback={lastToyFeedback}
             contextLostReason={fallbackReason}
@@ -537,11 +394,28 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
         </div>
       )}
 
-      {/* Corner Toy Interactive Brass Plaques (for 3D mode accessibility & crisp corner affordance) */}
+      {/* Corner Toy Interactive Hotspots (transparent over painted dioramas in match view, brass plaques in standalone gallery) */}
       {!isFallback2D &&
         theme.toys.map((toy) => {
           const isTopLeft = toy.corner === 'top-left';
           const count = toyCounts[toy.id] ?? 0;
+          if (hideChrome) {
+            return (
+              <button
+                key={toy.id}
+                type="button"
+                data-testid={`toy-btn-${toy.id}`}
+                title={toy.interactionLabel}
+                aria-label={toy.name}
+                onClick={() => triggerToyById(toy.id)}
+                className={`absolute z-10 h-24 w-28 cursor-pointer rounded-2xl border border-transparent bg-transparent transition hover:bg-amber-200/10 active:scale-95 ${
+                  isTopLeft ? 'left-[13%] top-[3%]' : 'bottom-[12%] right-[13%]'
+                }`}
+              >
+                <span className="sr-only">{toy.name}</span>
+              </button>
+            );
+          }
           return (
             <button
               key={toy.id}
@@ -588,59 +462,61 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
       )}
 
       {/* Subtle carved-brass Perf HUD Toggle & Gauge */}
-      <div className="absolute right-3.5 top-3.5 z-20 flex flex-col items-end gap-1.5">
-        <button
-          type="button"
-          data-testid="perf-hud-toggle"
-          onClick={handleToggleHud}
-          className="rounded-full border-2 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide shadow"
-          style={{
-            backgroundColor: 'rgba(68, 49, 34, 0.9)',
-            borderColor: theme.palette.trimMetal,
-            color: '#f5e8cf',
-          }}
-        >
-          {hudVisible ? 'Hide Perf HUD' : 'Show Perf HUD'}
-        </button>
-
-        {hudVisible && (
-          <div
-            data-testid="perf-hud"
-            data-board-id={perf.activeThemeId}
-            data-fps={perf.fps}
-            data-draw-calls={perf.drawCalls}
-            data-active-rigs={perf.activeRigs}
-            data-geometries={perf.geometries}
-            data-textures={perf.textures}
-            className="rounded-lg border-2 px-3 py-2 text-[11px] leading-tight shadow-lg"
+      {(!hideChrome || hudVisible) && (
+        <div className="absolute right-3.5 top-3.5 z-20 flex flex-col items-end gap-1.5">
+          <button
+            type="button"
+            data-testid="perf-hud-toggle"
+            onClick={handleToggleHud}
+            className="rounded-full border-2 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide shadow"
             style={{
-              backgroundColor: 'rgba(46, 34, 24, 0.88)',
+              backgroundColor: 'rgba(68, 49, 34, 0.9)',
               borderColor: theme.palette.trimMetal,
-              color: '#f4e7ce',
-              fontVariantNumeric: 'tabular-nums',
+              color: '#f5e8cf',
             }}
           >
-            <div className="mb-1 flex items-center justify-between gap-4 border-b border-amber-200/20 pb-1 font-bold text-amber-200">
-              <span>{theme.name}</span>
-              <span>{isFallback2D ? '2D' : 'WebGL2'}</span>
+            {hudVisible ? 'Hide Perf HUD' : 'Show Perf HUD'}
+          </button>
+
+          {hudVisible && (
+            <div
+              data-testid="perf-hud"
+              data-board-id={perf.activeThemeId}
+              data-fps={perf.fps}
+              data-draw-calls={perf.drawCalls}
+              data-active-rigs={perf.activeRigs}
+              data-geometries={perf.geometries}
+              data-textures={perf.textures}
+              className="rounded-lg border-2 px-3 py-2 text-[11px] leading-tight shadow-lg"
+              style={{
+                backgroundColor: 'rgba(46, 34, 24, 0.88)',
+                borderColor: theme.palette.trimMetal,
+                color: '#f4e7ce',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <div className="mb-1 flex items-center justify-between gap-4 border-b border-amber-200/20 pb-1 font-bold text-amber-200">
+                <span>{theme.name}</span>
+                <span>{isFallback2D ? '2D' : 'WebGL2'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+                <span>FPS:</span>
+                <span className="text-right font-semibold">{perf.fps}</span>
+                <span>Draw Calls:</span>
+                <span className="text-right font-semibold">{perf.drawCalls} / 100</span>
+                <span>Active Rigs:</span>
+                <span className="text-right font-semibold">
+                  {perf.activeRigs} / {MAX_ACTIVE_RIGS}
+                </span>
+                <span>Geometries:</span>
+                <span className="text-right font-semibold">{perf.geometries}</span>
+                <span>Textures:</span>
+                <span className="text-right font-semibold">{perf.textures}</span>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
-              <span>FPS:</span>
-              <span className="text-right font-semibold">{perf.fps}</span>
-              <span>Draw Calls:</span>
-              <span className="text-right font-semibold">{perf.drawCalls} / 100</span>
-              <span>Active Rigs:</span>
-              <span className="text-right font-semibold">
-                {perf.activeRigs} / {MAX_ACTIVE_RIGS}
-              </span>
-              <span>Geometries:</span>
-              <span className="text-right font-semibold">{perf.geometries}</span>
-              <span>Textures:</span>
-              <span className="text-right font-semibold">{perf.textures}</span>
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
