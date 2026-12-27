@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod db;
+pub mod decks;
 pub mod economy;
 pub mod gacha;
 
@@ -15,6 +16,10 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use crate::auth::{login_handler, me_handler, register_handler, RateLimitConfig, SlidingWindowRateLimiter};
 use crate::db::Db;
+use crate::decks::{
+    auto_starter_deck_handler, collection_handler, create_deck_handler, delete_deck_handler,
+    get_deck_handler, list_decks_handler, update_deck_handler,
+};
 use crate::economy::economy_status_handler;
 use crate::gacha::{open_pack_handler, open_welcome_pack_handler};
 
@@ -72,6 +77,15 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/gacha/open", post(open_pack_handler))
         .route("/api/gacha/open-welcome", post(open_welcome_pack_handler))
         .route("/api/economy/status", get(economy_status_handler))
+        .route("/api/collection", get(collection_handler))
+        .route("/api/decks", get(list_decks_handler).post(create_deck_handler))
+        .route("/api/decks/auto-starter", post(auto_starter_deck_handler))
+        .route(
+            "/api/decks/{id}",
+            get(get_deck_handler)
+                .put(update_deck_handler)
+                .delete(delete_deck_handler),
+        )
         .with_state(state)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
