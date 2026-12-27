@@ -1,0 +1,162 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { CardView, type CardViewData } from './CardView';
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface HandCardEntry {
+  instanceId: string;
+  card: CardViewData;
+  playable?: boolean;
+  comboActive?: boolean;
+}
+
+export interface HandArcProps {
+  cards: HandCardEntry[];
+  selectedInstanceId?: string | null;
+  draggingInstanceId?: string | null;
+  cardSize?: 'sm' | 'md' | 'lg';
+  onCardClick?: (entry: HandCardEntry) => void;
+  onCardHover?: (entry: HandCardEntry | null) => void;
+  onDragStart?: (entry: HandCardEntry, origin: ScreenPoint) => void;
+  onDragMove?: (entry: HandCardEntry, point: ScreenPoint) => void;
+  onDragEnd?: (entry: HandCardEntry, point: ScreenPoint) => void;
+  className?: string;
+}
+
+export const HandArc: React.FC<HandArcProps> = ({
+  cards,
+  selectedInstanceId = null,
+  draggingInstanceId = null,
+  cardSize = 'sm',
+  onCardClick,
+  onCardHover,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  className = '',
+}) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const activeDragRef = useRef<{
+    entry: HandCardEntry;
+    startPoint: ScreenPoint;
+    started: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current) return;
+      const point = { x: e.clientX, y: e.clientY };
+      const dist = Math.hypot(
+        point.x - current.startPoint.x,
+        point.y - current.startPoint.y,
+      );
+      if (!current.started && dist >= 8) {
+        current.started = true;
+        onDragStart?.(current.entry, current.startPoint);
+      }
+      if (current.started) {
+        onDragMove?.(current.entry, point);
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current) return;
+      activeDragRef.current = null;
+      if (current.started) {
+        onDragEnd?.(current.entry, { x: e.clientX, y: e.clientY });
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [onDragEnd, onDragMove, onDragStart]);
+
+  const count = cards.length;
+  const maxSpreadDeg = Math.min(34, Math.max(10, count * 5.2));
+  const overlapPx = count > 6 ? -44 : count > 4 ? -28 : -16;
+
+  return (
+    <div
+      data-testid="hand-arc"
+      className={[
+        'relative flex items-end justify-center px-6 pt-8 pb-2 select-none',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <div className="relative flex items-end justify-center">
+        {cards.map((entry, idx) => {
+          const mid = (count - 1) / 2;
+          const norm = count <= 1 ? 0 : (idx - mid) / Math.max(1, mid);
+          const angleDeg = norm * (maxSpreadDeg / 2);
+          const archDropPx = Math.round(norm * norm * (count > 5 ? 24 : 14));
+
+          const isHovered = hoveredId === entry.instanceId;
+          const isSelected = selectedInstanceId === entry.instanceId;
+          const isDragging = draggingInstanceId === entry.instanceId;
+
+          const transform = isHovered || isSelected
+            ? `translate3d(0, -34px, 0) rotate(0deg) scale3d(1.14, 1.14, 1)`
+            : `translate3d(0, ${archDropPx}px, 0) rotate(${angleDeg.toFixed(2)}deg)`;
+
+          return (
+            <div
+              key={entry.instanceId}
+              data-testid={`hand-slot-${entry.instanceId}`}
+              style={{
+                marginLeft: idx === 0 ? 0 : overlapPx,
+                transform,
+                zIndex: isHovered ? 50 : isSelected ? 45 : idx + 1,
+                opacity: isDragging ? 0.52 : 1,
+                transformOrigin: 'bottom center',
+                transition: 'transform 175ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
+              }}
+            >
+              <CardView
+                card={entry.card}
+                playable={entry.playable}
+                comboActive={entry.comboActive}
+                selected={isSelected}
+                hoverable={false}
+                size={cardSize}
+                onClick={() => onCardClick?.(entry)}
+                onMouseEnter={() => {
+                  setHoveredId(entry.instanceId);
+                  onCardHover?.(entry);
+                }}
+                onMouseLeave={() => {
+                  setHoveredId((prev) => (prev === entry.instanceId ? null : prev));
+                  onCardHover?.(null);
+                }}
+                onPointerDown={(_, e) => {
+                  if (e.button !== 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  activeDragRef.current = {
+                    entry,
+                    startPoint: {
+                      x: rect.left + rect.width / 2,
+                      y: rect.top + rect.height / 2,
+                    },
+                    started: false,
+                  };
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

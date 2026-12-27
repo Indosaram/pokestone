@@ -1,4 +1,20 @@
+import { CardsShowcase } from './components/CardsShowcase';
+
+function isCardsPreviewRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return (
+    window.location.pathname === '/cards-preview' ||
+    window.location.hash === '#/cards-preview' ||
+    params.get('preview') === 'cards'
+  );
+}
+
 export default function App() {
+  if (isCardsPreviewRoute()) {
+    return <CardsShowcase />;
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-6">
       <div className="max-w-xl w-full rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-xl">
