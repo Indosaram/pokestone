@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { assetManifest } from './assets/manifest';
+import { BOARD_THEMES } from './boards/boardThemes';
 import { CardsShowcase } from './components/CardsShowcase';
 import { AuthPage } from './pages/AuthPage';
 import { DeckBuilderPage } from './pages/DeckBuilderPage';
+import { LobbyPage } from './pages/LobbyPage';
 import { MockupPage } from './pages/MockupPage';
 import { ShopPage } from './pages/ShopPage';
 import {
@@ -11,11 +13,221 @@ import {
   logoutTrainer,
   useAuthStore,
 } from './state/authStore';
+import {
+  canEndTurn,
+  matchClient,
+  useMatchClient,
+  type ActiveMatchState,
+} from './state/matchClient';
 
 type TavernTab = 'hall' | 'shop' | 'decks';
 
+function ActiveMatchPreview({ match }: { match: ActiveMatchState }) {
+  const viewerIdx = match.yourPlayerId === 'P1' ? 0 : 1;
+  const opponentIdx = viewerIdx === 0 ? 1 : 0;
+  const viewerState = match.state.players[viewerIdx];
+  const opponentState = match.state.players[opponentIdx];
+  const boardConfig = BOARD_THEMES.find((b) => b.id === match.boardTheme);
+  const phaseLabel =
+    typeof match.state.phase === 'string'
+      ? match.state.phase
+      : `Game Over (${match.state.phase.GameOver.winner ?? 'Draw'})`;
+  const isYourTurn = match.state.active_player === match.yourPlayerId;
+
+  return (
+    <main
+      data-testid="active-match-stage"
+      className="flex flex-1 flex-col justify-between gap-3 overflow-y-auto p-4 sm:p-5 text-[#2b1a0e]"
+    >
+      <div className="pkst-match-banner flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#e5c278]">
+            {match.mode === 'pvp' ? 'Online PvP League Duel' : 'League AI Practice Duel'} ·{' '}
+            {boardConfig?.name ?? match.boardTheme}
+          </p>
+          <h2 className="mt-0.5 text-xl font-black text-[#fff3cc]">
+            Match Active — Turn {match.state.turn_number} ({phaseLabel})
+          </h2>
+          <p className="text-xs text-[#e7cf9e]">
+            Match ID: <span className="font-mono" data-testid="active-match-id">{match.matchId}</span> ·
+            Seat: <strong>{match.yourPlayerId}</strong> ·{' '}
+            <strong>{isYourTurn ? 'Your Turn' : `${match.opponentNickname}'s Turn`}</strong>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!match.ended && canEndTurn(match.validActions) && (
+            <button
+              type="button"
+              data-testid="active-match-end-turn"
+              onClick={() =>
+                matchClient.sendAction({ EndTurn: { player: match.yourPlayerId } })
+              }
+              className="pkst-bronze-button cursor-pointer rounded-xl px-4 py-2 text-xs font-extrabold"
+            >
+              End Turn
+            </button>
+          )}
+          {!match.ended ? (
+            <button
+              type="button"
+              data-testid="active-match-concede"
+              onClick={() =>
+                matchClient.sendAction({ Concede: { player: match.yourPlayerId } })
+              }
+              className="pkst-secondary-button cursor-pointer rounded-xl px-3.5 py-2 text-xs font-extrabold"
+            >
+              Concede
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="active-match-return-lobby"
+              onClick={() => matchClient.clearEndedMatch()}
+              className="pkst-bronze-button cursor-pointer rounded-xl px-4 py-2 text-xs font-extrabold"
+            >
+              Return to Lobby
+            </button>
+          )}
+        </div>
+      </div>
+
+      {match.opponentDisconnected && (
+        <div
+          role="status"
+          data-testid="active-match-opponent-disconnected"
+          className="pkst-wax-warning rounded-xl px-4 py-2 text-xs font-bold"
+        >
+          {match.opponentNickname} disconnected — waiting up to {match.opponentDisconnected.graceSeconds}s for reconnection.
+        </div>
+      )}
+
+      {match.rope && (
+        <div
+          role="status"
+          data-testid="active-match-rope-warning"
+          className="pkst-wax-error rounded-xl px-4 py-2 text-xs font-bold"
+        >
+          Turn Rope Burning! {match.rope.secondsRemaining}s remaining on Turn {match.rope.turnNumber}.
+        </div>
+      )}
+
+      <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-2">
+        {/* Viewer Hero Ledger */}
+        <section
+          data-testid="active-match-viewer-card"
+          className="pkst-parchment-well flex flex-col justify-between rounded-2xl p-4"
+        >
+          <div>
+            <span className="rounded-full border border-[#8f6a2e] bg-[#f8ecd0] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#4b2d0d]">
+              Your Seat ({match.yourPlayerId})
+            </span>
+            <h3 className="mt-2 text-lg font-bold text-[#2b1a0e]">
+              {viewerState.hero.class} Hero ({viewerState.hero.primary_type})
+            </h3>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs font-bold">
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">HP</p>
+                <p className="text-base font-black text-[#8f2d24]">
+                  {viewerState.hero.hp} / {viewerState.hero.max_hp}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">Mana</p>
+                <p className="text-base font-black text-[#1f4d7a]">
+                  {viewerState.mana} / {viewerState.max_mana}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">Hand / Deck</p>
+                <p className="text-base font-black text-[#3b2109]">
+                  {viewerState.hand_count} / {viewerState.deck_count}
+                </p>
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-xs font-semibold text-[#5a3b1b]">
+            Valid actions ready: <strong data-testid="active-match-valid-actions">{match.validActions.length}</strong> ·
+            Type Burst charges: <strong>{viewerState.hero.type_burst_charges}</strong>
+          </p>
+        </section>
+
+        {/* Opponent Hero Ledger */}
+        <section
+          data-testid="active-match-opponent-card"
+          className="pkst-parchment-well flex flex-col justify-between rounded-2xl p-4"
+        >
+          <div>
+            <span className="rounded-full border border-[#8f6a2e] bg-[#f8ecd0] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#4b2d0d]">
+              Opponent ({opponentState.id})
+            </span>
+            <h3 className="mt-2 text-lg font-bold text-[#2b1a0e]">
+              {match.opponentNickname} · {match.opponentClass}
+            </h3>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs font-bold">
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">HP</p>
+                <p className="text-base font-black text-[#8f2d24]">
+                  {opponentState.hero.hp} / {opponentState.hero.max_hp}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">Mana</p>
+                <p className="text-base font-black text-[#1f4d7a]">
+                  {opponentState.mana} / {opponentState.max_mana}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#b38c4e] bg-[#fbf3df] p-2">
+                <p className="text-[10px] text-[#6b4b28]">Hand / Deck</p>
+                <p className="text-base font-black text-[#3b2109]">
+                  {match.state.opponent_hand_count} / {match.state.opponent_deck_count}
+                </p>
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-[#664522]">
+            Opponent hand cards remain strictly redacted (card backs only).
+          </p>
+        </section>
+      </div>
+
+      {match.ended && (
+        <div
+          data-testid="active-match-ended-summary"
+          className="pkst-parchment-well flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+        >
+          <div>
+            <p className="text-sm font-black text-[#3b2109]">
+              {match.ended.winner === match.yourPlayerId
+                ? 'Victory!'
+                : match.ended.winner === null
+                  ? 'Draw Match'
+                  : 'Defeat'}{' '}
+              ({match.ended.reason})
+            </p>
+            <p className="text-xs text-[#5a3b1b]">
+              {match.ended.turnsPlayed} turns played · {match.ended.durationSecs}s
+              {match.ended.reward
+                ? ` · Reward: +${match.ended.reward.gold_earned}G (Balance: ${match.ended.reward.new_gold_balance}G)`
+                : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => matchClient.clearEndedMatch()}
+            className="pkst-bronze-button cursor-pointer rounded-xl px-4 py-2 text-xs font-extrabold"
+          >
+            Back to League Lobby
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
+
 export default function App() {
   const auth = useAuthStore();
+  const matchState = useMatchClient(matchClient);
   const [activeTab, setActiveTab] = useState<TavernTab>('hall');
 
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
@@ -35,6 +247,18 @@ export default function App() {
     }
   }, [isMockup, isCardsPreview, auth.status]);
 
+  const isFullyAuthenticated =
+    auth.status === 'authenticated' && auth.account !== null && !auth.pendingSecretKey;
+
+  useEffect(() => {
+    if (isMockup || isCardsPreview) return;
+    if (isFullyAuthenticated && auth.sessionToken) {
+      matchClient.connect(auth.sessionToken);
+    } else {
+      matchClient.disconnect(true);
+    }
+  }, [isMockup, isCardsPreview, isFullyAuthenticated, auth.sessionToken]);
+
   if (isMockup) {
     return <MockupPage />;
   }
@@ -44,7 +268,7 @@ export default function App() {
   }
 
   // Show AuthPage until authenticated AND one-time secret key has been acknowledged.
-  if (auth.status !== 'authenticated' || !auth.account || auth.pendingSecretKey) {
+  if (!isFullyAuthenticated || !auth.account) {
     return <AuthPage />;
   }
 
@@ -76,11 +300,14 @@ export default function App() {
                 data-testid="nav-tab-hall"
                 onClick={() => setActiveTab('hall')}
                 className={[
-                  'cursor-pointer rounded-lg px-3 py-1 transition',
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 transition',
                   activeTab === 'hall' ? 'pkst-tab-active' : 'pkst-tab-inactive',
                 ].join(' ')}
               >
-                League Hall
+                <span>{matchState.activeMatch ? 'Active Duel' : 'League Lobby'}</span>
+                {matchState.activeMatch && (
+                  <span className="h-2 w-2 rounded-full bg-[#3f7a28]" aria-hidden="true" />
+                )}
               </button>
               <button
                 type="button"
@@ -138,6 +365,7 @@ export default function App() {
                 type="button"
                 data-testid="logout-button"
                 onClick={() => {
+                  matchClient.disconnect(true);
                   setActiveTab('hall');
                   logoutTrainer();
                 }}
@@ -148,71 +376,16 @@ export default function App() {
             </div>
           </header>
 
-          {activeTab === 'hall' && (
-            <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center overflow-y-auto">
-              <div className="pkst-parchment-well flex max-w-2xl flex-col items-center rounded-2xl p-6">
-                {starterOption && (
-                  <div className="pkst-spotlight-pedestal flex h-36 w-36 items-center justify-center rounded-full p-2.5">
-                    <img
-                      src={starterOption.hero.assets.officialArtworkRegular}
-                      alt={starterOption.hero.pokemonName}
-                      className="h-28 w-28 object-contain"
-                    />
-                  </div>
-                )}
-                <h2 className="mt-4 text-2xl font-bold text-[#2b1a0e]">
-                  Welcome to the League Tavern, {auth.account.nickname}!
-                </h2>
-                <p className="mt-1.5 text-sm text-[#55381c]">
-                  Starter Class:{' '}
-                  <strong>
-                    {starterOption
-                      ? `${starterOption.hero.trainerName} & ${starterOption.hero.pokemonName} (${starterOption.displayLabel})`
-                      : auth.account.starter_class}
-                  </strong>
-                </p>
-
-                <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs font-bold">
-                  <span
-                    className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 text-[#472c12]"
-                    data-testid="hall-welcome-packs"
-                  >
-                    Welcome Packs Ready: {auth.account.welcome_packs_remaining}
-                  </span>
-                  <span className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 text-[#472c12]">
-                    Gold: {auth.account.gold}
-                  </span>
-                  <span
-                    className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 font-mono text-[#5e4123]"
-                    data-testid="hall-public-id"
-                  >
-                    ID: {auth.account.public_id}
-                  </span>
-                </div>
-
-                <div className="mt-5 flex flex-wrap justify-center gap-3">
-                  <button
-                    type="button"
-                    data-testid="hall-open-shop-cta"
-                    onClick={() => setActiveTab('shop')}
-                    className="pkst-bronze-button cursor-pointer rounded-xl px-5 py-2.5 text-sm font-extrabold"
-                  >
-                    {auth.account.welcome_packs_remaining > 0
-                      ? `Open Welcome Packs (${auth.account.welcome_packs_remaining})`
-                      : 'Visit Pack Shop'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="hall-open-decks-cta"
-                    onClick={() => setActiveTab('decks')}
-                    className="pkst-secondary-button cursor-pointer rounded-xl px-5 py-2.5 text-sm font-extrabold"
-                  >
-                    Open Deck Builder
-                  </button>
-                </div>
-              </div>
-            </main>
-          )}
+          {activeTab === 'hall' &&
+            (matchState.activeMatch ? (
+              <ActiveMatchPreview match={matchState.activeMatch} />
+            ) : (
+              <LobbyPage
+                onNavigateToShop={() => setActiveTab('shop')}
+                onNavigateToDeckBuilder={() => setActiveTab('decks')}
+                onEnterActiveMatch={() => setActiveTab('hall')}
+              />
+            ))}
 
           {activeTab === 'shop' && (
             <ShopPage onNavigateToDeckBuilder={() => setActiveTab('decks')} />
