@@ -1,0 +1,14 @@
+{
+  "name": "pokestone",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Non-commercial Pokemon Hearthstone fan-game monorepo (Rust server + Vite/React/Three.js web client)",
+  "scripts": {
+    "dev": "./scripts/dev.sh",
+    "dev:web": "bun run --cwd apps/web dev",
+    "dev:server": "cargo run -p pokestone-server",
+    "build": "cargo build --workspace && bun run --cwd apps/web build",
+    "typecheck": "bun run --cwd apps/web typecheck",
+    "test": "cargo test --workspace && bun run --cwd apps/web test"
+  }
+}

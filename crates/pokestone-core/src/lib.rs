@@ -1,0 +1,39 @@
+//! Authoritative, deterministic Hearthstone-rules Pokemon fan-game core engine.
+//!
+//! This crate is intentionally pure Rust (no async runtime, HTTP, or database dependencies)
+//! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
+
+use serde::{Deserialize, Serialize};
+
+/// Semantic version of the `pokestone-core` rules engine.
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Minimal engine metadata exposed for health checks and handshake diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineInfo {
+    pub name: String,
+    pub version: String,
+}
+
+impl EngineInfo {
+    /// Returns metadata for the current `pokestone-core` build.
+    pub fn current() -> Self {
+        Self {
+            name: "pokestone-core".to_string(),
+            version: ENGINE_VERSION.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_info_serializes_cleanly() {
+        let info = EngineInfo::current();
+        let json = serde_json::to_string(&info).expect("serialize EngineInfo");
+        let parsed: EngineInfo = serde_json::from_str(&json).expect("deserialize EngineInfo");
+        assert_eq!(parsed, info);
+    }
+}

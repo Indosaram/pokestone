@@ -1,0 +1,25 @@
+# Rust build artifacts
+target/
+
+# JavaScript / Bun / Vite
+node_modules/
+dist/
+apps/web/dist/
+apps/web/node_modules/
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+# Playwright & test reports
+playwright-report/
+test-results/
+apps/web/playwright-report/
+apps/web/test-results/
+
+# OS & editor files
+.DS_Store
+*.swp
+.env
+.env.local
