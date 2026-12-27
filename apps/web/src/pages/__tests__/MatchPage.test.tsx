@@ -1,0 +1,384 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MatchAudioEngine, type AudioContextLike } from '../../audio/matchAudio';
+import { MatchClient, type ActiveMatchState, type GameAction } from '../../state/matchClient';
+import { MatchPage } from '../MatchPage';
+
+afterEach(() => {
+  cleanup();
+});
+
+function createMockMatch(overrides: Partial<ActiveMatchState> = {}): ActiveMatchState {
+  const base: ActiveMatchState = {
+    matchId: 'm_test_19',
+    mode: 'ai',
+    yourPlayerId: 'P1',
+    boardTheme: 'cinnabar-volcano-caldera',
+    opponentNickname: 'League AI (Grass)',
+    opponentClass: 'Grass',
+    state: {
+      viewer: 'P1',
+      phase: 'Main',
+      turn_number: 3,
+      active_player: 'P1',
+      players: [
+        {
+          id: 'P1',
+          hero: {
+            class: 'Fire',
+            primary_type: 'Fire',
+            hp: 28,
+            max_hp: 30,
+            armor: 2,
+            weapon: null,
+            hero_power_used: false,
+            type_burst_charges: 2,
+            attacks_this_turn: 0,
+            frozen: false,
+          },
+          mana: 3,
+          max_mana: 4,
+          overloaded_mana: 1,
+          next_turn_overload: 1,
+          deck_count: 24,
+          hand_count: 3,
+          hand: [
+            { entity_id: 101, card_id: 'fire_01', finish: 'Normal', cost: 1, owner: 'P1' },
+            { entity_id: 102, card_id: 'grass_04', finish: 'Normal', cost: 2, owner: 'P1' },
+            { entity_id: 103, card_id: 'fire_02', finish: 'Golden', cost: 2, owner: 'P1' },
+          ],
+          board: [
+            {
+              entity_id: 201,
+              card_id: 'fire_01',
+              owner: 'P1',
+              finish: 'Normal',
+              pokemon_type: 'Fire',
+              attack: 3,
+              health: 2,
+              max_health: 2,
+              keywords: ['Charge'],
+              spell_damage: 0,
+              divine_shield: false,
+              stealth: false,
+              frozen: false,
+              silenced: false,
+              summoning_sick: false,
+              attacks_this_turn: 0,
+              summon_seq: 1,
+            },
+          ],
+          secrets: [],
+          secret_count: 0,
+          secret_markers: [],
+          fatigue_counter: 0,
+          cards_played_this_turn: 0,
+          mulligan_done: true,
+        },
+        {
+          id: 'P2',
+          hero: {
+            class: 'Grass',
+            primary_type: 'Grass',
+            hp: 26,
+            max_hp: 30,
+            armor: 0,
+            weapon: null,
+            hero_power_used: false,
+            type_burst_charges: 2,
+            attacks_this_turn: 0,
+            frozen: false,
+          },
+          mana: 3,
+          max_mana: 3,
+          overloaded_mana: 0,
+          next_turn_overload: 0,
+          deck_count: 25,
+          hand_count: 4,
+          hand: [],
+          board: [
+            {
+              entity_id: 301,
+              card_id: 'grass_01',
+              owner: 'P2',
+              finish: 'Normal',
+              pokemon_type: 'Grass',
+              attack: 2,
+              health: 4,
+              max_health: 4,
+              keywords: ['Taunt', 'DivineShield'],
+              spell_damage: 0,
+              divine_shield: true,
+              stealth: false,
+              frozen: false,
+              silenced: false,
+              summoning_sick: false,
+              attacks_this_turn: 0,
+              summon_seq: 2,
+            },
+          ],
+          secrets: [],
+          secret_count: 1,
+          secret_markers: [{ owner: 'P2', hero_class: 'Grass', pokemon_type: 'Grass' }],
+          fatigue_counter: 0,
+          cards_played_this_turn: 0,
+          mulligan_done: true,
+        },
+      ],
+      opponent_hand_count: 4,
+      opponent_deck_count: 25,
+      opponent_secret_count: 1,
+      pending_discover: null,
+    },
+    validActions: [
+      {
+        action: {
+          Attack: {
+            player: 'P1',
+            attacker: { Minion: 201 },
+            defender: { Minion: 301 },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: {
+          UseHeroPower: {
+            player: 'P1',
+            target: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: { EndTurn: { player: 'P1' } },
+        can_apply_type_effectiveness: false,
+      },
+    ],
+    lastEvents: [],
+    eventLog: [],
+    turnRemainingMs: 60_000,
+    rope: null,
+    opponentDisconnected: null,
+    lastTurnTimeout: null,
+    ended: null,
+    lastUpdatedAt: 1000,
+  };
+
+  return {
+    ...base,
+    ...overrides,
+    state: overrides.state ? { ...base.state, ...overrides.state } : base.state,
+  };
+}
+
+function createMockClient() {
+  const sent: GameAction[] = [];
+  const client = new MatchClient({ syncEconomy: false });
+  vi.spyOn(client, 'sendAction').mockImplementation((action: GameAction) => {
+    sent.push(action);
+    return true;
+  });
+  vi.spyOn(client, 'clearEndedMatch').mockImplementation(() => {});
+  return { client, sent };
+}
+
+describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
+  it('renders Mulligan overlay, toggles replace markers, and submits Mulligan indices', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.phase = 'Mulligan';
+    match.state.players[0].mulligan_done = false;
+
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    expect(screen.getByTestId('mulligan-overlay')).toBeInTheDocument();
+    expect(screen.getByTestId('mulligan-card-0')).toHaveAttribute('data-marked-replace', 'false');
+
+    fireEvent.click(screen.getByTestId('mulligan-card-0'));
+    fireEvent.click(screen.getByTestId('mulligan-card-2'));
+
+    expect(screen.getByTestId('mulligan-card-0')).toHaveAttribute('data-marked-replace', 'true');
+    expect(screen.getByTestId('mulligan-replace-badge-0')).toBeInTheDocument();
+    expect(screen.getByTestId('mulligan-card-2')).toHaveAttribute('data-marked-replace', 'true');
+
+    fireEvent.click(screen.getByTestId('mulligan-confirm-button'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      Mulligan: {
+        player: 'P1',
+        replace_indices: [0, 2],
+      },
+    });
+  });
+
+  it('toggles 2-charge Type Burst gauge, sends apply_type_effectiveness=true, and disables at 0 charges', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    const { rerender } = render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    // Single shared canvas assertion
+    expect(document.querySelectorAll('canvas').length).toBe(1);
+
+    const toggle = screen.getByTestId('type-burst-toggle');
+    expect(toggle).not.toBeDisabled();
+    expect(toggle).toHaveAttribute('data-charges', '2');
+    expect(toggle).toHaveAttribute('data-active', 'false');
+
+    // Arm Type Burst -> should show live x2 Super Effective damage preview on Grass enemy
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('damage-preview-badge')).toHaveAttribute('data-multiplier', 'x2');
+
+    // Use Fire Hero Power with Type Burst armed -> apply_type_effectiveness: true
+    fireEvent.click(screen.getByTestId('hero-power-button'));
+    expect(sent).toContainEqual({
+      UseHeroPower: {
+        player: 'P1',
+        target: null,
+        apply_type_effectiveness: true,
+      },
+    });
+
+    // Deplete charges to 0 -> button strictly disabled
+    const depletedMatch = createMockMatch();
+    depletedMatch.state.players[0].hero.type_burst_charges = 0;
+    rerender(<MatchPage match={depletedMatch} client={client} audio={silentAudio} />);
+
+    const depletedToggle = screen.getByTestId('type-burst-toggle');
+    expect(depletedToggle).toBeDisabled();
+    expect(depletedToggle).toHaveAttribute('data-charges', '0');
+    expect(depletedToggle).toHaveAttribute('data-active', 'false');
+  });
+
+  it('renders Discover 3-card picker and dispatches ChooseDiscover on click', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.pending_discover = {
+      player: 'P1',
+      options: ['fire_01', 'fire_02', 'fire_03'],
+    };
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    expect(screen.getByTestId('discover-overlay')).toBeInTheDocument();
+    expect(screen.getByTestId('discover-option-0')).toBeInTheDocument();
+    expect(screen.getByTestId('discover-option-1')).toBeInTheDocument();
+    expect(screen.getByTestId('discover-option-2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('discover-option-1'));
+    expect(sent).toContainEqual({
+      ChooseDiscover: {
+        player: 'P1',
+        choice_index: 1,
+      },
+    });
+  });
+
+  it('renders Overload mana crystals, burning Turn Rope, and Post-Match Reward Modal', () => {
+    const { client } = createMockClient();
+    const match = createMockMatch({
+      rope: {
+        player: 'P1',
+        turnNumber: 3,
+        remainingMs: 12_000,
+        secondsRemaining: 12,
+        receivedAt: Date.now(),
+      },
+      ended: {
+        winner: 'P1',
+        reason: 'normal',
+        turnsPlayed: 7,
+        durationSecs: 95,
+        reward: {
+          eligible: true,
+          anti_farm_blocked: false,
+          match_gold: 30,
+          quest_gold: 50,
+          gold_earned: 80,
+          new_gold_balance: 280,
+          quest_updates: [
+            {
+              id: 1,
+              quest_type: 'play_games',
+              description: 'Play 3 matches',
+              target_count: 3,
+              progress: 3,
+              reward_gold: 50,
+              completed: true,
+              claimed: true,
+            },
+          ],
+        },
+      },
+    });
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    expect(screen.getByTestId('mana-overloaded-badge')).toHaveTextContent('1 Locked');
+    expect(screen.getByTestId('mana-next-overload-badge')).toHaveTextContent('Next: -1');
+    expect(screen.getByTestId('turn-rope-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('post-match-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('post-match-banner')).toHaveTextContent('Victory!');
+    expect(screen.getByTestId('post-match-gold-earned')).toHaveTextContent('+80 G');
+    expect(screen.getByTestId('post-match-gold-balance')).toHaveTextContent('280 G');
+  });
+
+  it('synthesizes WebAudio SFX when available, respects mute toggle, and gracefully no-ops without AudioContext', () => {
+    // 1. Headless / missing AudioContext fallback
+    const noAudio = new MatchAudioEngine({ factory: () => null });
+    expect(noAudio.playCardFlip()).toBe(false);
+    expect(noAudio.playSuperEffective()).toBe(false);
+    expect(noAudio.playVictoryFanfare()).toBe(false);
+
+    // 2. Mock AudioContext synthesis & mute toggle
+    const startSpy = vi.fn();
+    const stopSpy = vi.fn();
+    const fakeCtx: AudioContextLike = {
+      currentTime: 0,
+      state: 'running',
+      destination: {},
+      createOscillator: () => ({
+        type: 'sine',
+        frequency: {
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+        start: startSpy,
+        stop: stopSpy,
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+      }),
+    };
+
+    const engine = new MatchAudioEngine({ factory: () => fakeCtx });
+    expect(engine.isMuted()).toBe(false);
+    expect(engine.playSuperEffective()).toBe(true);
+    expect(startSpy).toHaveBeenCalled();
+
+    startSpy.mockClear();
+    expect(engine.toggleMute()).toBe(true);
+    expect(engine.isMuted()).toBe(true);
+    expect(engine.playAttackHit()).toBe(false);
+    expect(startSpy).not.toHaveBeenCalled();
+
+    engine.setMuted(false);
+    expect(engine.playSummonThud()).toBe(true);
+    expect(startSpy).toHaveBeenCalled();
+  });
+});
