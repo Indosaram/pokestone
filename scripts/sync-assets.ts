@@ -1,0 +1,857 @@
+#!/usr/bin/env bun
+/**
+ * Pokestone Asset Manifest Generator & Local Pre-Cache Sync Script.
+ *
+ * Usage:
+ *   bun scripts/sync-assets.ts --generate-manifest
+ *   bun scripts/sync-assets.ts --sync-core
+ *   bun scripts/sync-assets.ts --sync-all
+ *
+ * Open asset attribution:
+ *   - 3D Models (Draco + WebP GLB): https://github.com/Pokemon-3D-api/assets
+ *   - 2D Artwork, Showdown GIFs, Items, Types, Badges: https://github.com/PokeAPI/sprites
+ */
+
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type PokemonType =
+  | 'Normal'
+  | 'Fire'
+  | 'Water'
+  | 'Electric'
+  | 'Grass'
+  | 'Ice'
+  | 'Fighting'
+  | 'Poison'
+  | 'Ground'
+  | 'Flying'
+  | 'Psychic'
+  | 'Bug'
+  | 'Rock'
+  | 'Ghost'
+  | 'Dragon'
+  | 'Dark'
+  | 'Steel'
+  | 'Fairy';
+
+export type HeroClass =
+  | 'Esper'
+  | 'SteelRock'
+  | 'Fire'
+  | 'Electric'
+  | 'Fairy'
+  | 'DarkPoison'
+  | 'Water'
+  | 'Ghost'
+  | 'Grass';
+
+export type CardClass = HeroClass | 'Neutral';
+export type Rarity = 'Common' | 'Rare' | 'Epic' | 'Legendary';
+
+export interface PokemonAssetUrls {
+  localGlbRegular: string;
+  localGlbShiny: string;
+  remoteGlbRegular: string;
+  remoteGlbShiny: string;
+  officialArtworkRegular: string;
+  officialArtworkShiny: string;
+  showdownGifRegular: string;
+  showdownGifShiny: string;
+}
+
+export interface HeroManifestEntry {
+  heroId: string;
+  heroClass: HeroClass;
+  hsArchetype: string;
+  trainerName: string;
+  pokemonName: string;
+  dexId: number;
+  primaryType: PokemonType;
+  heroPowerName: string;
+  boardThemeId: string;
+  assets: PokemonAssetUrls;
+}
+
+export interface CardManifestEntry {
+  cardId: string;
+  dexId: number;
+  name: string;
+  primaryType: PokemonType;
+  heroClass: CardClass;
+  rarity: Rarity;
+  assets: PokemonAssetUrls;
+}
+
+export interface TokenManifestEntry {
+  tokenId: string;
+  dexId: number;
+  name: string;
+  primaryType: PokemonType;
+  heroClass: CardClass;
+  role: string;
+  assets: PokemonAssetUrls;
+}
+
+export interface AssetManifest {
+  version: string;
+  generatedBy: string;
+  attribution: {
+    models3d: string;
+    sprites2d: string;
+  };
+  dracoDecoderPath: string;
+  heroes: HeroManifestEntry[];
+  cards: CardManifestEntry[];
+  tokens: TokenManifestEntry[];
+  types: Record<PokemonType, { typeId: number; iconUrl: string; localIconUrl: string }>;
+  badges: Record<string, { badgeId: number; name: string; iconUrl: string; localIconUrl: string }>;
+  items: Record<string, { slug: string; name: string; iconUrl: string; localIconUrl: string }>;
+}
+
+const GLB_BASE = 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt';
+const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites';
+
+function buildPokemonAssets(dexId: number): PokemonAssetUrls {
+  return {
+    localGlbRegular: `/assets/models/regular/${dexId}.glb`,
+    localGlbShiny: `/assets/models/shiny/${dexId}.glb`,
+    remoteGlbRegular: `${GLB_BASE}/regular/${dexId}.glb`,
+    remoteGlbShiny: `${GLB_BASE}/shiny/${dexId}.glb`,
+    officialArtworkRegular: `${SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
+    officialArtworkShiny: `${SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
+    showdownGifRegular: `${SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
+    showdownGifShiny: `${SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
+  };
+}
+
+interface RawHero {
+  heroId: string;
+  heroClass: HeroClass;
+  hsArchetype: string;
+  trainerName: string;
+  pokemonName: string;
+  dexId: number;
+  primaryType: PokemonType;
+  heroPowerName: string;
+  boardThemeId: string;
+}
+
+const HEROES: RawHero[] = [
+  {
+    heroId: 'hero_esper',
+    heroClass: 'Esper',
+    hsArchetype: 'Mage',
+    trainerName: 'Sabrina',
+    pokemonName: 'Mewtwo',
+    dexId: 150,
+    primaryType: 'Psychic',
+    heroPowerName: 'Psybeam',
+    boardThemeId: 'saffron-psychic-gym',
+  },
+  {
+    heroId: 'hero_steel_rock',
+    heroClass: 'SteelRock',
+    hsArchetype: 'Warrior',
+    trainerName: 'Steven',
+    pokemonName: 'Metagross',
+    dexId: 376,
+    primaryType: 'Steel',
+    heroPowerName: 'Iron Defense',
+    boardThemeId: 'pewter-rock-arena',
+  },
+  {
+    heroId: 'hero_fire',
+    heroClass: 'Fire',
+    hsArchetype: 'Hunter',
+    trainerName: 'Red',
+    pokemonName: 'Charizard',
+    dexId: 6,
+    primaryType: 'Fire',
+    heroPowerName: 'Ember Shot',
+    boardThemeId: 'cinnabar-volcano-caldera',
+  },
+  {
+    heroId: 'hero_electric',
+    heroClass: 'Electric',
+    hsArchetype: 'Paladin',
+    trainerName: 'Surge',
+    pokemonName: 'Pikachu',
+    dexId: 25,
+    primaryType: 'Electric',
+    heroPowerName: 'Call Pichu',
+    boardThemeId: 'vermilion-power-plant',
+  },
+  {
+    heroId: 'hero_fairy',
+    heroClass: 'Fairy',
+    hsArchetype: 'Priest',
+    trainerName: 'Valerie',
+    pokemonName: 'Sylveon',
+    dexId: 700,
+    primaryType: 'Fairy',
+    heroPowerName: 'Wish Heal',
+    boardThemeId: 'laverre-fairy-garden',
+  },
+  {
+    heroId: 'hero_dark_poison',
+    heroClass: 'DarkPoison',
+    hsArchetype: 'Rogue',
+    trainerName: 'Giovanni',
+    pokemonName: 'Greninja',
+    dexId: 658,
+    primaryType: 'Dark',
+    heroPowerName: 'Shadow Kunai',
+    boardThemeId: 'celadon-rocket-hideout',
+  },
+  {
+    heroId: 'hero_water',
+    heroClass: 'Water',
+    hsArchetype: 'Shaman',
+    trainerName: 'Misty',
+    pokemonName: 'Gyarados',
+    dexId: 130,
+    primaryType: 'Water',
+    heroPowerName: 'Water Totem',
+    boardThemeId: 'cerulean-water-stadium',
+  },
+  {
+    heroId: 'hero_ghost',
+    heroClass: 'Ghost',
+    hsArchetype: 'Warlock',
+    trainerName: 'Agatha',
+    pokemonName: 'Gengar',
+    dexId: 94,
+    primaryType: 'Ghost',
+    heroPowerName: 'Life Drain',
+    boardThemeId: 'lavender-pokemon-tower',
+  },
+  {
+    heroId: 'hero_grass',
+    heroClass: 'Grass',
+    hsArchetype: 'Druid',
+    trainerName: 'Erika',
+    pokemonName: 'Venusaur',
+    dexId: 3,
+    primaryType: 'Grass',
+    heroPowerName: 'Vine Shift',
+    boardThemeId: 'viridian-ancient-forest',
+  },
+];
+
+// [dexId, name, primaryType, rarity]
+type RawCardTuple = [number, string, PokemonType, Rarity];
+
+const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
+  // 1. Esper (Psychic / Mage) — 15 cards
+  Esper: [
+    [63, 'Abra', 'Psychic', 'Common'],
+    [64, 'Kadabra', 'Psychic', 'Common'],
+    [96, 'Drowzee', 'Psychic', 'Common'],
+    [97, 'Hypno', 'Psychic', 'Common'],
+    [177, 'Natu', 'Psychic', 'Common'],
+    [280, 'Ralts', 'Psychic', 'Common'],
+    [122, 'Mr. Mime', 'Psychic', 'Rare'],
+    [178, 'Xatu', 'Psychic', 'Rare'],
+    [196, 'Espeon', 'Psychic', 'Rare'],
+    [281, 'Kirlia', 'Psychic', 'Rare'],
+    [65, 'Alakazam', 'Psychic', 'Epic'],
+    [282, 'Gardevoir', 'Psychic', 'Epic'],
+    [579, 'Reuniclus', 'Psychic', 'Epic'],
+    [151, 'Mew', 'Psychic', 'Legendary'],
+    [386, 'Deoxys', 'Psychic', 'Legendary'],
+  ],
+
+  // 2. SteelRock (Steel & Rock / Warrior) — 15 cards
+  SteelRock: [
+    [74, 'Geodude', 'Rock', 'Common'],
+    [75, 'Graveler', 'Rock', 'Common'],
+    [95, 'Onix', 'Rock', 'Common'],
+    [304, 'Aron', 'Steel', 'Common'],
+    [305, 'Lairon', 'Steel', 'Common'],
+    [374, 'Beldum', 'Steel', 'Common'],
+    [76, 'Golem', 'Rock', 'Rare'],
+    [227, 'Skarmory', 'Steel', 'Rare'],
+    [375, 'Metang', 'Steel', 'Rare'],
+    [526, 'Gigalith', 'Rock', 'Rare'],
+    [208, 'Steelix', 'Steel', 'Epic'],
+    [306, 'Aggron', 'Steel', 'Epic'],
+    [248, 'Tyranitar', 'Rock', 'Epic'],
+    [379, 'Registeel', 'Steel', 'Legendary'],
+    [385, 'Jirachi', 'Steel', 'Legendary'],
+  ],
+
+  // 3. Fire (Fire / Hunter) — 15 cards
+  Fire: [
+    [4, 'Charmander', 'Fire', 'Common'],
+    [5, 'Charmeleon', 'Fire', 'Common'],
+    [37, 'Vulpix', 'Fire', 'Common'],
+    [58, 'Growlithe', 'Fire', 'Common'],
+    [77, 'Ponyta', 'Fire', 'Common'],
+    [155, 'Cyndaquil', 'Fire', 'Common'],
+    [38, 'Ninetales', 'Fire', 'Rare'],
+    [78, 'Rapidash', 'Fire', 'Rare'],
+    [126, 'Magmar', 'Fire', 'Rare'],
+    [136, 'Flareon', 'Fire', 'Rare'],
+    [59, 'Arcanine', 'Fire', 'Epic'],
+    [157, 'Typhlosion', 'Fire', 'Epic'],
+    [257, 'Blaziken', 'Fire', 'Epic'],
+    [146, 'Moltres', 'Fire', 'Legendary'],
+    [244, 'Entei', 'Fire', 'Legendary'],
+  ],
+
+  // 4. Electric (Electric / Paladin) — 15 cards
+  Electric: [
+    [81, 'Magnemite', 'Electric', 'Common'],
+    [100, 'Voltorb', 'Electric', 'Common'],
+    [179, 'Mareep', 'Electric', 'Common'],
+    [180, 'Flaaffy', 'Electric', 'Common'],
+    [309, 'Electrike', 'Electric', 'Common'],
+    [403, 'Shinx', 'Electric', 'Common'],
+    [26, 'Raichu', 'Electric', 'Rare'],
+    [82, 'Magneton', 'Electric', 'Rare'],
+    [101, 'Electrode', 'Electric', 'Rare'],
+    [125, 'Electabuzz', 'Electric', 'Rare'],
+    [135, 'Jolteon', 'Electric', 'Epic'],
+    [181, 'Ampharos', 'Electric', 'Epic'],
+    [405, 'Luxray', 'Electric', 'Epic'],
+    [145, 'Zapdos', 'Electric', 'Legendary'],
+    [243, 'Raikou', 'Electric', 'Legendary'],
+  ],
+
+  // 5. Fairy (Fairy / Priest) — 15 cards
+  Fairy: [
+    [35, 'Clefairy', 'Fairy', 'Common'],
+    [39, 'Jigglypuff', 'Fairy', 'Common'],
+    [173, 'Cleffa', 'Fairy', 'Common'],
+    [174, 'Igglybuff', 'Fairy', 'Common'],
+    [175, 'Togepi', 'Fairy', 'Common'],
+    [209, 'Snubbull', 'Fairy', 'Common'],
+    [36, 'Clefable', 'Fairy', 'Rare'],
+    [40, 'Wigglytuff', 'Fairy', 'Rare'],
+    [176, 'Togetic', 'Fairy', 'Rare'],
+    [210, 'Granbull', 'Fairy', 'Rare'],
+    [468, 'Togekiss', 'Fairy', 'Epic'],
+    [671, 'Florges', 'Fairy', 'Epic'],
+    [778, 'Mimikyu', 'Fairy', 'Epic'],
+    [716, 'Xerneas', 'Fairy', 'Legendary'],
+    [719, 'Diancie', 'Fairy', 'Legendary'],
+  ],
+
+  // 6. DarkPoison (Dark & Poison / Rogue) — 15 cards
+  DarkPoison: [
+    [23, 'Ekans', 'Poison', 'Common'],
+    [41, 'Zubat', 'Poison', 'Common'],
+    [88, 'Grimer', 'Poison', 'Common'],
+    [109, 'Koffing', 'Poison', 'Common'],
+    [198, 'Murkrow', 'Dark', 'Common'],
+    [215, 'Sneasel', 'Dark', 'Common'],
+    [24, 'Arbok', 'Poison', 'Rare'],
+    [89, 'Muk', 'Poison', 'Rare'],
+    [110, 'Weezing', 'Poison', 'Rare'],
+    [197, 'Umbreon', 'Dark', 'Rare'],
+    [169, 'Crobat', 'Poison', 'Epic'],
+    [359, 'Absol', 'Dark', 'Epic'],
+    [461, 'Weavile', 'Dark', 'Epic'],
+    [491, 'Darkrai', 'Dark', 'Legendary'],
+    [717, 'Yveltal', 'Dark', 'Legendary'],
+  ],
+
+  // 7. Water (Water / Shaman) — 15 cards
+  Water: [
+    [7, 'Squirtle', 'Water', 'Common'],
+    [8, 'Wartortle', 'Water', 'Common'],
+    [54, 'Psyduck', 'Water', 'Common'],
+    [120, 'Staryu', 'Water', 'Common'],
+    [129, 'Magikarp', 'Water', 'Common'],
+    [158, 'Totodile', 'Water', 'Common'],
+    [55, 'Golduck', 'Water', 'Rare'],
+    [121, 'Starmie', 'Water', 'Rare'],
+    [131, 'Lapras', 'Water', 'Rare'],
+    [134, 'Vaporeon', 'Water', 'Rare'],
+    [9, 'Blastoise', 'Water', 'Epic'],
+    [160, 'Feraligatr', 'Water', 'Epic'],
+    [350, 'Milotic', 'Water', 'Epic'],
+    [245, 'Suicune', 'Water', 'Legendary'],
+    [382, 'Kyogre', 'Water', 'Legendary'],
+  ],
+
+  // 8. Ghost (Ghost / Warlock) — 15 cards
+  Ghost: [
+    [92, 'Gastly', 'Ghost', 'Common'],
+    [93, 'Haunter', 'Ghost', 'Common'],
+    [200, 'Misdreavus', 'Ghost', 'Common'],
+    [353, 'Shuppet', 'Ghost', 'Common'],
+    [355, 'Duskull', 'Ghost', 'Common'],
+    [607, 'Litwick', 'Ghost', 'Common'],
+    [354, 'Banette', 'Ghost', 'Rare'],
+    [356, 'Dusclops', 'Ghost', 'Rare'],
+    [426, 'Drifblim', 'Ghost', 'Rare'],
+    [608, 'Lampent', 'Ghost', 'Rare'],
+    [429, 'Mismagius', 'Ghost', 'Epic'],
+    [477, 'Dusknoir', 'Ghost', 'Epic'],
+    [609, 'Chandelure', 'Ghost', 'Epic'],
+    [487, 'Giratina', 'Ghost', 'Legendary'],
+    [802, 'Marshadow', 'Ghost', 'Legendary'],
+  ],
+
+  // 9. Grass (Grass / Druid) — 15 cards
+  Grass: [
+    [1, 'Bulbasaur', 'Grass', 'Common'],
+    [2, 'Ivysaur', 'Grass', 'Common'],
+    [43, 'Oddish', 'Grass', 'Common'],
+    [44, 'Gloom', 'Grass', 'Common'],
+    [69, 'Bellsprout', 'Grass', 'Common'],
+    [152, 'Chikorita', 'Grass', 'Common'],
+    [45, 'Vileplume', 'Grass', 'Rare'],
+    [71, 'Victreebel', 'Grass', 'Rare'],
+    [103, 'Exeggutor', 'Grass', 'Rare'],
+    [114, 'Tangela', 'Grass', 'Rare'],
+    [154, 'Meganium', 'Grass', 'Epic'],
+    [254, 'Sceptile', 'Grass', 'Epic'],
+    [470, 'Leafeon', 'Grass', 'Epic'],
+    [251, 'Celebi', 'Grass', 'Legendary'],
+    [492, 'Shaymin', 'Grass', 'Legendary'],
+  ],
+};
+
+// 75 Neutral Collectible Cards — diverse Normal, Fighting, Flying, Ground, Ice, Bug, Dragon, etc.
+const NEUTRAL_CARDS: RawCardTuple[] = [
+  // Common (32)
+  [10, 'Caterpie', 'Bug', 'Common'],
+  [11, 'Metapod', 'Bug', 'Common'],
+  [13, 'Weedle', 'Bug', 'Common'],
+  [16, 'Pidgey', 'Flying', 'Common'],
+  [17, 'Pidgeotto', 'Flying', 'Common'],
+  [19, 'Rattata', 'Normal', 'Common'],
+  [20, 'Raticate', 'Normal', 'Common'],
+  [21, 'Spearow', 'Flying', 'Common'],
+  [27, 'Sandshrew', 'Ground', 'Common'],
+  [29, 'Nidoran-F', 'Poison', 'Common'],
+  [32, 'Nidoran-M', 'Poison', 'Common'],
+  [46, 'Paras', 'Bug', 'Common'],
+  [48, 'Venonat', 'Bug', 'Common'],
+  [50, 'Diglett', 'Ground', 'Common'],
+  [52, 'Meowth', 'Normal', 'Common'],
+  [56, 'Mankey', 'Fighting', 'Common'],
+  [66, 'Machop', 'Fighting', 'Common'],
+  [67, 'Machoke', 'Fighting', 'Common'],
+  [83, 'Farfetchd', 'Normal', 'Common'],
+  [84, 'Doduo', 'Normal', 'Common'],
+  [86, 'Seel', 'Water', 'Common'],
+  [104, 'Cubone', 'Ground', 'Common'],
+  [111, 'Rhyhorn', 'Ground', 'Common'],
+  [118, 'Goldeen', 'Water', 'Common'],
+  [133, 'Eevee', 'Normal', 'Common'],
+  [147, 'Dratini', 'Dragon', 'Common'],
+  [161, 'Sentret', 'Normal', 'Common'],
+  [163, 'Hoothoot', 'Normal', 'Common'],
+  [220, 'Swinub', 'Ice', 'Common'],
+  [231, 'Phanpy', 'Ground', 'Common'],
+  [371, 'Bagon', 'Dragon', 'Common'],
+  [443, 'Gible', 'Dragon', 'Common'],
+
+  // Rare (20)
+  [12, 'Butterfree', 'Bug', 'Rare'],
+  [15, 'Beedrill', 'Bug', 'Rare'],
+  [18, 'Pidgeot', 'Flying', 'Rare'],
+  [22, 'Fearow', 'Flying', 'Rare'],
+  [28, 'Sandslash', 'Ground', 'Rare'],
+  [51, 'Dugtrio', 'Ground', 'Rare'],
+  [53, 'Persian', 'Normal', 'Rare'],
+  [57, 'Primeape', 'Fighting', 'Rare'],
+  [85, 'Dodrio', 'Normal', 'Rare'],
+  [87, 'Dewgong', 'Ice', 'Rare'],
+  [105, 'Marowak', 'Ground', 'Rare'],
+  [106, 'Hitmonlee', 'Fighting', 'Rare'],
+  [107, 'Hitmonchan', 'Fighting', 'Rare'],
+  [113, 'Chansey', 'Normal', 'Rare'],
+  [115, 'Kangaskhan', 'Normal', 'Rare'],
+  [123, 'Scyther', 'Bug', 'Rare'],
+  [127, 'Pinsir', 'Bug', 'Rare'],
+  [128, 'Tauros', 'Normal', 'Rare'],
+  [132, 'Ditto', 'Normal', 'Rare'],
+  [148, 'Dragonair', 'Dragon', 'Rare'],
+
+  // Epic (13)
+  [31, 'Nidoqueen', 'Ground', 'Epic'],
+  [34, 'Nidoking', 'Ground', 'Epic'],
+  [68, 'Machamp', 'Fighting', 'Epic'],
+  [112, 'Rhydon', 'Ground', 'Epic'],
+  [137, 'Porygon', 'Normal', 'Epic'],
+  [142, 'Aerodactyl', 'Rock', 'Epic'],
+  [143, 'Snorlax', 'Normal', 'Epic'],
+  [212, 'Scizor', 'Bug', 'Epic'],
+  [214, 'Heracross', 'Bug', 'Epic'],
+  [330, 'Flygon', 'Dragon', 'Epic'],
+  [445, 'Garchomp', 'Dragon', 'Epic'],
+  [448, 'Lucario', 'Fighting', 'Epic'],
+  [473, 'Mamoswine', 'Ice', 'Epic'],
+
+  // Legendary (10)
+  [144, 'Articuno', 'Ice', 'Legendary'],
+  [149, 'Dragonite', 'Dragon', 'Legendary'],
+  [249, 'Lugia', 'Psychic', 'Legendary'],
+  [250, 'Ho-Oh', 'Fire', 'Legendary'],
+  [373, 'Salamence', 'Dragon', 'Legendary'],
+  [380, 'Latias', 'Dragon', 'Legendary'],
+  [381, 'Latios', 'Dragon', 'Legendary'],
+  [383, 'Groudon', 'Ground', 'Legendary'],
+  [384, 'Rayquaza', 'Dragon', 'Legendary'],
+  [493, 'Arceus', 'Normal', 'Legendary'],
+];
+
+const TOKENS: Array<{
+  tokenId: string;
+  dexId: number;
+  name: string;
+  primaryType: PokemonType;
+  heroClass: CardClass;
+  role: string;
+}> = [
+  {
+    tokenId: 'token_pichu',
+    dexId: 172,
+    name: 'Pichu',
+    primaryType: 'Electric',
+    heroClass: 'Electric',
+    role: 'Electric Hero Power 1/1 Silver Hand Token',
+  },
+  {
+    tokenId: 'token_water_totem_healing',
+    dexId: 60,
+    name: 'Poliwag Totem',
+    primaryType: 'Water',
+    heroClass: 'Water',
+    role: 'Water Hero Power Healing Totem (0/2)',
+  },
+  {
+    tokenId: 'token_water_totem_taunt',
+    dexId: 90,
+    name: 'Shellder Totem',
+    primaryType: 'Water',
+    heroClass: 'Water',
+    role: 'Water Hero Power Taunt Totem (0/2 Taunt)',
+  },
+  {
+    tokenId: 'token_water_totem_spell',
+    dexId: 116,
+    name: 'Horsea Totem',
+    primaryType: 'Water',
+    heroClass: 'Water',
+    role: 'Water Hero Power Spell Damage Totem (0/2 Spell Damage +1)',
+  },
+  {
+    tokenId: 'token_water_totem_searing',
+    dexId: 98,
+    name: 'Krabby Totem',
+    primaryType: 'Water',
+    heroClass: 'Water',
+    role: 'Water Hero Power Searing Totem (1/1)',
+  },
+];
+
+const TYPE_IDS: Record<PokemonType, number> = {
+  Normal: 1,
+  Fighting: 2,
+  Flying: 3,
+  Poison: 4,
+  Ground: 5,
+  Rock: 6,
+  Bug: 7,
+  Ghost: 8,
+  Steel: 9,
+  Fire: 10,
+  Water: 11,
+  Grass: 12,
+  Electric: 13,
+  Psychic: 14,
+  Ice: 15,
+  Dragon: 16,
+  Dark: 17,
+  Fairy: 18,
+};
+
+const BADGES: Array<{ key: string; badgeId: number; name: string }> = [
+  { key: 'boulder', badgeId: 1, name: 'Boulder Badge' },
+  { key: 'cascade', badgeId: 2, name: 'Cascade Badge' },
+  { key: 'thunder', badgeId: 3, name: 'Thunder Badge' },
+  { key: 'rainbow', badgeId: 4, name: 'Rainbow Badge' },
+  { key: 'soul', badgeId: 5, name: 'Soul Badge' },
+  { key: 'marsh', badgeId: 6, name: 'Marsh Badge' },
+  { key: 'volcano', badgeId: 7, name: 'Volcano Badge' },
+  { key: 'earth', badgeId: 8, name: 'Earth Badge' },
+];
+
+const ITEMS: Array<{ key: string; slug: string; name: string }> = [
+  { key: 'poke_ball', slug: 'poke-ball', name: 'Poke Ball' },
+  { key: 'great_ball', slug: 'great-ball', name: 'Great Ball' },
+  { key: 'ultra_ball', slug: 'ultra-ball', name: 'Ultra Ball' },
+  { key: 'master_ball', slug: 'master-ball', name: 'Master Ball' },
+  { key: 'premier_ball', slug: 'premier-ball', name: 'Premier Ball' },
+  { key: 'rare_candy', slug: 'rare-candy', name: 'Rare Candy' },
+  { key: 'potion', slug: 'potion', name: 'Potion' },
+  { key: 'super_potion', slug: 'super-potion', name: 'Super Potion' },
+  { key: 'max_revive', slug: 'max-revive', name: 'Max Revive' },
+  { key: 'leftovers', slug: 'leftovers', name: 'Leftovers' },
+  { key: 'focus_sash', slug: 'focus-sash', name: 'Focus Sash' },
+  { key: 'choice_band', slug: 'choice-band', name: 'Choice Band' },
+];
+
+function classPrefix(heroClass: HeroClass): string {
+  switch (heroClass) {
+    case 'Esper':
+      return 'esper';
+    case 'SteelRock':
+      return 'steel_rock';
+    case 'Fire':
+      return 'fire';
+    case 'Electric':
+      return 'electric';
+    case 'Fairy':
+      return 'fairy';
+    case 'DarkPoison':
+      return 'dark_poison';
+    case 'Water':
+      return 'water';
+    case 'Ghost':
+      return 'ghost';
+    case 'Grass':
+      return 'grass';
+  }
+}
+
+export function buildManifest(): AssetManifest {
+  const heroes: HeroManifestEntry[] = HEROES.map((hero) => ({
+    ...hero,
+    assets: buildPokemonAssets(hero.dexId),
+  }));
+
+  const cards: CardManifestEntry[] = [];
+  const seenCardIds = new Set<string>();
+  const seenDexIds = new Set<number>();
+
+  for (const hero of HEROES) {
+    const rawList = CLASS_CARDS[hero.heroClass];
+    if (rawList.length !== 15) {
+      throw new Error(`Expected 15 class cards for ${hero.heroClass}, got ${rawList.length}`);
+    }
+    const prefix = classPrefix(hero.heroClass);
+    rawList.forEach(([dexId, name, primaryType, rarity], idx) => {
+      const cardId = `${prefix}_${String(idx + 1).padStart(2, '0')}`;
+      if (seenCardIds.has(cardId)) {
+        throw new Error(`Duplicate cardId: ${cardId}`);
+      }
+      if (seenDexIds.has(dexId)) {
+        throw new Error(`Duplicate dexId across 210 card slots: ${dexId} (${name})`);
+      }
+      seenCardIds.add(cardId);
+      seenDexIds.add(dexId);
+      cards.push({
+        cardId,
+        dexId,
+        name,
+        primaryType,
+        heroClass: hero.heroClass,
+        rarity,
+        assets: buildPokemonAssets(dexId),
+      });
+    });
+  }
+
+  if (NEUTRAL_CARDS.length !== 75) {
+    throw new Error(`Expected 75 neutral cards, got ${NEUTRAL_CARDS.length}`);
+  }
+  NEUTRAL_CARDS.forEach(([dexId, name, primaryType, rarity], idx) => {
+    const cardId = `neutral_${String(idx + 1).padStart(2, '0')}`;
+    if (seenCardIds.has(cardId)) {
+      throw new Error(`Duplicate cardId: ${cardId}`);
+    }
+    if (seenDexIds.has(dexId)) {
+      throw new Error(`Duplicate dexId across 210 card slots: ${dexId} (${name})`);
+    }
+    seenCardIds.add(cardId);
+    seenDexIds.add(dexId);
+    cards.push({
+      cardId,
+      dexId,
+      name,
+      primaryType,
+      heroClass: 'Neutral',
+      rarity,
+      assets: buildPokemonAssets(dexId),
+    });
+  });
+
+  if (heroes.length !== 9) {
+    throw new Error(`Expected 9 heroes, got ${heroes.length}`);
+  }
+  if (cards.length !== 210) {
+    throw new Error(`Expected 210 collectible cards, got ${cards.length}`);
+  }
+
+  const tokens: TokenManifestEntry[] = TOKENS.map((token) => ({
+    ...token,
+    assets: buildPokemonAssets(token.dexId),
+  }));
+
+  const types = {} as AssetManifest['types'];
+  for (const [typeName, typeId] of Object.entries(TYPE_IDS) as [PokemonType, number][]) {
+    types[typeName] = {
+      typeId,
+      iconUrl: `${SPRITE_BASE}/types/generation-viii/sword-shield/${typeId}.png`,
+      localIconUrl: `/assets/types/${typeId}.png`,
+    };
+  }
+
+  const badges: AssetManifest['badges'] = {};
+  for (const badge of BADGES) {
+    badges[badge.key] = {
+      badgeId: badge.badgeId,
+      name: badge.name,
+      iconUrl: `${SPRITE_BASE}/badges/${badge.badgeId}.png`,
+      localIconUrl: `/assets/badges/${badge.badgeId}.png`,
+    };
+  }
+
+  const items: AssetManifest['items'] = {};
+  for (const item of ITEMS) {
+    items[item.key] = {
+      slug: item.slug,
+      name: item.name,
+      iconUrl: `${SPRITE_BASE}/items/${item.slug}.png`,
+      localIconUrl: `/assets/items/${item.slug}.png`,
+    };
+  }
+
+  return {
+    version: '1.0.0',
+    generatedBy: 'scripts/sync-assets.ts',
+    attribution: {
+      models3d: 'https://github.com/Pokemon-3D-api/assets',
+      sprites2d: 'https://github.com/PokeAPI/sprites',
+    },
+    dracoDecoderPath: '/draco/',
+    heroes,
+    cards,
+    tokens,
+    types,
+    badges,
+    items,
+  };
+}
+
+interface CacheIndexEntry {
+  url: string;
+  localPath: string;
+  etag: string | null;
+  sha256: string;
+  bytes: number;
+  syncedAt: string;
+}
+
+async function downloadToLocal(
+  remoteUrl: string,
+  destPath: string,
+  prevIndex: Record<string, CacheIndexEntry>,
+): Promise<CacheIndexEntry | null> {
+  const headers: Record<string, string> = {};
+  const existing = prevIndex[destPath];
+  if (existing?.etag) {
+    headers['If-None-Match'] = existing.etag;
+  }
+
+  try {
+    const res = await fetch(remoteUrl, { headers });
+    if (res.status === 304 && existing) {
+      return existing;
+    }
+    if (!res.ok) {
+      console.warn(`[sync-assets] skip ${res.status}: ${remoteUrl}`);
+      return null;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    await mkdir(dirname(destPath), { recursive: true });
+    await writeFile(destPath, buf);
+    const sha256 = createHash('sha256').update(buf).digest('hex');
+    return {
+      url: remoteUrl,
+      localPath: destPath,
+      etag: res.headers.get('etag'),
+      sha256,
+      bytes: buf.byteLength,
+      syncedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn(`[sync-assets] network error for ${remoteUrl}: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = resolve(scriptDir, '..');
+  const manifestPath = resolve(repoRoot, 'apps/web/src/assets/manifest.json');
+  const publicDir = resolve(repoRoot, 'apps/web/public');
+  const indexPath = resolve(publicDir, 'assets/cache-index.json');
+
+  const manifest = buildManifest();
+
+  if (args.size === 0 || args.has('--generate-manifest')) {
+    await mkdir(dirname(manifestPath), { recursive: true });
+    await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+    console.log(
+      `[sync-assets] wrote ${manifestPath} (${manifest.heroes.length} heroes, ${manifest.cards.length} cards, ${manifest.tokens.length} tokens)`,
+    );
+  }
+
+  if (args.has('--sync-core') || args.has('--sync-all')) {
+    let prevIndex: Record<string, CacheIndexEntry> = {};
+    try {
+      prevIndex = JSON.parse(await readFile(indexPath, 'utf8')) as Record<string, CacheIndexEntry>;
+    } catch {
+      prevIndex = {};
+    }
+
+    const targets: Array<{ remote: string; local: string }> = [];
+    const dexList = args.has('--sync-all')
+      ? Array.from(
+          new Set([
+            ...manifest.heroes.map((h) => h.dexId),
+            ...manifest.cards.map((c) => c.dexId),
+            ...manifest.tokens.map((t) => t.dexId),
+          ]),
+        )
+      : manifest.heroes.map((h) => h.dexId);
+
+    for (const dexId of dexList) {
+      const a = buildPokemonAssets(dexId);
+      targets.push({ remote: a.remoteGlbRegular, local: resolve(publicDir, a.localGlbRegular.slice(1)) });
+      targets.push({ remote: a.remoteGlbShiny, local: resolve(publicDir, a.localGlbShiny.slice(1)) });
+    }
+
+    const nextIndex: Record<string, CacheIndexEntry> = { ...prevIndex };
+    let synced = 0;
+    for (const target of targets) {
+      const entry = await downloadToLocal(target.remote, target.local, prevIndex);
+      if (entry) {
+        nextIndex[target.local] = entry;
+        synced++;
+      }
+    }
+
+    await mkdir(dirname(indexPath), { recursive: true });
+    await writeFile(indexPath, JSON.stringify(nextIndex, null, 2) + '\n', 'utf8');
+    console.log(`[sync-assets] synced ${synced}/${targets.length} assets into ${resolve(publicDir, 'assets')}`);
+  }
+}
+
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
