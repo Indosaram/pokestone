@@ -100,6 +100,7 @@ fn relaxed_config() -> AppConfig {
             window_secs: 60,
         },
         session_ttl_secs: 3600,
+        ..AppConfig::default()
     }
 }
 

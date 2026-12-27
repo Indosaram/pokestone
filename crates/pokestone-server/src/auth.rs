@@ -558,13 +558,16 @@ pub async fn login_handler(
     ))
 }
 
-/// Validates a Bearer session token and returns the authenticated `AccountSummary`.
-pub async fn authenticate_bearer(
+/// Validates a raw session token (used by both HTTP Bearer auth and WS auth handshake)
+/// and returns the authenticated `AccountSummary`.
+pub async fn authenticate_session_token(
     state: &AppState,
-    headers: &HeaderMap,
+    token: &str,
 ) -> Result<AccountSummary, AuthError> {
-    let token = extract_bearer_token(headers)
-        .ok_or_else(|| AuthError::unauthorized("Missing or invalid Bearer token."))?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(AuthError::unauthorized("Missing or invalid session token."));
+    }
     let token_hash = hash_session_token(token);
     let now = unix_now_secs();
 
@@ -597,6 +600,16 @@ pub async fn authenticate_bearer(
         .map_err(|_| AuthError::internal())?;
 
     account.ok_or_else(|| AuthError::unauthorized("Invalid or expired session token."))
+}
+
+/// Validates a Bearer session token and returns the authenticated `AccountSummary`.
+pub async fn authenticate_bearer(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<AccountSummary, AuthError> {
+    let token = extract_bearer_token(headers)
+        .ok_or_else(|| AuthError::unauthorized("Missing or invalid Bearer token."))?;
+    authenticate_session_token(state, token).await
 }
 
 /// `GET /api/auth/me`

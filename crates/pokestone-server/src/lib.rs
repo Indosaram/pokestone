@@ -5,6 +5,7 @@ pub mod db;
 pub mod decks;
 pub mod economy;
 pub mod gacha;
+pub mod ws;
 
 use axum::{
     routing::{get, post},
@@ -22,12 +23,14 @@ use crate::decks::{
 };
 use crate::economy::economy_status_handler;
 use crate::gacha::{open_pack_handler, open_welcome_pack_handler};
+use crate::ws::{ws_handler, Lobby, MatchConfig};
 
 /// Server configuration parameters (configurable for tests and production).
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub rate_limit: RateLimitConfig,
     pub session_ttl_secs: u64,
+    pub match_config: MatchConfig,
 }
 
 impl Default for AppConfig {
@@ -35,6 +38,7 @@ impl Default for AppConfig {
         Self {
             rate_limit: RateLimitConfig::default(),
             session_ttl_secs: 60 * 60 * 24, // 24 hours
+            match_config: MatchConfig::default(),
         }
     }
 }
@@ -45,6 +49,7 @@ pub struct AppState {
     pub db: Db,
     pub config: AppConfig,
     pub rate_limiter: SlidingWindowRateLimiter,
+    pub lobby: Lobby,
 }
 
 /// Response payload for `GET /health`.
@@ -67,10 +72,12 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         db,
         config,
         rate_limiter: SlidingWindowRateLimiter::new(),
+        lobby: Lobby::new(),
     };
 
     Router::new()
         .route("/health", get(health_handler))
+        .route("/ws", get(ws_handler))
         .route("/api/auth/register", post(register_handler))
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/me", get(me_handler))
