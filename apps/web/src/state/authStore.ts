@@ -1,0 +1,438 @@
+import { useSyncExternalStore } from 'react';
+import { assetManifest, type HeroClass, type HeroManifestEntry } from '../assets/manifest';
+
+export type StarterClassSlug =
+  | 'esper'
+  | 'steel_rock'
+  | 'fire'
+  | 'electric'
+  | 'fairy'
+  | 'dark_poison'
+  | 'water'
+  | 'ghost'
+  | 'grass';
+
+export interface StarterClassOption {
+  slug: StarterClassSlug;
+  heroClass: HeroClass;
+  displayLabel: string;
+  hero: HeroManifestEntry;
+  emblemTone: {
+    sealBg: string;
+    sealRing: string;
+    badgeText: string;
+  };
+}
+
+export interface AccountSummary {
+  id: number;
+  public_id: string;
+  nickname: string;
+  starter_class: StarterClassSlug;
+  gold: number;
+  welcome_packs_remaining: number;
+  pity_counter: number;
+  created_at: number;
+}
+
+export interface RegisterResponse {
+  secret_key: string;
+  session_token: string;
+  expires_at: number;
+  account: AccountSummary;
+}
+
+export interface LoginResponse {
+  session_token: string;
+  expires_at: number;
+  account: AccountSummary;
+}
+
+interface ApiErrorBody {
+  error?: string;
+  message?: string;
+}
+
+export type AuthStatus = 'idle' | 'hydrating' | 'authenticated' | 'unauthenticated';
+
+export interface AuthState {
+  status: AuthStatus;
+  sessionToken: string | null;
+  expiresAt: number | null;
+  account: AccountSummary | null;
+  /**
+   * Held strictly in-memory right after registration and wiped permanently
+   * once the trainer acknowledges saving it (or logs out). Never persisted.
+   */
+  pendingSecretKey: string | null;
+  isSubmitting: boolean;
+  error: string | null;
+}
+
+export const SESSION_TOKEN_STORAGE_KEY = 'pokestone.session_token';
+
+const HERO_CLASS_META: Record<
+  HeroClass,
+  { slug: StarterClassSlug; displayLabel: string; emblemTone: StarterClassOption['emblemTone'] }
+> = {
+  Esper: {
+    slug: 'esper',
+    displayLabel: 'Esper',
+    emblemTone: { sealBg: '#6c3f7a', sealRing: '#c49bd3', badgeText: '#4a2356' },
+  },
+  SteelRock: {
+    slug: 'steel_rock',
+    displayLabel: 'Steel-Rock',
+    emblemTone: { sealBg: '#5c6670', sealRing: '#b8c3cd', badgeText: '#38414a' },
+  },
+  Fire: {
+    slug: 'fire',
+    displayLabel: 'Fire',
+    emblemTone: { sealBg: '#a63a1e', sealRing: '#e59a62', badgeText: '#7a2510' },
+  },
+  Electric: {
+    slug: 'electric',
+    displayLabel: 'Electric',
+    emblemTone: { sealBg: '#b58416', sealRing: '#edd277', badgeText: '#6e4e08' },
+  },
+  Fairy: {
+    slug: 'fairy',
+    displayLabel: 'Fairy',
+    emblemTone: { sealBg: '#a8557c', sealRing: '#e3b0c9', badgeText: '#753152' },
+  },
+  DarkPoison: {
+    slug: 'dark_poison',
+    displayLabel: 'Dark-Poison',
+    emblemTone: { sealBg: '#463759', sealRing: '#a292b8', badgeText: '#2f233e' },
+  },
+  Water: {
+    slug: 'water',
+    displayLabel: 'Water',
+    emblemTone: { sealBg: '#285f8c', sealRing: '#89bce0', badgeText: '#1a4263' },
+  },
+  Ghost: {
+    slug: 'ghost',
+    displayLabel: 'Ghost',
+    emblemTone: { sealBg: '#4d3a72', sealRing: '#ad9ad1', badgeText: '#332450' },
+  },
+  Grass: {
+    slug: 'grass',
+    displayLabel: 'Grass',
+    emblemTone: { sealBg: '#346e3b', sealRing: '#92c997', badgeText: '#204d26' },
+  },
+};
+
+export const STARTER_CLASS_OPTIONS: StarterClassOption[] = assetManifest.heroes.map((hero) => {
+  const meta = HERO_CLASS_META[hero.heroClass];
+  return {
+    slug: meta.slug,
+    heroClass: hero.heroClass,
+    displayLabel: meta.displayLabel,
+    hero,
+    emblemTone: meta.emblemTone,
+  };
+});
+
+export function getStarterClassOption(slug: string): StarterClassOption | undefined {
+  return STARTER_CLASS_OPTIONS.find((opt) => opt.slug === slug);
+}
+
+export function getApiBase(): string {
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE
+      ? String(import.meta.env.VITE_API_BASE).trim()
+      : '';
+  return configured.replace(/\/+$/, '');
+}
+
+function buildApiUrl(path: string): string {
+  const base = getApiBase();
+  return base ? `${base}${path}` : path;
+}
+
+function readStoredSessionToken(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const token = window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return token && token.trim().length > 0 ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSessionToken(token: string | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (token) {
+      window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browser environments.
+  }
+}
+
+async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await response.json()) as ApiErrorBody;
+    if (body && typeof body.message === 'string' && body.message.trim().length > 0) {
+      return body.message.trim();
+    }
+  } catch {
+    // Fall through to status-based fallback message.
+  }
+  if (response.status === 401) {
+    return 'Invalid secret key. Double-check the exact pkst_ key issued at registration.';
+  }
+  if (response.status === 429) {
+    return 'Too many authentication attempts. Please wait a moment and try again.';
+  }
+  return fallback;
+}
+
+function createInitialState(): AuthState {
+  return {
+    status: 'idle',
+    sessionToken: null,
+    expiresAt: null,
+    account: null,
+    pendingSecretKey: null,
+    isSubmitting: false,
+    error: null,
+  };
+}
+
+let state: AuthState = createInitialState();
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function setState(patch: Partial<AuthState>): void {
+  state = { ...state, ...patch };
+  emit();
+}
+
+export function getAuthState(): AuthState {
+  return state;
+}
+
+export function subscribeAuthStore(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function clearAuthError(): void {
+  if (state.error !== null) {
+    setState({ error: null });
+  }
+}
+
+export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<AccountSummary | null> {
+  const token = readStoredSessionToken();
+  if (!token) {
+    setState({
+      status: 'unauthenticated',
+      sessionToken: null,
+      expiresAt: null,
+      account: null,
+      pendingSecretKey: null,
+    });
+    return null;
+  }
+
+  setState({ status: 'hydrating', sessionToken: token, error: null });
+
+  try {
+    const response = await fetchImpl(buildApiUrl('/api/auth/me'), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      writeStoredSessionToken(null);
+      setState({
+        status: 'unauthenticated',
+        sessionToken: null,
+        expiresAt: null,
+        account: null,
+        pendingSecretKey: null,
+      });
+      return null;
+    }
+
+    const account = (await response.json()) as AccountSummary;
+    setState({
+      status: 'authenticated',
+      sessionToken: token,
+      account,
+      pendingSecretKey: null,
+      error: null,
+    });
+    return account;
+  } catch {
+    setState({
+      status: 'unauthenticated',
+      sessionToken: null,
+      expiresAt: null,
+      account: null,
+      pendingSecretKey: null,
+      error: 'Unable to reach the Pokestone League server. Please try again.',
+    });
+    return null;
+  }
+}
+
+export async function registerTrainer(
+  nickname: string,
+  starterClass: StarterClassSlug,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RegisterResponse | null> {
+  const trimmedNickname = nickname.trim();
+  if (trimmedNickname.length < 2 || trimmedNickname.length > 24) {
+    setState({
+      error: 'Trainer nickname must be between 2 and 24 characters.',
+    });
+    return null;
+  }
+
+  setState({ isSubmitting: true, error: null });
+
+  try {
+    const response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        nickname: trimmedNickname,
+        starter_class: starterClass,
+      }),
+    });
+
+    if (!response.ok) {
+      const message = await parseErrorMessage(
+        response,
+        'Could not create trainer account. Please check your details and try again.',
+      );
+      setState({ isSubmitting: false, error: message });
+      return null;
+    }
+
+    const data = (await response.json()) as RegisterResponse;
+    // Security invariant: persist ONLY session_token, NEVER the raw secret_key.
+    writeStoredSessionToken(data.session_token);
+    setState({
+      status: 'authenticated',
+      sessionToken: data.session_token,
+      expiresAt: data.expires_at,
+      account: data.account,
+      pendingSecretKey: data.secret_key,
+      isSubmitting: false,
+      error: null,
+    });
+    return data;
+  } catch {
+    setState({
+      isSubmitting: false,
+      error: 'Could not reach the Pokestone League server. Please check your connection.',
+    });
+    return null;
+  }
+}
+
+export async function loginWithSecretKey(
+  rawSecretKey: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LoginResponse | null> {
+  const secretKey = rawSecretKey.trim();
+  if (!secretKey) {
+    setState({
+      error: 'Paste your pkst_ secret key to unlock your Trainer Hall.',
+    });
+    return null;
+  }
+
+  setState({ isSubmitting: true, error: null });
+
+  try {
+    const response = await fetchImpl(buildApiUrl('/api/auth/login'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        secret_key: secretKey,
+      }),
+    });
+
+    if (!response.ok) {
+      const message = await parseErrorMessage(
+        response,
+        'Invalid secret key. Please verify your pkst_ key and try again.',
+      );
+      setState({ isSubmitting: false, error: message });
+      return null;
+    }
+
+    const data = (await response.json()) as LoginResponse;
+    // Security invariant: persist ONLY session_token, NEVER the raw secret_key.
+    writeStoredSessionToken(data.session_token);
+    setState({
+      status: 'authenticated',
+      sessionToken: data.session_token,
+      expiresAt: data.expires_at,
+      account: data.account,
+      pendingSecretKey: null,
+      isSubmitting: false,
+      error: null,
+    });
+    return data;
+  } catch {
+    setState({
+      isSubmitting: false,
+      error: 'Could not reach the Pokestone League server. Please check your connection.',
+    });
+    return null;
+  }
+}
+
+export function acknowledgeSecretKey(): void {
+  if (state.pendingSecretKey !== null) {
+    setState({ pendingSecretKey: null });
+  }
+}
+
+export function logoutTrainer(): void {
+  writeStoredSessionToken(null);
+  setState({
+    status: 'unauthenticated',
+    sessionToken: null,
+    expiresAt: null,
+    account: null,
+    pendingSecretKey: null,
+    isSubmitting: false,
+    error: null,
+  });
+}
+
+export function resetAuthStore(): void {
+  writeStoredSessionToken(null);
+  state = createInitialState();
+  emit();
+}
+
+export function useAuthStore(): AuthState {
+  return useSyncExternalStore(subscribeAuthStore, getAuthState, getAuthState);
+}

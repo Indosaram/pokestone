@@ -1,198 +1,148 @@
-import { useMemo, useState } from 'react';
-import { BattlefieldCanvas } from './boards/BattlefieldCanvas';
-import type { SlotOccupant } from './boards/boardManager';
-import { BOARD_THEMES, getBoardTheme, type BoardThemeId } from './boards/boardThemes';
+import { useEffect } from 'react';
+import { assetManifest } from './assets/manifest';
+import { CardsShowcase } from './components/CardsShowcase';
+import { AuthPage } from './pages/AuthPage';
+import {
+  getStarterClassOption,
+  hydrateSession,
+  logoutTrainer,
+  useAuthStore,
+} from './state/authStore';
 
-const DEMO_OCCUPANTS: SlotOccupant[] = [
-  { slotId: 'opponent-hero', dexId: 150, name: 'Mewtwo', finish: 'normal' },
-  { slotId: 'player-hero', dexId: 6, name: 'Charizard', finish: 'golden' },
-  { slotId: 'opponent-1', dexId: 94, name: 'Gengar', finish: 'normal' },
-  { slotId: 'opponent-3', dexId: 130, name: 'Gyarados', finish: 'golden' },
-  { slotId: 'opponent-5', dexId: 376, name: 'Metagross', finish: 'normal' },
-  { slotId: 'player-1', dexId: 25, name: 'Pikachu', finish: 'golden' },
-  { slotId: 'player-3', dexId: 700, name: 'Sylveon', finish: 'normal' },
-  { slotId: 'player-5', dexId: 3, name: 'Venusaur', finish: 'normal' },
-];
-
-const FULL_BOARD_OCCUPANTS: SlotOccupant[] = [
-  { slotId: 'opponent-hero', dexId: 150, name: 'Mewtwo', finish: 'normal' },
-  { slotId: 'player-hero', dexId: 6, name: 'Charizard', finish: 'golden' },
-  { slotId: 'opponent-0', dexId: 65, name: 'Alakazam', finish: 'normal' },
-  { slotId: 'opponent-1', dexId: 94, name: 'Gengar', finish: 'normal' },
-  { slotId: 'opponent-2', dexId: 130, name: 'Gyarados', finish: 'golden' },
-  { slotId: 'opponent-3', dexId: 376, name: 'Metagross', finish: 'normal' },
-  { slotId: 'opponent-4', dexId: 658, name: 'Greninja', finish: 'normal' },
-  { slotId: 'opponent-5', dexId: 149, name: 'Dragonite', finish: 'golden' },
-  { slotId: 'opponent-6', dexId: 143, name: 'Snorlax', finish: 'normal' },
-  { slotId: 'player-0', dexId: 25, name: 'Pikachu', finish: 'golden' },
-  { slotId: 'player-1', dexId: 700, name: 'Sylveon', finish: 'normal' },
-  { slotId: 'player-2', dexId: 3, name: 'Venusaur', finish: 'normal' },
-  { slotId: 'player-3', dexId: 9, name: 'Blastoise', finish: 'normal' },
-  { slotId: 'player-4', dexId: 59, name: 'Arcanine', finish: 'golden' },
-  { slotId: 'player-5', dexId: 131, name: 'Lapras', finish: 'normal' },
-  { slotId: 'player-6', dexId: 212, name: 'Scizor', finish: 'normal' },
-];
-
-function BattlefieldMockupShowcase() {
-  const initialBoard = useMemo<BoardThemeId>(() => {
-    if (typeof window === 'undefined') return BOARD_THEMES[0].id;
-    const param = new URLSearchParams(window.location.search).get('board') as BoardThemeId | null;
-    if (param && BOARD_THEMES.some((t) => t.id === param)) {
-      return param;
-    }
-    return BOARD_THEMES[0].id;
-  }, []);
-
-  const [themeId, setThemeId] = useState<BoardThemeId>(initialBoard);
-  const [fullBoard, setFullBoard] = useState(false);
-  const [showPerfHud, setShowPerfHud] = useState(true);
-  const activeTheme = getBoardTheme(themeId);
-
+function isCardsPreviewRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
   return (
-    <main
-      className="min-h-screen w-full px-4 py-4 md:px-8 md:py-5 flex flex-col items-center justify-center"
-      style={{
-        background: 'radial-gradient(circle at 50% 20%, #443326 0%, #2a1f17 65%, #1d150f 100%)',
-        color: '#f3e7d1',
-      }}
-    >
-      <div className="w-full max-w-[1280px] flex flex-col gap-3">
-        {/* Compact Carved-Wood Tabletop Header & 9-Board Switcher */}
-        <header
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-4 py-2.5 shadow-lg"
-          style={{
-            backgroundColor: '#3a2b1f',
-            borderColor: '#b88f46',
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <span
-              className="rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
-              style={{
-                backgroundColor: '#543c29',
-                borderColor: '#c9a055',
-                color: '#f7e5be',
-              }}
-            >
-              Non-Commercial Fan-Game
-            </span>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-amber-100 leading-none">
-                Pokestone — {activeTheme.name}
-              </h1>
-              <p className="mt-0.5 text-xs text-amber-200/75">
-                {activeTheme.region} · {activeTheme.trainerName} ({activeTheme.primaryType})
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="toggle-full-board"
-              onClick={() => setFullBoard((prev) => !prev)}
-              className="rounded-lg border px-2.5 py-1 text-xs font-semibold transition hover:brightness-110"
-              style={{
-                backgroundColor: fullBoard ? '#8f5f2c' : '#4f3a28',
-                borderColor: '#c9a055',
-                color: '#f7ebd4',
-              }}
-            >
-              {fullBoard ? '16 Rigs (Full Board)' : '8 Rigs (Demo)'}
-            </button>
-          </div>
-        </header>
-
-        {/* 9 Battlefields Carved Selector Strip */}
-        <nav
-          aria-label="Battlefield themes"
-          className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-9"
-        >
-          {BOARD_THEMES.map((board) => {
-            const selected = board.id === themeId;
-            return (
-              <button
-                key={board.id}
-                type="button"
-                data-testid={`board-tab-${board.id}`}
-                aria-pressed={selected}
-                onClick={() => setThemeId(board.id)}
-                className="truncate rounded-lg border-2 px-2 py-1.5 text-xs font-semibold shadow-sm transition hover:brightness-110"
-                style={{
-                  backgroundColor: selected ? board.palette.inlayAccent : '#3e2e22',
-                  borderColor: selected ? '#f0cb78' : '#7a5c3c',
-                  color: selected ? '#fff8eb' : '#e6d7be',
-                }}
-              >
-                {board.index}. {board.name.split(' ')[0]}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Strict 16:9 Horizontal Hearthstone Tabletop Stage */}
-        <BattlefieldCanvas
-          themeId={themeId}
-          occupants={fullBoard ? FULL_BOARD_OCCUPANTS : DEMO_OCCUPANTS}
-          showPerfHud={showPerfHud}
-          onTogglePerfHud={() => setShowPerfHud((prev) => !prev)}
-        />
-      </div>
-    </main>
+    window.location.pathname === '/cards-preview' ||
+    window.location.hash === '#/cards-preview' ||
+    params.get('preview') === 'cards'
   );
 }
 
 export default function App() {
-  const isMockup =
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/mockup');
+  const auth = useAuthStore();
+  const cardsPreview = isCardsPreviewRoute();
 
-  if (isMockup) {
-    return <BattlefieldMockupShowcase />;
+  useEffect(() => {
+    if (!cardsPreview && auth.status === 'idle') {
+      void hydrateSession();
+    }
+  }, [cardsPreview, auth.status]);
+
+  if (cardsPreview) {
+    return <CardsShowcase />;
   }
 
+  // Show AuthPage until authenticated AND one-time secret key has been acknowledged.
+  if (auth.status !== 'authenticated' || !auth.account || auth.pendingSecretKey) {
+    return <AuthPage />;
+  }
+
+  const starterOption = getStarterClassOption(auth.account.starter_class);
+
   return (
-    <main
-      className="min-h-screen flex flex-col items-center justify-center p-6"
-      style={{
-        background: 'radial-gradient(circle at 50% 20%, #443326 0%, #261c15 70%)',
-        color: '#f3e7d1',
-      }}
-    >
+    <div className="pkst-tavern-backdrop min-h-screen w-full flex items-center justify-center p-3 sm:p-5">
       <div
-        className="max-w-xl w-full rounded-2xl border-2 p-8 shadow-2xl"
-        style={{
-          backgroundColor: '#382a1e',
-          borderColor: '#b88f46',
-        }}
+        className="pkst-codex-frame w-full max-w-[1220px] rounded-2xl p-[5px]"
+        data-testid="trainer-hall"
       >
-        <span
-          className="inline-block rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wider"
-          style={{
-            backgroundColor: '#523b28',
-            borderColor: '#c9a055',
-            color: '#f5dfa8',
-          }}
-        >
-          Non-Commercial Fan-Game
-        </span>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-amber-100">
-          Pokestone
-        </h1>
-        <p className="mt-2 text-sm text-amber-100/80">
-          Authoritative Rust rules engine + performance-first WebGL2 &amp; React 19 client.
-        </p>
-        <a
-          href="/mockup"
-          className="mt-5 inline-block rounded-lg border-2 px-4 py-2 text-sm font-semibold transition hover:brightness-110"
-          style={{
-            backgroundColor: '#8c5e2b',
-            borderColor: '#deb25b',
-            color: '#fff7e6',
-          }}
-        >
-          Open 9-Battlefield Tabletop Mockup
-        </a>
+        <div className="pkst-codex-inner flex min-h-[620px] lg:aspect-[16/9] lg:min-h-0 flex-col overflow-hidden rounded-[12px]">
+          <header className="pkst-wood-header flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[#f8e7c2]">
+            <div className="flex items-center gap-3">
+              <h1 className="text-xl font-bold tracking-wide text-[#fae8bc]">Pokestone</h1>
+              <span className="rounded-full border border-[#c99538]/70 bg-[#2d180a]/75 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#f1cb73]">
+                Non-Commercial Fan-Game
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span
+                className="rounded-lg border border-[#b58330] bg-[#2c1709] px-3 py-1 text-xs font-semibold text-[#f7dca0]"
+                data-testid="hall-trainer-badge"
+              >
+                {auth.account.nickname} · {starterOption?.displayLabel ?? auth.account.starter_class}
+              </span>
+              <button
+                type="button"
+                data-testid="logout-button"
+                onClick={() => logoutTrainer()}
+                className="pkst-secondary-button cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-bold"
+              >
+                Log Out
+              </button>
+            </div>
+          </header>
+
+          <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
+            <div className="pkst-parchment-well flex max-w-2xl flex-col items-center rounded-2xl p-6">
+              {starterOption && (
+                <div className="pkst-spotlight-pedestal flex h-36 w-36 items-center justify-center rounded-full p-2.5">
+                  <img
+                    src={starterOption.hero.assets.officialArtworkRegular}
+                    alt={starterOption.hero.pokemonName}
+                    className="h-28 w-28 object-contain"
+                  />
+                </div>
+              )}
+              <h2 className="mt-4 text-2xl font-bold text-[#2b1a0e]">
+                Welcome to the League Tavern, {auth.account.nickname}!
+              </h2>
+              <p className="mt-1.5 text-sm text-[#55381c]">
+                Starter Class:{' '}
+                <strong>
+                  {starterOption
+                    ? `${starterOption.hero.trainerName} & ${starterOption.hero.pokemonName} (${starterOption.displayLabel})`
+                    : auth.account.starter_class}
+                </strong>
+              </p>
+
+              <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs font-bold">
+                <span
+                  className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 text-[#472c12]"
+                  data-testid="hall-welcome-packs"
+                >
+                  Welcome Packs Ready: {auth.account.welcome_packs_remaining}
+                </span>
+                <span className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 text-[#472c12]">
+                  Gold: {auth.account.gold}
+                </span>
+                <span
+                  className="rounded-lg border border-[#a98144] bg-[#f8efd9] px-3.5 py-2 font-mono text-[#5e4123]"
+                  data-testid="hall-public-id"
+                >
+                  ID: {auth.account.public_id}
+                </span>
+              </div>
+            </div>
+          </main>
+
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#b89458] bg-[#e3c998]/85 px-5 py-2 text-[11px] text-[#4b3119]">
+            <p>
+              <strong>Non-Commercial Fan-Game:</strong> Pokémon is a trademark of Nintendo,
+              Creatures Inc., and GAME FREAK Inc.
+            </p>
+            <p className="flex items-center gap-2 font-semibold">
+              <span>Open Assets:</span>
+              <a
+                href={assetManifest.attribution.models3d}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#6e3a0c] underline underline-offset-2"
+              >
+                Pokemon-3D-api/assets
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href={assetManifest.attribution.sprites2d}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#6e3a0c] underline underline-offset-2"
+              >
+                PokeAPI/sprites
+              </a>
+            </p>
+          </footer>
+        </div>
       </div>
-    </main>
+    </div>
   );
 }
