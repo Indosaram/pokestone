@@ -3,11 +3,17 @@
 //! This crate is intentionally pure Rust (no async runtime, HTTP, or database dependencies)
 //! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
 
+pub mod engine;
 pub mod events;
 pub mod rng;
 pub mod type_chart;
 pub mod types;
 
+pub use engine::{
+    builtin_token_defs, the_coin_card_def, DeadMinion, DeathrattleEffect, GameEngine,
+    HERO_POWER_COST, MAX_SECRETS, THE_COIN_CARD_ID, TOKEN_PICHU_ID, TOKEN_POISON_DAGGER_ID,
+    TOKEN_WATER_TOTEM_ID,
+};
 pub use events::{EventQueue, GameEvent};
 pub use rng::DeterministicRng;
 pub use type_chart::{apply_type_damage, effectiveness, Effectiveness, TYPE_CHART};
