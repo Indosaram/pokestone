@@ -92,3 +92,24 @@ CREATE TABLE IF NOT EXISTS quests (
 );
 
 CREATE INDEX IF NOT EXISTS idx_quests_account_id ON quests(account_id);
+
+CREATE TABLE IF NOT EXISTS match_reward_settlements (
+    match_id TEXT NOT NULL,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL,
+    won INTEGER NOT NULL,
+    turns_played INTEGER NOT NULL,
+    duration_secs INTEGER NOT NULL,
+    eligible INTEGER NOT NULL,
+    match_gold INTEGER NOT NULL DEFAULT 0,
+    quest_gold INTEGER NOT NULL DEFAULT 0,
+    total_gold_awarded INTEGER NOT NULL DEFAULT 0,
+    new_gold_balance INTEGER NOT NULL DEFAULT 0,
+    settlement_json TEXT NOT NULL,
+    settled_at INTEGER NOT NULL,
+    PRIMARY KEY (match_id, account_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_match_reward_settlements_account_id
+    ON match_reward_settlements(account_id);
+

@@ -565,6 +565,7 @@ async fn turn_timer_emits_rope_warning_auto_ends_turn_and_auto_concedes_after_tw
         max_consecutive_afk_turns: 2,
         ai_step_delay: Duration::ZERO,
         auth_handshake_timeout: Duration::from_secs(5),
+        ..MatchConfig::default()
     };
     let srv = spawn_test_server(fast_config).await;
     let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Brock", "steel_rock").await;
@@ -822,6 +823,7 @@ async fn ai_match_rearms_turn_timer_and_tracks_afk_after_ai_turn() {
         max_consecutive_afk_turns: 2,
         ai_step_delay: Duration::ZERO,
         auth_handshake_timeout: Duration::from_secs(5),
+        ..MatchConfig::default()
     };
     let srv = spawn_test_server(fast_config).await;
     let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Gary", "fire").await;
