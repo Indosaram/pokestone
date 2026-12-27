@@ -4,8 +4,10 @@
 //! so it can be shared cleanly by the online server, fuzzers, and optional WASM builds.
 
 pub mod cards;
+pub mod damage;
 pub mod engine;
 pub mod events;
+pub mod keywords;
 pub mod rng;
 pub mod type_chart;
 pub mod types;
@@ -15,12 +17,23 @@ pub use cards::{
     CardAssetMeta, CardDatabase, CardEffect, CardEntry, DeckEntry, DeckError, EffectOutcome,
     HeroClassMeta, HeroPowerDef, HeroPowerEffect, OwnedCollection, SecretTrigger, DECK_SIZE,
 };
+pub use damage::{
+    apply_aoe_damage, apply_damage, apply_healing, calculate_damage, consume_type_burst_charge,
+    ensure_type_burst_available, target_pokemon_type, DamageModifiers, DamageOutcome,
+};
 pub use engine::{
     builtin_token_defs, the_coin_card_def, DeadMinion, DeathrattleEffect, GameEngine,
     HERO_POWER_COST, MAX_SECRETS, THE_COIN_CARD_ID, TOKEN_PICHU_ID, TOKEN_POISON_DAGGER_ID,
     TOKEN_WATER_TOTEM_ID,
 };
 pub use events::{EventQueue, GameEvent};
+pub use keywords::{
+    apply_overload, board_has_active_taunt, build_discover_options, can_hero_attack_now,
+    can_minion_attack_now, freeze_target, has_active_taunt, is_combo_active,
+    is_minion_targetable_by, misdirection_candidates, pick_misdirection_target,
+    refresh_overload_on_turn_start, silence_minion, thaw_frozen_characters_at_turn_end,
+    total_spell_damage, validate_attack_target, validate_choose_one_index, SecretBehavior,
+};
 pub use rng::DeterministicRng;
 pub use type_chart::{apply_type_damage, effectiveness, Effectiveness, TYPE_CHART};
 pub use types::{
