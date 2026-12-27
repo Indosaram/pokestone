@@ -1,4 +1,5 @@
-//! WebSocket endpoint (`GET /ws`) with mandatory first-frame session-token auth handshake.
+//! WebSocket endpoint (`GET /ws`) with mandatory first-frame session-token auth handshake,
+//! automatic active-match reconnect resume, and `GET /api/matches/active`.
 //!
 //! Security invariants:
 //! - Credentials (`session_token`, `secret_key`, `token`, `pkst_`) are NEVER accepted in URL query strings.
@@ -9,17 +10,18 @@
 pub mod lobby;
 pub mod match_actor;
 pub mod protocol;
+pub mod redaction;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::{StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use crate::auth::authenticate_session_token;
+use crate::auth::{authenticate_bearer, authenticate_session_token, AuthError};
 use crate::ws::protocol::{ClientMessage, ServerMessage};
 use crate::AppState;
 
@@ -30,6 +32,22 @@ pub use match_actor::MatchConfig;
 struct QueryAuthErrorBody {
     error: &'static str,
     message: &'static str,
+}
+
+/// Response payload for `GET /api/matches/active`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveMatchResponse {
+    pub active_match_id: Option<String>,
+}
+
+/// `GET /api/matches/active` (authenticated): returns the caller's active match ID, if any.
+pub async fn active_match_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ActiveMatchResponse>, AuthError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let active_match_id = state.lobby.active_match_for_account(account.id);
+    Ok(Json(ActiveMatchResponse { active_match_id }))
 }
 
 /// Checks if a URL query string attempts to pass credentials in the query string.
@@ -150,7 +168,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         }
     };
 
-    // Step 2: Set up outbound writer task and send Authenticated ack.
+    // Step 2: Set up outbound writer task and send Authenticated ack (with any active_match_id).
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<ServerMessage>();
     let writer_task = tokio::spawn(async move {
         while let Some(msg) = out_rx.recv().await {
@@ -164,11 +182,20 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         let _ = ws_tx.send(Message::Close(None)).await;
     });
 
+    let conn_id = state.lobby.alloc_conn_id();
+    let active_match_id = state.lobby.active_match_for_account(account.id);
+
     let _ = out_tx.send(ServerMessage::Authenticated {
         account: account.clone(),
+        active_match_id: active_match_id.clone(),
     });
 
-    let conn_id = state.lobby.alloc_conn_id();
+    // Automatically re-attach to an active match if this account has one in progress.
+    if let Some(ref mid) = active_match_id {
+        state
+            .lobby
+            .reconnect_match(conn_id, account.id, Some(mid.as_str()), &out_tx);
+    }
 
     // Step 3: Authenticated command loop.
     while let Some(next_item) = ws_rx.next().await {
@@ -197,6 +224,14 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             "Connection is already authenticated.",
                         ));
                     }
+                    ClientMessage::Reconnect { match_id } => {
+                        state.lobby.reconnect_match(
+                            conn_id,
+                            account.id,
+                            match_id.as_deref(),
+                            &out_tx,
+                        );
+                    }
                     ClientMessage::CreateRoom {
                         deck_id,
                         board_theme,
@@ -209,7 +244,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     ClientMessage::JoinRoom { room_code, deck_id } => {
                         state
                             .lobby
-                            .join_room(&state, &account, &room_code, deck_id, &out_tx)
+                            .join_room(&state, conn_id, &account, &room_code, deck_id, &out_tx)
                             .await;
                     }
                     ClientMessage::CancelRoom { room_code } => {
@@ -243,6 +278,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             .lobby
                             .start_ai_match(
                                 &state,
+                                conn_id,
                                 &account,
                                 deck_id,
                                 board_theme,
@@ -272,7 +308,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         }
     }
 
-    state.lobby.handle_disconnect(conn_id);
+    state.lobby.handle_disconnect(conn_id, account.id);
     drop(out_tx);
     let _ = writer_task.await;
 }

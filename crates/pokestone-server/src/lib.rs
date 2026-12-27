@@ -23,7 +23,7 @@ use crate::decks::{
 };
 use crate::economy::economy_status_handler;
 use crate::gacha::{open_pack_handler, open_welcome_pack_handler};
-use crate::ws::{ws_handler, Lobby, MatchConfig};
+use crate::ws::{active_match_handler, ws_handler, Lobby, MatchConfig};
 
 /// Server configuration parameters (configurable for tests and production).
 #[derive(Debug, Clone)]
@@ -78,6 +78,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
     Router::new()
         .route("/health", get(health_handler))
         .route("/ws", get(ws_handler))
+        .route("/api/matches/active", get(active_match_handler))
         .route("/api/auth/register", post(register_handler))
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/me", get(me_handler))

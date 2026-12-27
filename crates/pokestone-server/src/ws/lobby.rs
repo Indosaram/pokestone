@@ -1,5 +1,5 @@
 //! WebSocket lobby manager supporting Room Code PvP, FIFO Quick Match, AI Match hosting,
-//! and routing of in-match `game_action` frames to per-match `tokio` actors.
+//! active-match reconnect routing, and per-match `tokio` actor lifecycle.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +44,7 @@ struct LobbyInner {
     rooms: HashMap<String, WaitingRoom>,
     quick_match_queue: VecDeque<QueuedPlayer>,
     active_matches: HashMap<String, mpsc::UnboundedSender<MatchCommand>>,
+    account_matches: HashMap<i64, String>,
 }
 
 /// Thread-safe shared lobby & matchmaking state.
@@ -62,17 +63,85 @@ impl Lobby {
         self.next_conn_id.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    /// Removes a completed match actor from the routing table.
+    /// Returns the active `match_id` for `account_id`, if any.
+    pub fn active_match_for_account(&self, account_id: i64) -> Option<String> {
+        let inner = self.lock_inner();
+        let match_id = inner.account_matches.get(&account_id)?;
+        if inner.active_matches.contains_key(match_id) {
+            Some(match_id.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Removes a completed match actor from the routing table and account index.
     pub fn remove_match(&self, match_id: &str) {
         let mut inner = self.lock_inner();
         inner.active_matches.remove(match_id);
+        inner.account_matches.retain(|_, mid| mid != match_id);
     }
 
-    /// Cleans up waiting rooms and queue entries owned by a disconnected socket.
-    pub fn handle_disconnect(&self, conn_id: u64) {
-        let mut inner = self.lock_inner();
-        inner.rooms.retain(|_, room| room.host_conn_id != conn_id);
-        inner.quick_match_queue.retain(|q| q.conn_id != conn_id);
+    /// Cleans up waiting rooms and queue entries owned by a disconnected socket,
+    /// and notifies any active match actor so the per-seat reconnect grace timer starts.
+    pub fn handle_disconnect(&self, conn_id: u64, account_id: i64) {
+        let active_match_tx = {
+            let mut inner = self.lock_inner();
+            inner.rooms.retain(|_, room| room.host_conn_id != conn_id);
+            inner.quick_match_queue.retain(|q| q.conn_id != conn_id);
+            inner
+                .account_matches
+                .get(&account_id)
+                .and_then(|mid| inner.active_matches.get(mid).cloned())
+        };
+
+        if let Some(match_tx) = active_match_tx {
+            let _ = match_tx.send(MatchCommand::PlayerDisconnected {
+                account_id,
+                conn_id,
+            });
+        }
+    }
+
+    /// Re-attaches a reconnecting socket to an active match actor.
+    pub fn reconnect_match(
+        &self,
+        conn_id: u64,
+        account_id: i64,
+        requested_match_id: Option<&str>,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) -> bool {
+        let target_tx = {
+            let inner = self.lock_inner();
+            let resolved_id = match requested_match_id {
+                Some(id) => Some(id.to_string()),
+                None => inner.account_matches.get(&account_id).cloned(),
+            };
+            resolved_id.and_then(|mid| inner.active_matches.get(&mid).cloned())
+        };
+
+        let Some(match_tx) = target_tx else {
+            let _ = tx.send(ServerMessage::error(
+                "match_not_found",
+                "No active match found to reconnect to.",
+            ));
+            return false;
+        };
+
+        if match_tx
+            .send(MatchCommand::PlayerReconnected {
+                account_id,
+                conn_id,
+                tx: tx.clone(),
+            })
+            .is_err()
+        {
+            let _ = tx.send(ServerMessage::error(
+                "match_ended",
+                "Match has already ended.",
+            ));
+            return false;
+        }
+        true
     }
 
     /// Handles `create_room { deck_id, board_theme }`.
@@ -159,6 +228,7 @@ impl Lobby {
     pub async fn join_room(
         &self,
         state: &AppState,
+        conn_id: u64,
         account: &AccountSummary,
         room_code: &str,
         deck_id: i64,
@@ -166,7 +236,9 @@ impl Lobby {
     ) {
         let normalized = room_code.trim().to_ascii_uppercase();
         if normalized.len() != ROOM_CODE_LEN
-            || !normalized.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            || !normalized
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         {
             let _ = tx.send(ServerMessage::error(
                 "room_not_found",
@@ -213,12 +285,14 @@ impl Lobby {
         };
 
         let p1 = MatchSeat::Human(HumanSeat {
+            conn_id: room.host_conn_id,
             account_id: room.host_account_id,
             nickname: room.host_nickname,
             deck: room.host_deck,
             tx: room.host_tx.clone(),
         });
         let p2 = MatchSeat::Human(HumanSeat {
+            conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck: joiner_deck,
@@ -226,7 +300,9 @@ impl Lobby {
         });
 
         if let Err(err) = self.launch_match(state, MatchMode::Pvp, room.board_theme, p1, p2) {
-            let _ = room.host_tx.send(ServerMessage::error("match_init_failed", err.clone()));
+            let _ = room
+                .host_tx
+                .send(ServerMessage::error("match_init_failed", err.clone()));
             let _ = tx.send(ServerMessage::error("match_init_failed", err));
         }
     }
@@ -293,12 +369,14 @@ impl Lobby {
                 theme
             };
             let p1 = MatchSeat::Human(HumanSeat {
+                conn_id: opp.conn_id,
                 account_id: opp.account_id,
                 nickname: opp.nickname,
                 deck: opp.deck,
                 tx: opp.tx.clone(),
             });
             let p2 = MatchSeat::Human(HumanSeat {
+                conn_id,
                 account_id: account.id,
                 nickname: account.nickname.clone(),
                 deck,
@@ -306,7 +384,9 @@ impl Lobby {
             });
 
             if let Err(err) = self.launch_match(state, MatchMode::Pvp, chosen_theme, p1, p2) {
-                let _ = opp.tx.send(ServerMessage::error("match_init_failed", err.clone()));
+                let _ = opp
+                    .tx
+                    .send(ServerMessage::error("match_init_failed", err.clone()));
                 let _ = tx.send(ServerMessage::error("match_init_failed", err));
             }
         }
@@ -324,9 +404,11 @@ impl Lobby {
     }
 
     /// Handles `start_ai_match { deck_id, board_theme, ai_class }`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_ai_match(
         &self,
         state: &AppState,
+        conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
         board_theme: Option<String>,
@@ -359,6 +441,7 @@ impl Lobby {
         let theme = normalize_board_theme(board_theme);
 
         let p1 = MatchSeat::Human(HumanSeat {
+            conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck,
@@ -418,6 +501,9 @@ impl Lobby {
         let match_id = generate_match_id();
         let seed = OsRng.next_u64();
 
+        let p1_acct = p1.human().map(|h| h.account_id);
+        let p2_acct = p2.human().map(|h| h.account_id);
+
         let cmd_tx = spawn_match_actor(
             match_id.clone(),
             mode,
@@ -426,11 +512,18 @@ impl Lobby {
             p1,
             p2,
             state.config.match_config,
+            state.db.clone(),
             self.clone(),
         )?;
 
         let mut inner = self.lock_inner();
         inner.active_matches.insert(match_id.clone(), cmd_tx);
+        if let Some(id) = p1_acct {
+            inner.account_matches.insert(id, match_id.clone());
+        }
+        if let Some(id) = p2_acct {
+            inner.account_matches.insert(id, match_id.clone());
+        }
         Ok(match_id)
     }
 
