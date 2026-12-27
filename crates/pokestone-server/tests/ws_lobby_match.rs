@@ -514,13 +514,17 @@ async fn ai_match_completes_mulligan_and_multi_turn_progression() {
                         break;
                     }
                     // Pick a legal non-concede action if available, or end turn.
+                    // Always resolve pending Discover choices first before playing cards or ending turn.
                     let chosen = valid_actions
                         .iter()
-                        .find(|va| {
-                            matches!(
-                                va.action,
-                                GameAction::PlayCard { .. } | GameAction::UseHeroPower { .. }
-                            )
+                        .find(|va| matches!(va.action, GameAction::ChooseDiscover { .. }))
+                        .or_else(|| {
+                            valid_actions.iter().find(|va| {
+                                matches!(
+                                    va.action,
+                                    GameAction::PlayCard { .. } | GameAction::UseHeroPower { .. }
+                                )
+                            })
                         })
                         .map(|va| va.action.clone())
                         .unwrap_or(GameAction::EndTurn {
@@ -807,5 +811,129 @@ async fn rejects_unauthenticated_frames_query_auth_invalid_token_and_invalid_roo
     match ws_recv_msg(&mut ws_ok).await {
         ServerMessage::Error { code, .. } => assert_eq!(code, "room_not_found"),
         other => panic!("expected room_not_found error frame, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn ai_match_rearms_turn_timer_and_tracks_afk_after_ai_turn() {
+    let fast_config = MatchConfig {
+        turn_duration: Duration::from_millis(220),
+        rope_warning_before_end: Duration::from_millis(80),
+        max_consecutive_afk_turns: 2,
+        ai_step_delay: Duration::ZERO,
+        auth_handshake_timeout: Duration::from_secs(5),
+    };
+    let srv = spawn_test_server(fast_config).await;
+    let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Gary", "fire").await;
+    let mut ws = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
+
+    ws_send_json(
+        &mut ws,
+        json!({
+            "type": "start_ai_match",
+            "deck_id": p1_deck.id,
+            "board_theme": "cerulean_gym",
+            "ai_class": "water"
+        }),
+    )
+    .await;
+
+    let match_id = match ws_recv_msg(&mut ws).await {
+        ServerMessage::MatchStarted { match_id, .. } => match_id,
+        other => panic!("expected MatchStarted for AI match, got {other:?}"),
+    };
+
+    // Drain AI mulligan update.
+    match ws_recv_msg(&mut ws).await {
+        ServerMessage::MatchUpdate { state, .. } => {
+            assert!(state.player(PlayerId::P2).mulligan_done);
+        }
+        other => panic!("expected AI mulligan MatchUpdate, got {other:?}"),
+    }
+
+    // Human submits mulligan.
+    ws_send_json(
+        &mut ws,
+        json!({
+            "type": "game_action",
+            "match_id": match_id,
+            "action": GameAction::Mulligan {
+                player: PlayerId::P1,
+                replace_indices: vec![]
+            }
+        }),
+    )
+    .await;
+
+    // Wait for the human's first Main-phase turn (AI may have gone first).
+    let first_human_turn = loop {
+        match ws_recv_msg(&mut ws).await {
+            ServerMessage::MatchUpdate { state, .. }
+                if state.phase == GamePhase::Main && state.active_player == PlayerId::P1 =>
+            {
+                break state.turn_number;
+            }
+            ServerMessage::MatchUpdate { .. } => {}
+            other => panic!("unexpected message before first human turn: {other:?}"),
+        }
+    };
+
+    // Human promptly ends turn 1; AI completes its turn and returns control to P1.
+    ws_send_json(
+        &mut ws,
+        json!({
+            "type": "game_action",
+            "match_id": match_id,
+            "action": GameAction::EndTurn {
+                player: PlayerId::P1
+            }
+        }),
+    )
+    .await;
+
+    // Wait for the human's second Main-phase turn after the AI finishes.
+    let second_human_turn = loop {
+        match ws_recv_msg(&mut ws).await {
+            ServerMessage::MatchUpdate { state, .. }
+                if state.phase == GamePhase::Main
+                    && state.active_player == PlayerId::P1
+                    && state.turn_number > first_human_turn =>
+            {
+                break state.turn_number;
+            }
+            ServerMessage::MatchUpdate { .. } => {}
+            other => panic!("unexpected message waiting for second human turn: {other:?}"),
+        }
+    };
+
+    // Human now goes AFK on turn 2: rope warning and AFK turn timeout MUST fire.
+    match ws_recv_msg(&mut ws).await {
+        ServerMessage::RopeWarning {
+            player,
+            turn_number,
+            remaining_ms,
+            ..
+        } => {
+            assert_eq!(player, PlayerId::P1);
+            assert_eq!(turn_number, second_human_turn);
+            assert_eq!(remaining_ms, 80);
+        }
+        other => panic!("expected RopeWarning on human's second turn in AI match, got {other:?}"),
+    }
+
+    match ws_recv_msg(&mut ws).await {
+        ServerMessage::TurnTimedOut {
+            player,
+            turn_number,
+            consecutive_afk_turns,
+            auto_conceded,
+            ..
+        } => {
+            assert_eq!(player, PlayerId::P1);
+            assert_eq!(turn_number, second_human_turn);
+            assert_eq!(consecutive_afk_turns, 1);
+            assert!(!auto_conceded);
+        }
+        other => panic!("expected TurnTimedOut on human's second turn in AI match, got {other:?}"),
     }
 }

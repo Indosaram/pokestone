@@ -273,6 +273,7 @@ async fn run_match_actor(
 
                         let was_phase = engine.state.phase;
                         let was_active = engine.state.active_player;
+                        let was_turn_number = engine.state.turn_number;
                         let is_concede = matches!(action, GameAction::Concede { .. });
 
                         if let Err(err) = engine.apply_action(action) {
@@ -313,7 +314,8 @@ async fn run_match_actor(
                         }
 
                         let entered_main = was_phase != GamePhase::Main && engine.state.phase == GamePhase::Main;
-                        let turn_changed = engine.state.active_player != was_active;
+                        let turn_changed = engine.state.active_player != was_active
+                            || engine.state.turn_number != was_turn_number;
 
                         if entered_main || turn_changed {
                             acted_this_turn = false;
