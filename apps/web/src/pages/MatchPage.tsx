@@ -16,12 +16,6 @@ import { BOARD_THEMES, getBoardArtUrl, getBoardTheme, type BoardThemeId } from '
 import { AudioControl } from '../components/AudioControl';
 import { CardRowList } from '../components/CardRow';
 import { CardView, type CardViewData } from '../components/CardView';
-import {
-  applySpellDamageToText,
-  computeSpellDamageBreakdown,
-  extractSpellBaseDamage,
-  isSpellDamageBoostedCard,
-} from '../components/spellDamage';
 import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
 import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
@@ -49,6 +43,12 @@ import {
   type CardKeyword,
   type TypeDamagePreview,
 } from '../components/typeEffectiveness';
+import {
+  applySpellDamageToText,
+  computeSpellDamageBreakdown,
+  extractSpellBaseDamage,
+  isSpellDamageBoostedCard,
+} from '../components/spellDamage';
 import { abilityPulse, boardAmbience } from '../fx/effects';
 import type { FxEngine } from '../fx/fxEngine';
 import { prefersReducedMotion } from '../fx/FxSurface';
@@ -90,6 +90,7 @@ import {
   type PartnerEmoteKind,
   type PassiveEffect,
   type PlayerId,
+  type RopeState,
   type TargetRef,
   type ValidAction,
   type WeaponState,
@@ -1546,6 +1547,228 @@ function HeroMedallion({
   );
 }
 
+const ROPE_TOTAL_MS = 15_000;
+const ROPE_STAGE_LEFT = 254;
+const ROPE_STAGE_WIDTH = 722;
+const ROPE_STAGE_CENTER_Y = 358;
+const POKEBALL_DIAMETER_PX = 28;
+const POKEBALL_ROLL_TOTAL_DEG = (ROPE_STAGE_WIDTH / (Math.PI * POKEBALL_DIAMETER_PX)) * 360;
+
+type TurnTimerPhase = 'calm' | 'warn' | 'urgent';
+
+function getTurnTimerPhase(secondsLeft: number): TurnTimerPhase {
+  if (secondsLeft <= 5) return 'urgent';
+  if (secondsLeft <= 9) return 'warn';
+  return 'calm';
+}
+
+interface TurnRopeBarProps {
+  rope: RopeState;
+  ended: boolean;
+  audio: MatchAudioEngine;
+  fxRef: React.RefObject<FxEngine | null>;
+}
+
+/** Smooth 60fps Poké Ball energy rail rolling left-to-right into the End Turn button. */
+const TurnRopeBar: React.FC<TurnRopeBarProps> = ({ rope, ended, audio, fxRef }) => {
+  const totalMs = Math.max(ROPE_TOTAL_MS, rope.remainingMs);
+  const clipRef = useRef<HTMLDivElement | null>(null);
+  const energyRef = useRef<HTMLDivElement | null>(null);
+  const ballAnchorRef = useRef<HTMLDivElement | null>(null);
+  const rotorRef = useRef<HTMLSpanElement | null>(null);
+  const lastTickSecRef = useRef<number | null>(null);
+  const frozenRemainingRef = useRef<number | null>(null);
+
+  const liveRemaining = Math.max(0, rope.remainingMs - (Date.now() - rope.receivedAt));
+  if (ended) {
+    if (frozenRemainingRef.current === null) {
+      frozenRemainingRef.current = liveRemaining;
+    }
+  } else {
+    frozenRemainingRef.current = null;
+  }
+
+  const effectiveRemaining = frozenRemainingRef.current ?? liveRemaining;
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    Math.ceil(effectiveRemaining / 1000),
+  );
+
+  useEffect(() => {
+    lastTickSecRef.current = null;
+    const reduced = prefersReducedMotion();
+
+    const applyFrame = (now: number) => {
+      const remaining = ended
+        ? (frozenRemainingRef.current ?? Math.max(0, rope.remainingMs - (now - rope.receivedAt)))
+        : Math.max(0, rope.remainingMs - (now - rope.receivedAt));
+      const progress = Math.max(0, Math.min(1, remaining / totalMs));
+      const burnedFraction = 1 - progress;
+      const burnedPct = burnedFraction * 100;
+      const rollDeg = reduced ? 0 : burnedFraction * POKEBALL_ROLL_TOTAL_DEG;
+
+      if (clipRef.current) {
+        clipRef.current.style.transform = `translate3d(${burnedPct}%, 0, 0)`;
+      }
+      if (energyRef.current) {
+        energyRef.current.style.transform = `translate3d(${-burnedPct}%, 0, 0)`;
+      }
+      if (ballAnchorRef.current) {
+        ballAnchorRef.current.style.transform = `translate3d(${burnedPct}%, 0, 0)`;
+      }
+      if (rotorRef.current) {
+        rotorRef.current.style.transform = `rotate(${rollDeg}deg)`;
+      }
+
+      const sec = Math.ceil(remaining / 1000);
+      setSecondsLeft((prev) => (prev === sec ? prev : sec));
+      if (!ended && sec > 0 && sec <= 15 && sec !== lastTickSecRef.current) {
+        lastTickSecRef.current = sec;
+        audio.playRopeTick();
+      }
+      return { remaining, burnedFraction };
+    };
+
+    const first = applyFrame(Date.now());
+    if (ended || first.remaining <= 0) return;
+
+    let rafId: number | null = null;
+    let intervalId: number | null = null;
+    let lastEmitAt = 0;
+
+    if (reduced) {
+      intervalId = window.setInterval(() => {
+        if (applyFrame(Date.now()).remaining <= 0 && intervalId !== null) {
+          window.clearInterval(intervalId);
+          intervalId = null;
+        }
+      }, 250);
+    } else {
+      const tick = () => {
+        const now = Date.now();
+        const { remaining, burnedFraction } = applyFrame(now);
+
+        if (remaining > 0 && now - lastEmitAt >= 75) {
+          lastEmitAt = now;
+          const fx = fxRef.current;
+          if (fx) {
+            const tipX = ROPE_STAGE_LEFT + burnedFraction * ROPE_STAGE_WIDTH;
+            const sec = Math.ceil(remaining / 1000);
+            const phase = getTurnTimerPhase(sec);
+            const [coreColor, endColor] =
+              phase === 'urgent'
+                ? ['#ffe2d6', '#ff3526']
+                : phase === 'warn'
+                  ? ['#fff8c4', '#f5a623']
+                  : ['#e2ffd2', '#3fd66a'];
+            const angle = Math.PI + (Math.random() - 0.5) * 1.15;
+            const speed = (phase === 'urgent' ? 120 : 75) + Math.random() * 85;
+            fx.emit({
+              shape: phase === 'urgent' ? 'streak' : 'star',
+              x: tipX - 6,
+              y: ROPE_STAGE_CENTER_Y + (Math.random() - 0.5) * 8,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 18,
+              gravity: phase === 'urgent' ? 140 : 40,
+              drag: 2.6,
+              align: phase === 'urgent',
+              life: 0.28 + Math.random() * 0.22,
+              size: phase === 'urgent' ? 16 : 11,
+              endSize: 3,
+              stretch: phase === 'urgent' ? 0.16 : 1,
+              rot: Math.random() * Math.PI * 2,
+              spin: phase === 'urgent' ? 0 : (Math.random() - 0.5) * 5,
+              color: coreColor,
+              endColor,
+              alpha: 0.9,
+              fadeIn: 0.06,
+            });
+          }
+        }
+
+        if (remaining > 0) {
+          rafId = window.requestAnimationFrame(tick);
+        } else {
+          rafId = null;
+        }
+      };
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [audio, ended, fxRef, rope, totalMs]);
+
+  const progress = Math.max(0, Math.min(1, effectiveRemaining / totalMs));
+  const burnedFraction = 1 - progress;
+  const burnedPct = burnedFraction * 100;
+  const rollDeg = prefersReducedMotion() ? 0 : burnedFraction * POKEBALL_ROLL_TOTAL_DEG;
+  const phase = getTurnTimerPhase(secondsLeft);
+
+  return (
+    <div
+      data-testid="turn-rope-bar"
+      role="status"
+      data-phase={phase}
+      data-urgent={secondsLeft > 0 && secondsLeft <= 5 ? 'true' : 'false'}
+      data-extinguished={secondsLeft <= 0 ? 'true' : 'false'}
+      className="pkst-rope absolute left-[254px] top-[352px] z-27 w-[722px]"
+    >
+      <div className="pkst-rope__track" aria-hidden="true">
+        <div
+          ref={clipRef}
+          className="pkst-rope__clip"
+          style={{ transform: `translate3d(${burnedPct}%, 0, 0)` }}
+        >
+          <div
+            ref={energyRef}
+            className="pkst-rope__energy"
+            style={{ transform: `translate3d(${-burnedPct}%, 0, 0)` }}
+          >
+            <span className="pkst-rope__sheen" />
+          </div>
+          <span className="pkst-rope__lead-glow" />
+        </div>
+      </div>
+      <div
+        ref={ballAnchorRef}
+        className="pkst-rope-ball-anchor"
+        style={{ transform: `translate3d(${burnedPct}%, 0, 0)` }}
+        aria-hidden="true"
+      >
+        <span className="pkst-rope-ball-wrap">
+          <span className="pkst-rope-ball-aura" />
+          <span className="pkst-rope-ball-shadow" />
+          <span className="pkst-rope-glint pkst-rope-glint--1" />
+          <span className="pkst-rope-glint pkst-rope-glint--2" />
+          <span className="pkst-rope-glint pkst-rope-glint--3" />
+          <span className="pkst-rope-ball">
+            <span
+              ref={rotorRef}
+              className="pkst-rope-ball__rotor"
+              style={{ transform: `rotate(${rollDeg}deg)` }}
+            >
+              <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                <path d="M0 14 A14 14 0 0 1 28 14 Z" fill="#dc2d22" />
+                <path d="M0 14 A14 14 0 0 0 28 14 Z" fill="#f7f4eb" />
+                <rect x="0" y="12" width="28" height="4" fill="#1e1714" />
+                <circle cx="14" cy="14" r="5.5" fill="#1e1714" />
+                <circle cx="14" cy="14" r="3.6" fill="#d8e1e8" />
+              </svg>
+            </span>
+            <span className="pkst-rope-ball__gloss" />
+            <span className="pkst-rope-ball__led" />
+          </span>
+        </span>
+      </div>
+      <span className="pk-title pkst-rope__label absolute -top-[36px] right-[18px] text-[19px]">
+        {t('Rope: {0}s', secondsLeft)}
+      </span>
+    </div>
+  );
+};
+
 export const MatchPage: React.FC<MatchPageProps> = ({
   match: live,
   client = matchClient,
@@ -1856,7 +2079,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
   const [aimPoint, setAimPoint] = useState<ScreenPoint | null>(null);
   const [impactCallout, setImpactCallout] = useState<ImpactCallout | null>(null);
-  const [ropeRemainingMs, setRopeRemainingMs] = useState<number | null>(null);
   const [graceSeconds, setGraceSeconds] = useState(0);
   const [toyToast, setToyToast] = useState<string | null>(null);
 
@@ -1901,7 +2123,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const lastProcessedUpdateRef = useRef<number>(0);
   const endedSoundPlayedRef = useRef<string | null>(null);
   const matchStartSoundPlayedRef = useRef<string | null>(null);
-  const lastRopeTickSecRef = useRef<number | null>(null);
 
   // Reset per-match UI state when matchId changes
   useEffect(() => {
@@ -1917,7 +2138,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     setHoveredOverlayCard(null);
     setDragState(null);
     setAimPoint(null);
-    setHoveredTarget(null);
     heroPowerDragRef.current = null;
     typeGuardDragRef.current = null;
     attackDragRef.current = null;
@@ -1973,34 +2193,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
   const isHighTension =
     !match.ended &&
-    (viewer.hero.hp <= 12 || opponent.hero.hp <= 12 || ropeRemainingMs !== null);
+    (viewer.hero.hp <= 12 || opponent.hero.hp <= 12 || match.rope !== null);
 
   useEffect(() => {
     audio.setBattleIntensity(isHighTension);
   }, [audio, isHighTension]);
-
-  // Burning 15s Turn Rope countdown ticker + urgent tick cue
-  useEffect(() => {
-    if (!match.rope) {
-      setRopeRemainingMs(null);
-      lastRopeTickSecRef.current = null;
-      return;
-    }
-    const update = () => {
-      if (!match.rope) return;
-      const elapsed = Date.now() - match.rope.receivedAt;
-      const remaining = Math.max(0, match.rope.remainingMs - elapsed);
-      setRopeRemainingMs(remaining);
-      const sec = Math.ceil(remaining / 1000);
-      if (sec > 0 && sec <= 15 && sec !== lastRopeTickSecRef.current && !match.ended) {
-        lastRopeTickSecRef.current = sec;
-        audio.playRopeTick();
-      }
-    };
-    update();
-    const timer = window.setInterval(update, 200);
-    return () => window.clearInterval(timer);
-  }, [audio, match.ended, match.rope]);
 
   // Seconds the opponent has left to come back
   useEffect(() => {
@@ -2403,13 +2600,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
   const viewerSpellDamageBreakdown = useMemo(
     () => computeSpellDamageBreakdown(viewer),
-    [viewer],
+    [viewer.active_passives, viewer.board],
   );
   const viewerSpellDamage = viewerSpellDamageBreakdown.total;
 
   const opponentSpellDamageBreakdown = useMemo(
     () => computeSpellDamageBreakdown(opponent),
-    [opponent],
+    [opponent.active_passives, opponent.board],
   );
   const opponentSpellDamage = opponentSpellDamageBreakdown.total;
 
@@ -2443,7 +2640,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         evolveReadyCost,
       };
     });
-  }, [isYourTurn, match.validActions, viewer, viewerSpellDamage]);
+  }, [
+    isYourTurn,
+    match.validActions,
+    viewer,
+    viewerSpellDamage,
+  ]);
 
   // Valid targets for the currently selected card / attacker / hero power
   const validTargets = useMemo<TargetRef[]>(() => {
@@ -3868,9 +4070,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     }
   }, [audio, discoverKey, match.ended]);
 
-  const ropePercent =
-    ropeRemainingMs !== null ? Math.max(0, Math.min(100, (ropeRemainingMs / 15_000) * 100)) : 0;
-
   const hoveredDamagePreview = useMemo(() => {
     if (!hoveredTarget) return null;
     if ('Hero' in hoveredTarget) {
@@ -3950,6 +4149,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         playable: false,
         comboActive: false,
         spellDamageBonus: 0,
+        evolveReadyCost: undefined as number | undefined,
         notes,
         caption: null as string | null,
       };
@@ -4040,6 +4240,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           playable: false,
           comboActive: false,
           spellDamageBonus: 0,
+          evolveReadyCost: undefined as number | undefined,
           notes,
           caption: null as string | null,
         };
@@ -4073,6 +4274,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           playable: false,
           comboActive: false,
           spellDamageBonus: 0,
+          evolveReadyCost: undefined as number | undefined,
           notes,
           caption: null as string | null,
         };
@@ -4098,6 +4300,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         playable: false,
         comboActive: false,
         spellDamageBonus: 0,
+        evolveReadyCost: undefined as number | undefined,
         notes,
         caption: hoveredHistoryCard.detail,
       };
@@ -4573,12 +4776,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             })}
           </div>
 
-          {match.rope && ropeRemainingMs !== null && (
-            <div data-testid="turn-rope-bar" role="status" className="pkst-rope absolute left-[250px] top-[353px] z-27 w-[730px]">
-              <div className="pkst-rope__cord" style={{ width: `${ropePercent}%` }} />
-              <span className="pkst-rope-spark" style={{ left: `${ropePercent}%` }} />
-              <span className="pk-title absolute -top-[30px] right-[56px] text-[19px]">{t('Rope: {0}s', Math.ceil(ropeRemainingMs / 1000))}</span>
-            </div>
+          {match.rope && (
+            <TurnRopeBar
+              rope={match.rope}
+              ended={Boolean(match.ended)}
+              audio={audio}
+              fxRef={fxRef}
+            />
           )}
 
           {/* PLAYER 7-SLOT MINION ROW & PLAY-CARD DROP ZONE */}
@@ -5447,11 +5651,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   playable={battleInspector.playable}
                   comboActive={battleInspector.comboActive}
                   spellDamageBonus={battleInspector.spellDamageBonus}
-                  evolveReadyCost={
-                    'evolveReadyCost' in battleInspector
-                      ? battleInspector.evolveReadyCost
-                      : undefined
-                  }
+                  evolveReadyCost={battleInspector.evolveReadyCost}
                   size="xl"
                   hoverable={false}
                   disableKeywordTooltip
