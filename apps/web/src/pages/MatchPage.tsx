@@ -33,6 +33,7 @@ import { TargetingArrow } from '../components/TargetingArrow';
 import { TypeBurstGauge } from '../components/TypeBurstGauge';
 import { STAGE_HEIGHT, STAGE_WIDTH, useStageFit } from '../components/useStageFit';
 import {
+  KEYWORD_META,
   POKEMON_TYPE_META,
   calculateTypeDamage,
   type CardKeyword,
@@ -81,6 +82,7 @@ import {
   type PlayerId,
   type TargetRef,
   type ValidAction,
+  type WeaponState,
 } from '../state/matchClient';
 import { MULLIGAN_DEAL_MS, TableDirector } from './matchDirector';
 import { useMatchPlayback, type BattleSpeedMultiplier } from './useMatchPlayback';
@@ -296,6 +298,160 @@ function minionToTokenData(
   };
 }
 
+interface BattleTooltipNote {
+  id: string;
+  title: string;
+  description: string;
+}
+
+function collectCardKeywords(card: CardViewData): CardKeyword[] {
+  const seen = new Set<CardKeyword>();
+  const out: CardKeyword[] = [];
+  for (const kw of card.keywords ?? []) {
+    if (KNOWN_KEYWORDS.has(kw) && !seen.has(kw)) {
+      seen.add(kw);
+      out.push(kw);
+    }
+  }
+  if ((card.spellDamage ?? 0) > 0 && !seen.has('SpellDamage')) {
+    seen.add('SpellDamage');
+    out.push('SpellDamage');
+  }
+  return out;
+}
+
+function buildCardTooltipNotes(card: CardViewData): BattleTooltipNote[] {
+  return collectCardKeywords(card).map((kw) => ({
+    id: kw,
+    title: KEYWORD_META[kw].label,
+    description: KEYWORD_META[kw].description,
+  }));
+}
+
+function minionToCardViewData(m: MinionInstance): CardViewData {
+  const catalog = getCatalogCard(m.card_id);
+  const token = getTokenById(m.card_id);
+  const finish = m.finish === 'Golden' ? 'golden' : 'normal';
+  const liveKeywords = new Set<CardKeyword>(m.silenced ? [] : toCardKeywords(m.keywords));
+  if (!m.silenced && m.divine_shield) liveKeywords.add('DivineShield');
+  if (!m.silenced && m.stealth) liveKeywords.add('Stealth');
+  if (!m.silenced && m.spell_damage > 0) liveKeywords.add('SpellDamage');
+  if (m.frozen) liveKeywords.add('Freeze');
+
+  return {
+    cardId: m.card_id,
+    name: catalog?.name ?? token?.name ?? resolveCardName(m.card_id),
+    dexId: catalog?.dexId ?? token?.dexId ?? 25,
+    heroClass: catalog?.heroClass ?? token?.heroClass ?? 'Neutral',
+    pokemonType: m.pokemon_type,
+    kind: 'Minion',
+    rarity: catalog?.rarity ?? 'Common',
+    finish,
+    cost: catalog?.cost ?? 1,
+    attack: m.attack,
+    health: m.health,
+    keywords: Array.from(liveKeywords),
+    spellDamage: m.silenced ? 0 : m.spell_damage,
+    text: catalog?.text ?? '',
+  };
+}
+
+function buildMinionTooltipNotes(m: MinionInstance, isWild: boolean): BattleTooltipNote[] {
+  const seen = new Set<string>();
+  const notes: BattleTooltipNote[] = [];
+  const pushKeyword = (kw: CardKeyword) => {
+    if (seen.has(kw)) return;
+    seen.add(kw);
+    notes.push({
+      id: kw,
+      title: KEYWORD_META[kw].label,
+      description: KEYWORD_META[kw].description,
+    });
+  };
+
+  if (m.silenced) {
+    pushKeyword('Silence');
+  } else {
+    for (const kw of toCardKeywords(m.keywords)) {
+      pushKeyword(kw);
+    }
+    if (m.divine_shield) pushKeyword('DivineShield');
+    if (m.stealth) pushKeyword('Stealth');
+    if (m.spell_damage > 0) pushKeyword('SpellDamage');
+  }
+  if (m.frozen) pushKeyword('Freeze');
+  if (m.type_guard) {
+    notes.push({
+      id: 'TypeGuard',
+      title: t('Type Guard'),
+      description: t('Type Guard Active'),
+    });
+  }
+  if (isWild) {
+    notes.push({
+      id: 'Wild',
+      title: t('WILD'),
+      description: t('Wild Pokémon — throw a Poké Ball to capture!'),
+    });
+  }
+  return notes;
+}
+
+function weaponToCardViewData(w: WeaponState): CardViewData {
+  const catalog = getCatalogCard(w.card_id);
+  const keywords = toCardKeywords(w.keywords);
+  return {
+    cardId: w.card_id,
+    name: catalog?.name ?? resolveCardName(w.card_id),
+    dexId: catalog?.dexId ?? 0,
+    heroClass: catalog?.heroClass ?? 'Neutral',
+    pokemonType: w.pokemon_type,
+    kind: 'Weapon',
+    rarity: catalog?.rarity ?? 'Common',
+    finish: 'normal',
+    cost: catalog?.cost ?? 1,
+    attack: w.attack,
+    health: w.durability,
+    keywords: keywords.length > 0 ? keywords : (catalog?.keywords ?? []),
+    text: catalog?.text ?? '',
+  };
+}
+
+function clampStage(value: number, min: number, max: number): number {
+  if (max < min) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function measureElementInStage(
+  stageEl: HTMLElement | null,
+  el: HTMLElement | null,
+  fallback: { cx: number; cy: number; halfW: number; halfH: number },
+): { cx: number; cy: number; halfW: number; halfH: number } {
+  if (!stageEl || !el) return fallback;
+  const sr = stageEl.getBoundingClientRect();
+  const er = el.getBoundingClientRect();
+  if (sr.width <= 0 || sr.height <= 0 || er.width <= 0 || er.height <= 0) {
+    return fallback;
+  }
+  const turned = sr.height > sr.width;
+  const px = er.left + er.width / 2;
+  const py = er.top + er.height / 2;
+  if (turned) {
+    return {
+      cx: ((py - sr.top) / sr.height) * STAGE_WIDTH,
+      cy: ((sr.right - px) / sr.width) * STAGE_HEIGHT,
+      halfW: ((er.height / sr.height) * STAGE_WIDTH) / 2,
+      halfH: ((er.width / sr.width) * STAGE_HEIGHT) / 2,
+    };
+  }
+  return {
+    cx: ((px - sr.left) / sr.width) * STAGE_WIDTH,
+    cy: ((py - sr.top) / sr.height) * STAGE_HEIGHT,
+    halfW: ((er.width / sr.width) * STAGE_WIDTH) / 2,
+    halfH: ((er.height / sr.height) * STAGE_HEIGHT) / 2,
+  };
+}
+
 function parseChooseOneOptions(text: string): [string, string] {
   const match = text.match(/(?:Choose One|선택):\s*(.+?)(?:;\s*or|\. 또는)\s*(.+?)\.?$/i);
   if (match) {
@@ -317,6 +473,7 @@ interface ActionHistoryEntry {
   id: string;
   icon: GameIconName;
   artwork?: string;
+  cardId?: string;
   label: string;
   detail: string;
   tone: 'play' | 'combat' | 'burst' | 'neutral';
@@ -409,6 +566,7 @@ function formatGameEvent(
       id: `ev-${index}-bounce`,
       icon: 'card',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: resolveCardName(p.card_id),
       detail: t('{0} returned to hand', who(p.owner)),
       tone: 'play',
@@ -420,6 +578,7 @@ function formatGameEvent(
     return {
       id: `ev-${index}-countered`,
       icon: 'secret',
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: t('Spell countered'),
       detail: `${who(p.caster)}: ${resolveCardName(p.card_id)}`,
       tone: 'burst',
@@ -437,6 +596,7 @@ function formatGameEvent(
       id: `ev-${index}-play`,
       icon: 'card',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: `${resolveCardName(p.card_id)}`,
       detail: t('{0} played ({1} Mana){2}', who(p.player), p.cost_paid, p.type_burst_used ? t(' · Burst') : ''),
       tone: p.type_burst_used ? 'burst' : 'play',
@@ -449,6 +609,7 @@ function formatGameEvent(
       id: `ev-${index}-evolve`,
       icon: 'impact',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: t('{0} evolved', resolveCardName(p.from_card_id)),
       detail: t('Became {0}', resolveCardName(p.card_id)),
       tone: 'play',
@@ -461,6 +622,7 @@ function formatGameEvent(
       id: `ev-${index}-ability`,
       icon: 'power',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: resolveCardName(p.card_id),
       detail: t('{0}\'s ability triggered', who(p.owner)),
       tone: 'play',
@@ -525,6 +687,7 @@ function formatGameEvent(
       id: `ev-${index}-die`,
       icon: 'skull',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: t('{0} fell', resolveCardName(p.card_id)),
       detail: t('{0}\'s minion defeated', who(p.owner)),
       tone: 'neutral',
@@ -537,6 +700,7 @@ function formatGameEvent(
       id: `ev-${index}-secret`,
       icon: 'secret',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: t('Secret: {0}', resolveCardName(p.card_id)),
       detail: t('{0}\'s Secret triggered', who(p.owner)),
       tone: 'play',
@@ -554,6 +718,7 @@ function formatGameEvent(
       id: `ev-${index}-caught`,
       icon: 'star',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: p.shiny ? t('Shiny {0} Caught!', name) : t('{0} Caught!', name),
       detail: t('{0} captured a Pokémon for collection & run!', who(p.player)),
       tone: 'burst',
@@ -569,6 +734,7 @@ function formatGameEvent(
       id: `ev-${index}-catch-miss`,
       icon: 'impact',
       artwork: resolveCardArtwork(p.card_id),
+      cardId: p.card_id !== HIDDEN_CARD_ID ? p.card_id : undefined,
       label: t('{0} broke free!', resolveCardName(p.card_id)),
       detail: t('Catch rate was {0}% (dealt 1 damage)', p.catch_chance_pct),
       tone: 'combat',
@@ -885,14 +1051,20 @@ function DeckStack({
 function WeaponMedal({
   weapon,
   testId,
+  onMouseEnter,
+  onMouseLeave,
 }: {
   weapon: NonNullable<HeroState['weapon']>;
   testId: string;
+  onMouseEnter?: (e: React.MouseEvent<HTMLDivElement>) => void;
+  onMouseLeave?: () => void;
 }) {
   return (
     <div
       data-testid={testId}
       title={t('Weapon: {0} Attack, {1} Durability', weapon.attack, weapon.durability)}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       className="pk-medallion relative flex h-[74px] w-[74px] items-center justify-center"
       style={{ '--tone': '#5f6d7c', '--tone-light': '#c4d2de' } as React.CSSProperties}
     >
@@ -1474,6 +1646,22 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     options: [string, string];
   } | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<TargetRef | null>(null);
+  const [hoveredHandId, setHoveredHandId] = useState<string | null>(null);
+  const [hoveredHistoryCard, setHoveredHistoryCard] = useState<{
+    id: string;
+    cardId: string;
+    detail: string;
+    el: HTMLElement | null;
+  } | null>(null);
+  const [hoveredWeapon, setHoveredWeapon] = useState<{
+    side: 'player' | 'opponent';
+    el: HTMLElement | null;
+  } | null>(null);
+  const [hoveredOverlayCard, setHoveredOverlayCard] = useState<{
+    key: string;
+    card: CardViewData;
+    el: HTMLElement | null;
+  } | null>(null);
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
   const [impactCallout, setImpactCallout] = useState<ImpactCallout | null>(null);
   const [ropeRemainingMs, setRopeRemainingMs] = useState<number | null>(null);
@@ -1500,6 +1688,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     setSelection(null);
     setChooseOnePending(null);
     setTypeBurstActive(false);
+    setHoveredTarget(null);
+    setHoveredHandId(null);
+    setHoveredHistoryCard(null);
+    setHoveredWeapon(null);
+    setHoveredOverlayCard(null);
     setDragState(null);
     setImpactCallout(null);
     endedSoundPlayedRef.current = null;
@@ -2972,8 +3165,224 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       ? evolveBaseAt(dragState.handIndex, dragState.target)
       : undefined;
 
+  // Clear hover previews whenever dragging starts or the match ends
+  useEffect(() => {
+    if (dragState || match.ended) {
+      setHoveredHandId(null);
+      setHoveredHistoryCard(null);
+      setHoveredWeapon(null);
+      setHoveredOverlayCard(null);
+    }
+  }, [dragState, match.ended]);
+
   const isSelectingUntargetedCard =
     selection?.kind === 'card' && validTargets.length === 0;
+
+  const battleInspector = useMemo(() => {
+    if (match.ended || dragState) return null;
+
+    const CARD_W = 248;
+    const CARD_H = 362;
+    const TIP_W = 204;
+    const GAP = 12;
+    const PAD = 14;
+    const TOP_PAD = 46;
+    const BOTTOM_PAD = 24;
+    const estNotesHeight = (count: number) => Math.max(76, count * 92);
+
+    const hasModalOverlay = Boolean(
+      isMulliganPhase || mulliganStep === 'dealing' || pendingDiscover || chooseOnePending,
+    );
+
+    if (hoveredOverlayCard && hasModalOverlay) {
+      const overlayStillOpen =
+        (hoveredOverlayCard.key.startsWith('mulligan-') && (isMulliganPhase || mulliganStep === 'dealing')) ||
+        (hoveredOverlayCard.key.startsWith('discover-') && Boolean(pendingDiscover)) ||
+        (hoveredOverlayCard.key.startsWith('choose-') && Boolean(chooseOnePending));
+      if (!overlayStillOpen) return null;
+      const notes = buildCardTooltipNotes(hoveredOverlayCard.card);
+      if (notes.length === 0) return null;
+      const anchor = measureElementInStage(stageRef.current, hoveredOverlayCard.el, {
+        cx: STAGE_WIDTH / 2,
+        cy: STAGE_HEIGHT / 2,
+        halfW: 118,
+        halfH: 170,
+      });
+      const rightCandidate = anchor.cx + anchor.halfW + 14;
+      const fitsRight = rightCandidate + TIP_W <= STAGE_WIDTH - PAD;
+      const side: 'left' | 'right' = fitsRight ? 'right' : 'left';
+      const rawLeft = fitsRight ? rightCandidate : anchor.cx - anchor.halfW - 14 - TIP_W;
+      return {
+        source: 'overlay' as const,
+        side,
+        left: clampStage(rawLeft, PAD, STAGE_WIDTH - TIP_W - PAD),
+        top: clampStage(
+          anchor.cy - anchor.halfH,
+          PAD,
+          STAGE_HEIGHT - estNotesHeight(notes.length) - PAD,
+        ),
+        card: null as CardViewData | null,
+        playable: false,
+        comboActive: false,
+        notes,
+        caption: null as string | null,
+      };
+    }
+
+    if (hasModalOverlay) return null;
+
+    if (hoveredHandId && selection?.kind !== 'card') {
+      const entry = handEntries.find((h) => h.instanceId === hoveredHandId);
+      if (entry) {
+        const notes = buildCardTooltipNotes(entry.card);
+        const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const slotEl =
+          stageRef.current?.querySelector<HTMLElement>(
+            `[data-testid="hand-slot-${entry.instanceId}"]`,
+          ) ?? null;
+        const anchor = measureElementInStage(stageRef.current, slotEl, {
+          cx: STAGE_WIDTH / 2,
+          cy: 670,
+          halfW: 56,
+          halfH: 82,
+        });
+        const rawLeft = anchor.cx - CARD_W / 2;
+        return {
+          source: 'hand' as const,
+          side: 'right' as const,
+          left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
+          top: STAGE_HEIGHT - CARD_H - BOTTOM_PAD,
+          card: entry.card,
+          playable: Boolean(entry.playable),
+          comboActive: Boolean(entry.comboActive),
+          notes,
+          caption: null as string | null,
+        };
+      }
+    }
+
+    if (hoveredTarget && 'Minion' in hoveredTarget) {
+      if (selection?.kind === 'card' && evolveBases.includes(hoveredTarget.Minion)) {
+        return null;
+      }
+      const enemyMinion = opponent.board.find((m) => m.entity_id === hoveredTarget.Minion);
+      const friendlyMinion = enemyMinion
+        ? null
+        : viewer.board.find((m) => m.entity_id === hoveredTarget.Minion);
+      const minion = enemyMinion ?? friendlyMinion;
+      if (minion) {
+        const isWild =
+          Boolean(enemyMinion) && (match.state.wild_entity_ids ?? []).includes(minion.entity_id);
+        const card = minionToCardViewData(minion);
+        const notes = buildMinionTooltipNotes(minion, isWild);
+        const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const anchor = measureElementInStage(
+          stageRef.current,
+          minionRefs.current[minion.entity_id] ?? null,
+          {
+            cx: STAGE_WIDTH / 2,
+            cy: enemyMinion ? 282 : 426,
+            halfW: 56,
+            halfH: 69,
+          },
+        );
+        const rightCandidate = anchor.cx + anchor.halfW + 16;
+        const rawLeft =
+          rightCandidate + totalW <= STAGE_WIDTH - PAD
+            ? rightCandidate
+            : anchor.cx - anchor.halfW - 16 - totalW;
+        return {
+          source: 'board' as const,
+          side: 'right' as const,
+          left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
+          top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+          card,
+          playable: false,
+          comboActive: false,
+          notes,
+          caption: null as string | null,
+        };
+      }
+    }
+
+    if (hoveredWeapon) {
+      const weapon =
+        hoveredWeapon.side === 'opponent' ? opponent.hero.weapon : viewer.hero.weapon;
+      if (weapon) {
+        const card = weaponToCardViewData(weapon);
+        const notes = buildCardTooltipNotes(card);
+        const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const anchor = measureElementInStage(stageRef.current, hoveredWeapon.el, {
+          cx: hoveredWeapon.side === 'opponent' ? 515 : 470,
+          cy: hoveredWeapon.side === 'opponent' ? 119 : 545,
+          halfW: 37,
+          halfH: 37,
+        });
+        const rightCandidate = anchor.cx + anchor.halfW + 16;
+        const rawLeft =
+          rightCandidate + totalW <= STAGE_WIDTH - PAD
+            ? rightCandidate
+            : anchor.cx - anchor.halfW - 16 - totalW;
+        return {
+          source: 'weapon' as const,
+          side: 'right' as const,
+          left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
+          top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+          card,
+          playable: false,
+          comboActive: false,
+          notes,
+          caption: null as string | null,
+        };
+      }
+    }
+
+    if (hoveredHistoryCard && historyEntries.some((h) => h.id === hoveredHistoryCard.id)) {
+      const card = cardIdToViewData(hoveredHistoryCard.cardId);
+      const notes = buildCardTooltipNotes(card);
+      const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+      const anchor = measureElementInStage(stageRef.current, hoveredHistoryCard.el, {
+        cx: 219,
+        cy: 300,
+        halfW: 20,
+        halfH: 20,
+      });
+      return {
+        source: 'history' as const,
+        side: 'right' as const,
+        left: clampStage(256, PAD, STAGE_WIDTH - totalW - PAD),
+        top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+        card,
+        playable: false,
+        comboActive: false,
+        notes,
+        caption: hoveredHistoryCard.detail,
+      };
+    }
+
+    return null;
+  }, [
+    chooseOnePending,
+    dragState,
+    evolveBases,
+    handEntries,
+    historyEntries,
+    hoveredHandId,
+    hoveredHistoryCard,
+    hoveredOverlayCard,
+    hoveredTarget,
+    hoveredWeapon,
+    isMulliganPhase,
+    match.ended,
+    match.state.wild_entity_ids,
+    mulliganStep,
+    opponent.board,
+    opponent.hero.weapon,
+    pendingDiscover,
+    selection?.kind,
+    viewer.board,
+    viewer.hero.weapon,
+  ]);
 
   return (
     <div
@@ -3078,7 +3487,16 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
           {opponent.hero.weapon && (
             <div className="pointer-events-auto absolute left-[478px] top-[82px] z-26">
-              <WeaponMedal weapon={opponent.hero.weapon} testId="opponent-weapon-slot" />
+              <WeaponMedal
+                weapon={opponent.hero.weapon}
+                testId="opponent-weapon-slot"
+                onMouseEnter={(e) =>
+                  setHoveredWeapon({ side: 'opponent', el: e.currentTarget })
+                }
+                onMouseLeave={() =>
+                  setHoveredWeapon((prev) => (prev?.side === 'opponent' ? null : prev))
+                }
+              />
             </div>
           )}
 
@@ -3144,16 +3562,33 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 data-testid="action-history-item"
                 data-tone={entry.tone}
                 className="pkst-history-tile group"
+                onMouseEnter={(e) => {
+                  if (entry.cardId) {
+                    setHoveredHistoryCard({
+                      id: entry.id,
+                      cardId: entry.cardId,
+                      detail: entry.detail,
+                      el: e.currentTarget,
+                    });
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (entry.cardId) {
+                    setHoveredHistoryCard((prev) => (prev?.id === entry.id ? null : prev));
+                  }
+                }}
               >
                 {entry.artwork && <img src={entry.artwork} alt="" draggable={false} />}
                 <GameIcon
                   name={entry.icon}
                   className={entry.artwork ? 'absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 drop-shadow-[0_0_2px_#000]' : 'h-5 w-5'}
                 />
-                <span className="pkst-tip pk-paper left-[48px] top-0">
-                  <strong className="block font-[family-name:var(--pk-display)] text-[16px] font-normal">{entry.label}</strong>
-                  <span className="text-[15px] font-semibold leading-tight">{entry.detail}</span>
-                </span>
+                {!entry.cardId && (
+                  <span className="pkst-tip pk-paper left-[48px] top-0">
+                    <strong className="block font-[family-name:var(--pk-display)] text-[16px] font-normal">{entry.label}</strong>
+                    <span className="text-[15px] font-semibold leading-tight">{entry.detail}</span>
+                  </span>
+                )}
               </div>
             ))}
           </aside>
@@ -3387,7 +3822,16 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
           <div className="pointer-events-auto absolute right-[728px] top-[508px] z-29 flex items-center gap-3">
             {viewer.hero.weapon && (
-              <WeaponMedal weapon={viewer.hero.weapon} testId="player-weapon-slot" />
+              <WeaponMedal
+                weapon={viewer.hero.weapon}
+                testId="player-weapon-slot"
+                onMouseEnter={(e) =>
+                  setHoveredWeapon({ side: 'player', el: e.currentTarget })
+                }
+                onMouseLeave={() =>
+                  setHoveredWeapon((prev) => (prev?.side === 'player' ? null : prev))
+                }
+              />
             )}
 
             <TypeBurstGauge
@@ -3437,6 +3881,9 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
               draggingInstanceId={dragState?.instanceId ?? placing?.instanceId ?? null}
               cardSize="sm"
+              disableKeywordTooltip
+              externalHoverPreview
+              onCardHover={(entry) => setHoveredHandId(entry ? entry.instanceId : null)}
               onCardClick={(entry) => {
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
@@ -3711,8 +4158,20 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                           return next;
                         });
                       }}
+                      onMouseEnter={(e) =>
+                        setHoveredOverlayCard({
+                          key: `mulligan-${cardInst.entity_id}-${idx}`,
+                          card: view,
+                          el: e.currentTarget,
+                        })
+                      }
+                      onMouseLeave={() =>
+                        setHoveredOverlayCard((prev) =>
+                          prev?.key === `mulligan-${cardInst.entity_id}-${idx}` ? null : prev,
+                        )
+                      }
                     >
-                      <CardView card={view} size="lg" hoverable={false} />
+                      <CardView card={view} size="lg" hoverable={false} disableKeywordTooltip />
                       {marked && (
                         <div
                           data-testid={`mulligan-replace-badge-${idx}`}
@@ -3778,8 +4237,20 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                       }
                     }}
                     className="cursor-pointer rounded-2xl transition-transform hover:-translate-y-2"
+                    onMouseEnter={(e) =>
+                      setHoveredOverlayCard({
+                        key: `discover-${cardId}-${idx}`,
+                        card: cardIdToViewData(cardId),
+                        el: e.currentTarget,
+                      })
+                    }
+                    onMouseLeave={() =>
+                      setHoveredOverlayCard((prev) =>
+                        prev?.key === `discover-${cardId}-${idx}` ? null : prev,
+                      )
+                    }
                   >
-                    <CardView card={cardIdToViewData(cardId)} size="lg" hoverable={false} />
+                    <CardView card={cardIdToViewData(cardId)} size="lg" hoverable={false} disableKeywordTooltip />
                   </div>
                 ))}
               </div>
@@ -3794,7 +4265,22 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           >
               <h2 className="pk-ribbon">{t('{0}: Choose One', chooseOnePending.card.name)}</h2>
               <div className="flex items-center justify-center gap-8">
-                <CardView card={chooseOnePending.card} size="lg" hoverable={false} />
+                <div
+                  onMouseEnter={(e) =>
+                    setHoveredOverlayCard({
+                      key: `choose-${chooseOnePending.instanceId}`,
+                      card: chooseOnePending.card,
+                      el: e.currentTarget,
+                    })
+                  }
+                  onMouseLeave={() =>
+                    setHoveredOverlayCard((prev) =>
+                      prev?.key === `choose-${chooseOnePending.instanceId}` ? null : prev,
+                    )
+                  }
+                >
+                  <CardView card={chooseOnePending.card} size="lg" hoverable={false} disableKeywordTooltip />
+                </div>
                 {chooseOnePending.options.map((optText, optIdx) => (
                   <button
                     key={optIdx}
@@ -3835,6 +4321,50 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 }}
                 className="pk-btn pk-btn--stone"
               >{t('Cancel')}</button>
+          </div>
+        )}
+
+        {battleInspector && (
+          <div
+            data-testid="battle-card-inspector"
+            data-source={battleInspector.source}
+            data-side={battleInspector.side}
+            className="pkst-card-inspector"
+            style={{ left: battleInspector.left, top: battleInspector.top }}
+          >
+            {battleInspector.card && (
+              <div className="flex flex-col items-center gap-1.5">
+                {battleInspector.caption && (
+                  <span className="pk-paper px-2.5 py-1 text-[13px] font-bold leading-tight">
+                    {battleInspector.caption}
+                  </span>
+                )}
+                <CardView
+                  card={battleInspector.card}
+                  testId={`inspector-card-view-${battleInspector.card.cardId}`}
+                  playable={battleInspector.playable}
+                  comboActive={battleInspector.comboActive}
+                  size="xl"
+                  hoverable={false}
+                  disableKeywordTooltip
+                />
+              </div>
+            )}
+            {battleInspector.notes.length > 0 && (
+              <div className="pkst-card-inspector__tips">
+                {battleInspector.notes.map((note) => (
+                  <div
+                    key={note.id}
+                    role="tooltip"
+                    data-testid={`battle-keyword-tooltip-${note.id}`}
+                    className="pk-paper pkst-card-inspector__tip"
+                  >
+                    <strong className="pkst-card-inspector__tip-title">{note.title}</strong>
+                    <span className="pkst-card-inspector__tip-desc">{note.description}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -19,6 +19,9 @@ export interface HandArcProps {
   selectedInstanceId?: string | null;
   draggingInstanceId?: string | null;
   cardSize?: 'sm' | 'md' | 'lg';
+  disableKeywordTooltip?: boolean;
+  /** Keep hand slots stationary and hide the hovered slot while the parent renders an enlarged preview. */
+  externalHoverPreview?: boolean;
   onCardClick?: (entry: HandCardEntry, gesture?: GestureMeta) => void;
   onCardHover?: (entry: HandCardEntry | null) => void;
   onDragStart?: (entry: HandCardEntry, origin: ScreenPoint) => void;
@@ -32,6 +35,8 @@ export const HandArc: React.FC<HandArcProps> = ({
   selectedInstanceId = null,
   draggingInstanceId = null,
   cardSize = 'sm',
+  disableKeywordTooltip = false,
+  externalHoverPreview = false,
   onCardClick,
   onCardHover,
   onDragStart,
@@ -40,6 +45,7 @@ export const HandArc: React.FC<HandArcProps> = ({
   className = '',
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const hoveredIdRef = useRef<string | null>(null);
   const activeDragRef = useRef<{
     entry: HandCardEntry;
     startPoint: ScreenPoint;
@@ -122,7 +128,7 @@ export const HandArc: React.FC<HandArcProps> = ({
           const isSelected = selectedInstanceId === entry.instanceId;
           const isDragging = draggingInstanceId === entry.instanceId;
 
-          const transform = isHovered
+          const transform = isHovered && !externalHoverPreview
             ? `translate3d(0, -92px, 0) rotate(0deg) scale3d(1.8, 1.8, 1)`
             : isSelected
               ? `translate3d(0, -56px, 0) rotate(0deg) scale3d(1.2, 1.2, 1)`
@@ -137,9 +143,9 @@ export const HandArc: React.FC<HandArcProps> = ({
                 marginLeft: idx === 0 ? 0 : overlapPx,
                 transform,
                 zIndex: isHovered ? 80 : isSelected ? 65 : idx + 1,
-                opacity: isDragging ? 0 : 1,
+                opacity: isDragging || (externalHoverPreview && isHovered) ? 0 : 1,
                 transformOrigin: 'bottom center',
-                transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
+                transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 110ms ease',
               }}
             >
               <CardView
@@ -148,6 +154,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                 comboActive={entry.comboActive}
                 selected={isSelected}
                 hoverable={false}
+                disableKeywordTooltip={disableKeywordTooltip}
                 size={cardSize}
                 onClick={(_, e) => {
                   const gesture: GestureMeta = {
@@ -160,17 +167,23 @@ export const HandArc: React.FC<HandArcProps> = ({
                   onCardClick?.(entry, gesture);
                 }}
                 onMouseEnter={() => {
+                  hoveredIdRef.current = entry.instanceId;
                   setHoveredId(entry.instanceId);
                   onCardHover?.(entry);
                 }}
                 onMouseLeave={() => {
+                  if (hoveredIdRef.current === entry.instanceId) {
+                    hoveredIdRef.current = null;
+                    onCardHover?.(null);
+                  }
                   setHoveredId((prev) => (prev === entry.instanceId ? null : prev));
-                  onCardHover?.(null);
                 }}
                 onPointerDown={(_, e) => {
                   if (e.button !== 0) return;
                   // A touch has no hover: holding a card down is how it is read.
+                  hoveredIdRef.current = entry.instanceId;
                   setHoveredId(entry.instanceId);
+                  onCardHover?.(entry);
                   const rect = e.currentTarget.getBoundingClientRect();
                   activeDragRef.current = {
                     entry,

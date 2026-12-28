@@ -763,4 +763,99 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('0/30');
     expect(screen.getByTestId('player-hero-medallion-hp-fill')).toHaveStyle({ transform: 'scaleX(0)' });
   });
+
+  it('shows enlarged xl card preview and right-side keyword descriptions when hovering board minions, hand cards, action history, and Mulligan cards', () => {
+    const { client } = createMockClient();
+    const match = createMockMatch({
+      eventLog: [
+        {
+          CardPlayed: {
+            player: 'P2',
+            card_id: 'esper_03', // Ice Beam (Freeze)
+            cost_paid: 2,
+          },
+        },
+      ],
+    });
+    match.state.players[0].board[0].type_guard = true;
+    match.state.players[0].hand = [
+      { entity_id: 101, card_id: 'esper_13', finish: 'Normal', cost: 6, owner: 'P1' }, // Reuniclus: Taunt + Battlecry
+      { entity_id: 102, card_id: 'esper_05', finish: 'Normal', cost: 2, owner: 'P1' }, // Calm Mind: no keywords
+    ];
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    const { rerender } = render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    // 1. Hovering an enemy minion on the board renders enlarged xl CardView preview + right-side keyword tooltips
+    const enemyMinion = screen.getByTestId('minion-token-301');
+    fireEvent.mouseEnter(enemyMinion);
+    const enemyInspector = screen.getByTestId('battle-card-inspector');
+    expect(enemyInspector).toHaveAttribute('data-source', 'board');
+    expect(enemyInspector).toHaveAttribute('data-side', 'right');
+    expect(screen.getByTestId('inspector-card-view-grass_03')).toHaveStyle({ width: '248px', height: '362px' });
+    expect(screen.getByTestId('battle-keyword-tooltip-Taunt')).toBeInTheDocument();
+    expect(screen.getByTestId('battle-keyword-tooltip-DivineShield')).toBeInTheDocument();
+    fireEvent.mouseLeave(enemyMinion);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+
+    // 2. Hovering a friendly minion with Type Guard shows enlarged xl card preview + Charge & TypeGuard tooltips
+    const friendlyMinion = screen.getByTestId('minion-token-201');
+    fireEvent.mouseEnter(friendlyMinion);
+    expect(screen.getByTestId('battle-card-inspector')).toHaveAttribute('data-source', 'board');
+    expect(screen.getByTestId('inspector-card-view-fire_01')).toHaveStyle({ width: '248px', height: '362px' });
+    expect(screen.getByTestId('battle-keyword-tooltip-Charge')).toBeInTheDocument();
+    expect(screen.getByTestId('battle-keyword-tooltip-TypeGuard')).toBeInTheDocument();
+    fireEvent.mouseLeave(friendlyMinion);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+
+    // 3a. Hovering a hand card with keywords displays enlarged xl card + right-side keyword tooltips and hides resting slot
+    const handCard = screen.getByTestId('card-view-esper_13');
+    const handSlot = screen.getByTestId('hand-slot-hand-101');
+    fireEvent.mouseEnter(handCard);
+    expect(screen.getByTestId('battle-card-inspector')).toHaveAttribute('data-source', 'hand');
+    expect(screen.getByTestId('battle-card-inspector')).toHaveAttribute('data-side', 'right');
+    expect(screen.getByTestId('inspector-card-view-esper_13')).toHaveStyle({ width: '248px', height: '362px' });
+    expect(handSlot.style.opacity).toBe('0');
+    expect(screen.getByTestId('battle-keyword-tooltip-Taunt')).toBeInTheDocument();
+    expect(screen.getByTestId('battle-keyword-tooltip-Battlecry')).toBeInTheDocument();
+    fireEvent.mouseEnter(handCard.querySelector('[data-testid="keyword-chip-Taunt"]')!);
+    expect(screen.queryByTestId('keyword-tooltip-Taunt')).not.toBeInTheDocument();
+    fireEvent.mouseLeave(handCard);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+    expect(handSlot.style.opacity).toBe('1');
+
+    // 3b. Hovering a hand card WITHOUT keywords still displays the enlarged xl card preview
+    const plainHandCard = screen.getByTestId('card-view-esper_05');
+    fireEvent.mouseEnter(plainHandCard);
+    expect(screen.getByTestId('battle-card-inspector')).toHaveAttribute('data-source', 'hand');
+    expect(screen.getByTestId('inspector-card-view-esper_05')).toHaveStyle({ width: '248px', height: '362px' });
+    fireEvent.mouseLeave(plainHandCard);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+
+    // 4. Hovering a card tile in the Action History rail renders enlarged xl card preview + Freeze tooltip
+    const historyItem = screen.getByTestId('action-history-item');
+    fireEvent.mouseEnter(historyItem);
+    const historyInspector = screen.getByTestId('battle-card-inspector');
+    expect(historyInspector).toHaveAttribute('data-source', 'history');
+    expect(screen.getByTestId('inspector-card-view-esper_03')).toHaveStyle({ width: '248px', height: '362px' });
+    expect(screen.getByTestId('battle-keyword-tooltip-Freeze')).toBeInTheDocument();
+    fireEvent.mouseLeave(historyItem);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+
+    // 5. Hovering a card during Mulligan displays its keyword tooltips
+    const mulliganMatch = createMockMatch();
+    mulliganMatch.state.phase = 'Mulligan';
+    mulliganMatch.state.players[0].mulligan_done = false;
+    mulliganMatch.state.players[0].hand = [
+      { entity_id: 101, card_id: 'esper_13', finish: 'Normal', cost: 6, owner: 'P1' },
+    ];
+    rerender(<MatchPage match={mulliganMatch} client={client} audio={silentAudio} />);
+    const mulliganCard = screen.getByTestId('mulligan-card-0');
+    fireEvent.mouseEnter(mulliganCard);
+    expect(screen.getByTestId('battle-card-inspector')).toHaveAttribute('data-source', 'overlay');
+    expect(screen.getByTestId('battle-keyword-tooltip-Taunt')).toBeInTheDocument();
+    expect(screen.getByTestId('battle-keyword-tooltip-Battlecry')).toBeInTheDocument();
+    fireEvent.mouseLeave(mulliganCard);
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+  });
 });

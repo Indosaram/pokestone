@@ -43,7 +43,11 @@ export interface CardViewProps {
   comboActive?: boolean;
   selected?: boolean;
   hoverable?: boolean;
-  size?: 'sm' | 'md' | 'lg';
+  /** Suppresses the built-in inline keyword chip tooltip when a parent inspector renders tooltips. */
+  disableKeywordTooltip?: boolean;
+  /** Optional override for data-testid (defaults to `card-view-${card.cardId}`). */
+  testId?: string;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
   style?: React.CSSProperties;
   onClick?: (card: CardViewData, e: React.MouseEvent<HTMLDivElement>) => void;
@@ -60,6 +64,7 @@ const SIZE_MAP = {
   sm: { width: 152, height: 222 },
   md: { width: 184, height: 268 },
   lg: { width: 216, height: 314 },
+  xl: { width: 248, height: 362 },
 } as const;
 
 const RARITY_STYLES: Record<Rarity, { core: string; highlight: string; shadow: string }> = {
@@ -129,6 +134,8 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   comboActive = false,
   selected = false,
   hoverable = true,
+  disableKeywordTooltip = false,
+  testId,
   size = 'md',
   className = '',
   style,
@@ -175,7 +182,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
 
   return (
     <div
-      data-testid={`card-view-${card.cardId}`}
+      data-testid={testId ?? `card-view-${card.cardId}`}
       data-card-id={card.cardId}
       data-finish={card.finish}
       data-rarity={card.rarity}
@@ -356,7 +363,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
       </div>
 
       {/* Hearthstone Parchment Keyword Tooltip */}
-      {hoveredKeyword && (
+      {!disableKeywordTooltip && hoveredKeyword && (
         <div
           role="tooltip"
           data-testid={`keyword-tooltip-${hoveredKeyword}`}
