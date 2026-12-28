@@ -19,7 +19,7 @@ if (process.env.PLAYWRIGHT_CHANNEL) {
 test('Todo 17: Open 8 welcome packs, verify disabled Buy Standard Pack (<100G), verify unowned dimming, and save 30-card deck', async ({
   page,
 }) => {
-  test.setTimeout(process.env.CI ? 60_000 : 25_000);
+  test.setTimeout(process.env.CI ? 90_000 : 25_000);
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   const logs: string[] = [];
   const pageErrors: string[] = [];

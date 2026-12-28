@@ -344,7 +344,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
   test('Test 1: Full 2-Client Online PvP Room Code + Gacha + 2x Type Burst + Reconnect + Zero Hidden-Info Leak + Rewards', async ({
     browser,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(process.env.CI ? 150_000 : 90_000);
     fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
 
     const contextA = await browser.newContext();

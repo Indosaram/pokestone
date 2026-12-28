@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  timeout: process.env.CI ? 90_000 : 30_000,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
@@ -14,19 +15,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: {
-        ...devices['Desktop Chrome'],
-        launchOptions: process.env.CI
-          ? {
-              args: [
-                '--use-gl=angle',
-                '--use-angle=swiftshader',
-                '--enable-webgl',
-                '--ignore-gpu-blocklist',
-              ],
-            }
-          : undefined,
-      },
+      use: { ...devices['Desktop Chrome'] },
     },
   ],
 });

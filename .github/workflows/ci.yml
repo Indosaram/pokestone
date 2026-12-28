@@ -16,6 +16,7 @@ on:
           - postgres
           - web
           - e2e
+          - license
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
       inputs.suite == 'e2e'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -56,7 +57,7 @@ jobs:
         run: cargo build --bin pokestone-server
 
       - name: Upload pokestone-server binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pokestone-server-bin
           path: target/debug/pokestone-server
@@ -85,7 +86,7 @@ jobs:
           --health-retries 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -110,7 +111,7 @@ jobs:
         working-directory: apps/web
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -139,10 +140,10 @@ jobs:
       inputs.suite == 'e2e'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download pokestone-server binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pokestone-server-bin
           path: target/debug
@@ -161,7 +162,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
@@ -188,7 +189,7 @@ jobs:
 
       - name: Upload core E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-core-results
           path: apps/web/test-results
@@ -205,10 +206,10 @@ jobs:
       inputs.suite == 'e2e'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download pokestone-server binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pokestone-server-bin
           path: target/debug
@@ -227,7 +228,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
@@ -247,17 +248,31 @@ jobs:
 
       - name: Upload full-suite E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-full-suite-results
           path: apps/web/test-results
           if-no-files-found: ignore
           retention-days: 7
 
+  reuse-lint:
+    name: REUSE License Compliance
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'license'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: REUSE Compliance Check
+        uses: fsfe/reuse-action@v6
+
   ci-summary:
     name: All Tests Passed
     runs-on: ubuntu-latest
-    needs: [rust-tests, postgres-smoke, web-tests, e2e-core, e2e-full-suite]
+    needs: [rust-tests, postgres-smoke, web-tests, e2e-core, e2e-full-suite, reuse-lint]
     if: always()
     steps:
       - name: Check all executed test jobs
@@ -267,13 +282,15 @@ jobs:
           WEB_RESULT: ${{ needs.web-tests.result }}
           E2E_CORE_RESULT: ${{ needs.e2e-core.result }}
           E2E_FULL_RESULT: ${{ needs.e2e-full-suite.result }}
+          REUSE_RESULT: ${{ needs.reuse-lint.result }}
         run: |
           for pair in \
             "rust-tests:$RUST_RESULT" \
             "postgres-smoke:$POSTGRES_RESULT" \
             "web-tests:$WEB_RESULT" \
             "e2e-core:$E2E_CORE_RESULT" \
-            "e2e-full-suite:$E2E_FULL_RESULT"; do
+            "e2e-full-suite:$E2E_FULL_RESULT" \
+            "reuse-lint:$REUSE_RESULT"; do
             name="${pair%%:*}"
             res="${pair#*:}"
             echo "$name: $res"
