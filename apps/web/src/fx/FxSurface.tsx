@@ -23,7 +23,7 @@ export function FxSurface({ onReady, className = '' }: FxSurfaceProps) {
     const canvas = canvasRef.current;
     if (!canvas || typeof WebGL2RenderingContext === 'undefined' || prefersReducedMotion()) return;
     const context = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true });
-    if (!context) return;
+    if (!context || context.isContextLost()) return;
 
     const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true });
     renderer.setClearColor(0x000000, FX_CLEAR_ALPHA);
@@ -57,7 +57,11 @@ export function FxSurface({ onReady, className = '' }: FxSurfaceProps) {
       observer.disconnect();
       fx.dispose();
       renderer.dispose();
-      renderer.forceContextLoss();
+      queueMicrotask(() => {
+        if (!canvas.isConnected) {
+          renderer.forceContextLoss();
+        }
+      });
     };
   }, []);
 
