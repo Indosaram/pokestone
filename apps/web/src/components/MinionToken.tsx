@@ -52,7 +52,7 @@ export interface MinionTokenProps {
   onPointerDown?: (minion: MinionTokenData, e: React.PointerEvent<HTMLDivElement>) => void;
   onMouseEnter?: (minion: MinionTokenData) => void;
   onMouseLeave?: (minion: MinionTokenData) => void;
-  onClick?: (minion: MinionTokenData) => void;
+  onClick?: (minion: MinionTokenData, e: React.MouseEvent<HTMLDivElement>) => void;
   className?: string;
 }
 
@@ -177,7 +177,7 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       onPointerDown={(e) => onPointerDown?.(minion, e)}
       onMouseEnter={() => onMouseEnter?.(minion)}
       onMouseLeave={() => onMouseLeave?.(minion)}
-      onClick={() => onClick?.(minion)}
+      onClick={(e) => onClick?.(minion, e)}
     >
       {/* Grounded elliptical battlefield cast shadow on sandstone floor */}
       <div

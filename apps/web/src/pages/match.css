@@ -4,6 +4,11 @@
   background: #0c0704;
 }
 
+.pkst-match-shell[data-targeting='true'],
+.pkst-match-shell[data-targeting='true'] * {
+  cursor: none !important;
+}
+
 .pkst-match-surround {
   position: absolute;
   inset: -40px;

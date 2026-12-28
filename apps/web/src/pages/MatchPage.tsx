@@ -782,7 +782,7 @@ type ActiveSelection =
 const MULLIGAN_AWAY_MS = 520;
 
 interface ActiveDragState {
-  mode: 'play' | 'attack';
+  mode: 'play' | 'attack' | 'hero_power' | 'type_guard';
   origin: ScreenPoint;
   target: ScreenPoint;
   handIndex?: number;
@@ -1232,7 +1232,7 @@ function HeroMedallion({
   targeted: boolean;
   canAttack?: boolean;
   damagePreview?: TypeDamagePreview | null;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -1260,7 +1260,11 @@ function HeroMedallion({
       onMouseLeave={onMouseLeave}
       className={[
         'pkst-hero-arch relative flex h-[116px] w-[108px] shrink-0 select-none items-center justify-center',
-        targetable || canAttack ? 'cursor-pointer' : 'cursor-default',
+        canAttack
+          ? 'cursor-grab touch-none active:cursor-grabbing'
+          : targetable
+            ? 'cursor-pointer'
+            : 'cursor-default',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -1663,18 +1667,49 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     el: HTMLElement | null;
   } | null>(null);
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
+  const [aimPoint, setAimPoint] = useState<ScreenPoint | null>(null);
   const [impactCallout, setImpactCallout] = useState<ImpactCallout | null>(null);
   const [ropeRemainingMs, setRopeRemainingMs] = useState<number | null>(null);
   const [graceSeconds, setGraceSeconds] = useState(0);
   const [toyToast, setToyToast] = useState<string | null>(null);
 
   const boardDropRef = useRef<HTMLDivElement | null>(null);
+  const heroPowerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const typeGuardButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastPointerRef = useRef<ScreenPoint | null>(null);
+  const heroPowerDragRef = useRef<{
+    origin: ScreenPoint;
+    started: boolean;
+    startedAt: number;
+    pointerSamples: number;
+    pointerType: string;
+    isTrusted: boolean;
+  } | null>(null);
+  const typeGuardDragRef = useRef<{
+    origin: ScreenPoint;
+    started: boolean;
+    startedAt: number;
+    pointerSamples: number;
+    pointerType: string;
+    isTrusted: boolean;
+  } | null>(null);
+  const suppressHeroPowerClickRef = useRef(false);
+  const suppressTypeGuardClickRef = useRef(false);
+  const suppressAttackClickRef = useRef<TargetRef | null>(null);
+  const suppressContextMenuRef = useRef(false);
+  const hasActiveTargetingRef = useRef(false);
+  hasActiveTargetingRef.current = Boolean(selection || dragState);
   const attackDragRef = useRef<{
     attacker: TargetRef;
+    sourceEl: HTMLElement | null;
     attackPower: number;
     pokemonType: PokemonType;
     origin: ScreenPoint;
     started: boolean;
+    startedAt: number;
+    pointerSamples: number;
+    pointerType: string;
+    isTrusted: boolean;
   } | null>(null);
   const lastProcessedUpdateRef = useRef<number>(0);
   const endedSoundPlayedRef = useRef<string | null>(null);
@@ -1694,6 +1729,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     setHoveredWeapon(null);
     setHoveredOverlayCard(null);
     setDragState(null);
+    setAimPoint(null);
+    setHoveredTarget(null);
+    heroPowerDragRef.current = null;
+    typeGuardDragRef.current = null;
+    attackDragRef.current = null;
+    suppressHeroPowerClickRef.current = false;
+    suppressTypeGuardClickRef.current = false;
+    suppressAttackClickRef.current = null;
     setImpactCallout(null);
     endedSoundPlayedRef.current = null;
   }, [match.matchId]);
@@ -1711,6 +1754,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       setSelection(null);
       setChooseOnePending(null);
       setDragState(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
+      heroPowerDragRef.current = null;
+      typeGuardDragRef.current = null;
+      attackDragRef.current = null;
+      suppressHeroPowerClickRef.current = false;
+      suppressTypeGuardClickRef.current = false;
+      suppressAttackClickRef.current = null;
     }
   }, [isYourTurn]);
 
@@ -2132,6 +2183,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         attacker: dragState.attacker,
       });
     }
+    if (dragState?.mode === 'hero_power') {
+      return validTargetsFor(match.validActions, { kind: 'hero_power' });
+    }
+    if (dragState?.mode === 'type_guard') {
+      return validTargetsFor(match.validActions, { kind: 'type_guard' });
+    }
     if (!selection) return [];
     if (selection.kind === 'card' && selection.onto !== undefined) {
       return validTargetsFor(match.validActions, {
@@ -2225,6 +2282,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       if (useBurst) setTypeBurstActive(false);
       setSelection(null);
       setChooseOnePending(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
       return true;
     },
     [client, match.validActions, match.yourPlayerId, typeBurstActive, viewer.hero.type_burst_charges],
@@ -2251,6 +2310,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         setTypeBurstActive(false);
       }
       setSelection(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
       return sent;
     },
     [canBurstForAction, client, match.yourPlayerId],
@@ -2277,15 +2338,61 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         setTypeBurstActive(false);
       }
       setSelection(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
       return sent;
     },
     [canBurstForAction, client, match.yourPlayerId],
   );
 
+  const getElementCenter = (el: Element | null | undefined): ScreenPoint | null => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+
+  const pointFromEvent = (
+    e?: { clientX: number; clientY: number } | null,
+    fallback?: ScreenPoint | null,
+  ): ScreenPoint | null => {
+    if (e && (e.clientX !== 0 || e.clientY !== 0)) {
+      return { x: e.clientX, y: e.clientY };
+    }
+    return lastPointerRef.current ?? fallback ?? null;
+  };
+
+  const cancelAllTargeting = useCallback(
+    (playSound = true) => {
+      const wasActive =
+        hasActiveTargetingRef.current ||
+        Boolean(heroPowerDragRef.current?.started) ||
+        Boolean(typeGuardDragRef.current?.started) ||
+        Boolean(attackDragRef.current?.started);
+      hasActiveTargetingRef.current = false;
+      heroPowerDragRef.current = null;
+      typeGuardDragRef.current = null;
+      attackDragRef.current = null;
+      suppressHeroPowerClickRef.current = false;
+      suppressTypeGuardClickRef.current = false;
+      suppressAttackClickRef.current = null;
+      setDragState(null);
+      setSelection(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
+      if (playSound && wasActive) audio.playUiClick();
+    },
+    [audio],
+  );
+
   // Begin playing a card from hand (handles Choose One, Targeted, or Non-Targeted)
   const beginPlayHandIndex = useCallback(
-    (handIndex: number, entry: HandCardEntry, immediateIfUntargeted: boolean) => {
-      if (!isYourTurn || !entry.playable) return;
+    (
+      handIndex: number,
+      entry: HandCardEntry,
+      immediateIfUntargeted: boolean,
+      pointerEvent?: { clientX: number; clientY: number } | null,
+    ): 'choose_one' | 'targeted' | 'untargeted' | 'played' | 'none' => {
+      if (!isYourTurn || !entry.playable) return 'none';
       const playActions = match.validActions.filter(
         (va): va is ValidAction & { action: { PlayCard: Extract<ValidAction['action'], { PlayCard: unknown }>['PlayCard'] } } =>
           'PlayCard' in va.action && va.action.PlayCard.hand_index === handIndex,
@@ -2299,7 +2406,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           card: entry.card,
           chooseOneIndex: null,
         });
-        return;
+        setAimPoint(null);
+        return 'untargeted';
       }
 
       // Check for Choose One (multiple distinct choose_one_index values)
@@ -2318,7 +2426,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           options: parseChooseOneOptions(entry.card.text),
         });
         setSelection(null);
-        return;
+        setAimPoint(null);
+        return 'choose_one';
       }
 
       const targets = validTargetsFor(match.validActions, {
@@ -2326,6 +2435,9 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         handIndex,
       });
       if (targets.length > 0) {
+        const slotEl = stageRef.current?.querySelector(
+          `[data-testid="hand-slot-${entry.instanceId}"]`,
+        );
         setSelection({
           kind: 'card',
           handIndex,
@@ -2333,20 +2445,23 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           card: entry.card,
           chooseOneIndex: null,
         });
-        return;
+        setAimPoint(pointFromEvent(pointerEvent, getElementCenter(slotEl)));
+        return 'targeted';
       }
 
       if (immediateIfUntargeted) {
         dispatchPlayCard(handIndex, null, null);
-      } else {
-        setSelection({
-          kind: 'card',
-          handIndex,
-          instanceId: entry.instanceId,
-          card: entry.card,
-          chooseOneIndex: null,
-        });
+        return 'played';
       }
+      setSelection({
+        kind: 'card',
+        handIndex,
+        instanceId: entry.instanceId,
+        card: entry.card,
+        chooseOneIndex: null,
+      });
+      setAimPoint(null);
+      return 'untargeted';
     },
     [audio, dispatchPlayCard, isYourTurn, match.validActions],
   );
@@ -2380,13 +2495,20 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       });
       if (useBurst) setTypeBurstActive(false);
       setSelection(null);
+      setAimPoint(null);
+      setHoveredTarget(null);
     },
     [client, match.validActions, typeBurstActive, viewer.hero.type_burst_charges],
   );
 
   // Evolve at once, or ask for the Battlecry target first
   const beginEvolve = useCallback(
-    (handIndex: number, entry: { instanceId: string; card: CardViewData }, onto: number) => {
+    (
+      handIndex: number,
+      entry: { instanceId: string; card: CardViewData },
+      onto: number,
+      point?: ScreenPoint | null,
+    ) => {
       const targets = validTargetsFor(match.validActions, { kind: 'evolve', handIndex, onto });
       if (targets.length === 0) {
         dispatchEvolve(handIndex, onto, null);
@@ -2400,14 +2522,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         chooseOneIndex: null,
         onto,
       });
+      setAimPoint(point ?? lastPointerRef.current ?? getElementCenter(minionRefs.current[onto]));
     },
     [dispatchEvolve, match.validActions],
   );
 
-  // Handle clicking a target (minion or hero)
+  // Handle clicking a target (minion or hero); returns true when a valid target consumed the click.
   const handleTargetClick = useCallback(
-    (target: TargetRef) => {
-      if (!selection || !isTargetValid(target)) return;
+    (target: TargetRef): boolean => {
+      if (!selection || !isTargetValid(target)) return false;
       if (selection.kind === 'attacker') {
         dispatchAttack(selection.attacker, target);
       } else if (selection.kind === 'card' && selection.onto !== undefined) {
@@ -2426,7 +2549,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           },
         });
         setSelection(null);
+        setAimPoint(null);
+        setHoveredTarget(null);
       }
+      return true;
     },
     [audio, beginEvolve, client, dispatchAttack, dispatchEvolve, dispatchHeroPower, dispatchPlayCard, evolveBases, isTargetValid, match.yourPlayerId, selection],
   );
@@ -2435,25 +2561,50 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     matchInputTelemetry.resetTurn();
   }, [match.state.turn_number, match.state.active_player, match.matchId]);
 
-  // Global pointer tracking for drag-to-attack from friendly minions / hero
+  const findTargetAtPoint = useCallback(
+    (allowed: readonly TargetRef[], point: ScreenPoint): TargetRef | null => {
+      let bestTarget: TargetRef | null = null;
+      let bestDistSq = Number.POSITIVE_INFINITY;
+      for (const candidate of allowed) {
+        const el =
+          'Hero' in candidate
+            ? heroRefs.current[candidate.Hero]
+            : minionRefs.current[candidate.Minion];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (
+          point.x >= r.left - 12 &&
+          point.x <= r.right + 12 &&
+          point.y >= r.top - 12 &&
+          point.y <= r.bottom + 12
+        ) {
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const distSq = (point.x - cx) ** 2 + (point.y - cy) ** 2;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestTarget = candidate;
+          }
+        }
+      }
+      return bestTarget;
+    },
+    [],
+  );
+
+  // Global pointer tracking for drag-to-attack from friendly minions & player hero
   useEffect(() => {
-    let attackDragStartedAt = 0;
-    let attackPointerSamples = 0;
-    let attackIsTrusted = true;
     const handlePointerMove = (e: PointerEvent) => {
       const cur = attackDragRef.current;
       if (!cur) return;
-      if (attackDragStartedAt === 0) {
-        attackDragStartedAt = performance.now();
-        attackPointerSamples = 0;
-        attackIsTrusted = e.isTrusted;
-      }
-      attackPointerSamples += 1;
-      attackIsTrusted = attackIsTrusted && e.isTrusted;
+      cur.pointerSamples += 1;
+      cur.isTrusted = cur.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
       if (!cur.started && Math.hypot(point.x - cur.origin.x, point.y - cur.origin.y) >= 8) {
         cur.started = true;
         audio.playTargetSelect();
+        setSelection(null);
+        setAimPoint(null);
       }
       if (cur.started) {
         setDragState({
@@ -2464,6 +2615,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           attackPower: cur.attackPower,
           pokemonType: cur.pokemonType,
         });
+        const allowed = validTargetsFor(match.validActions, {
+          kind: 'attack',
+          attacker: cur.attacker,
+        });
+        const hit = findTargetAtPoint(allowed, point);
+        setHoveredTarget((prev) =>
+          hit ? (targetsEqual(prev, hit) ? prev : hit) : prev === null ? prev : null,
+        );
       }
     };
 
@@ -2471,60 +2630,32 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const cur = attackDragRef.current;
       if (!cur) return;
       attackDragRef.current = null;
-      const elapsedMs =
-        attackDragStartedAt > 0 ? Math.max(1, Math.round(performance.now() - attackDragStartedAt)) : 1;
-      const samples = attackPointerSamples;
-      const trusted = attackIsTrusted && e.isTrusted;
-      attackDragStartedAt = 0;
-      attackPointerSamples = 0;
-      attackIsTrusted = true;
       if (cur.started) {
-        // Check if dropped on an enemy minion or opponent hero
-        let droppedTarget: TargetRef | null = null;
-        for (const enemy of opponent.board) {
-          const el = minionRefs.current[enemy.entity_id];
-          if (!el) continue;
-          const r = el.getBoundingClientRect();
-          if (
-            e.clientX >= r.left &&
-            e.clientX <= r.right &&
-            e.clientY >= r.top &&
-            e.clientY <= r.bottom
-          ) {
-            droppedTarget = { Minion: enemy.entity_id };
-            break;
-          }
+        if (
+          e.type === 'pointerup' &&
+          e.target instanceof Node &&
+          cur.sourceEl?.contains(e.target)
+        ) {
+          suppressAttackClickRef.current = cur.attacker;
         }
-        if (!droppedTarget) {
-          const oppHeroEl = heroRefs.current[opponent.id];
-          if (oppHeroEl) {
-            const r = oppHeroEl.getBoundingClientRect();
-            if (
-              e.clientX >= r.left &&
-              e.clientX <= r.right &&
-              e.clientY >= r.top &&
-              e.clientY <= r.bottom
-            ) {
-              droppedTarget = { Hero: opponent.id };
-            }
-          }
-        }
-        if (droppedTarget) {
+        if (e.type === 'pointerup') {
           const allowed = validTargetsFor(match.validActions, {
             kind: 'attack',
             attacker: cur.attacker,
           });
-          if (allowed.some((t) => targetsEqual(t, droppedTarget))) {
+          const droppedTarget = findTargetAtPoint(allowed, { x: e.clientX, y: e.clientY });
+          if (droppedTarget) {
             matchInputTelemetry.recordGesture({
-              input_mode: e.pointerType === 'touch' ? 'touch' : 'drag',
-              gesture_ms: elapsedMs,
-              pointer_samples: samples,
-              is_trusted: trusted,
+              input_mode: cur.pointerType === 'touch' ? 'touch' : 'drag',
+              gesture_ms: Math.max(1, Math.round(performance.now() - cur.startedAt)),
+              pointer_samples: cur.pointerSamples,
+              is_trusted: cur.isTrusted && e.isTrusted,
             });
             dispatchAttack(cur.attacker, droppedTarget);
           }
         }
         setDragState(null);
+        setHoveredTarget(null);
       }
     };
 
@@ -2536,7 +2667,207 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [audio, dispatchAttack, match.validActions, opponent.board, opponent.id]);
+  }, [audio, dispatchAttack, findTargetAtPoint, match.validActions]);
+
+  // Global pointer tracking for drag-to-target from targeted Hero Power
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const cur = heroPowerDragRef.current;
+      if (!cur) return;
+      cur.pointerSamples += 1;
+      cur.isTrusted = cur.isTrusted && e.isTrusted;
+      const point = { x: e.clientX, y: e.clientY };
+      if (!cur.started && Math.hypot(point.x - cur.origin.x, point.y - cur.origin.y) >= 8) {
+        cur.started = true;
+        audio.playTargetSelect();
+        setSelection(null);
+        setAimPoint(null);
+      }
+      if (cur.started) {
+        setDragState({
+          mode: 'hero_power',
+          origin: cur.origin,
+          target: point,
+        });
+        const allowed = validTargetsFor(match.validActions, { kind: 'hero_power' });
+        const hit = findTargetAtPoint(allowed, point);
+        setHoveredTarget((prev) =>
+          hit ? (targetsEqual(prev, hit) ? prev : hit) : prev === null ? prev : null,
+        );
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const cur = heroPowerDragRef.current;
+      if (!cur) return;
+      heroPowerDragRef.current = null;
+      if (cur.started) {
+        if (
+          e.type === 'pointerup' &&
+          e.target instanceof Node &&
+          heroPowerButtonRef.current?.contains(e.target)
+        ) {
+          suppressHeroPowerClickRef.current = true;
+        }
+        if (e.type === 'pointerup') {
+          const allowed = validTargetsFor(match.validActions, { kind: 'hero_power' });
+          const droppedTarget = findTargetAtPoint(allowed, { x: e.clientX, y: e.clientY });
+          if (droppedTarget) {
+            matchInputTelemetry.recordGesture({
+              input_mode: cur.pointerType === 'touch' ? 'touch' : 'drag',
+              gesture_ms: Math.max(1, Math.round(performance.now() - cur.startedAt)),
+              pointer_samples: cur.pointerSamples,
+              is_trusted: cur.isTrusted && e.isTrusted,
+            });
+            dispatchHeroPower(droppedTarget);
+          }
+        }
+        setDragState(null);
+        setHoveredTarget(null);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [audio, dispatchHeroPower, findTargetAtPoint, match.validActions]);
+
+  // Global pointer tracking for drag-to-target from Type Guard button
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const cur = typeGuardDragRef.current;
+      if (!cur) return;
+      cur.pointerSamples += 1;
+      cur.isTrusted = cur.isTrusted && e.isTrusted;
+      const point = { x: e.clientX, y: e.clientY };
+      if (!cur.started && Math.hypot(point.x - cur.origin.x, point.y - cur.origin.y) >= 8) {
+        cur.started = true;
+        audio.playTargetSelect();
+        setTypeBurstActive(false);
+        setSelection(null);
+        setAimPoint(null);
+      }
+      if (cur.started) {
+        setDragState({
+          mode: 'type_guard',
+          origin: cur.origin,
+          target: point,
+        });
+        const allowed = validTargetsFor(match.validActions, { kind: 'type_guard' });
+        const hit = findTargetAtPoint(allowed, point);
+        setHoveredTarget((prev) =>
+          hit ? (targetsEqual(prev, hit) ? prev : hit) : prev === null ? prev : null,
+        );
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const cur = typeGuardDragRef.current;
+      if (!cur) return;
+      typeGuardDragRef.current = null;
+      if (cur.started) {
+        if (
+          e.type === 'pointerup' &&
+          e.target instanceof Node &&
+          typeGuardButtonRef.current?.contains(e.target)
+        ) {
+          suppressTypeGuardClickRef.current = true;
+        }
+        if (e.type === 'pointerup') {
+          const allowed = validTargetsFor(match.validActions, { kind: 'type_guard' });
+          const droppedTarget = findTargetAtPoint(allowed, { x: e.clientX, y: e.clientY });
+          if (droppedTarget) {
+            matchInputTelemetry.recordGesture({
+              input_mode: cur.pointerType === 'touch' ? 'touch' : 'drag',
+              gesture_ms: Math.max(1, Math.round(performance.now() - cur.startedAt)),
+              pointer_samples: cur.pointerSamples,
+              is_trusted: cur.isTrusted && e.isTrusted,
+            });
+            client.sendAction({
+              ActivateTypeGuard: {
+                player: match.yourPlayerId,
+                target: droppedTarget,
+              },
+            });
+            setSelection(null);
+          }
+        }
+        setDragState(null);
+        setHoveredTarget(null);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [audio, client, findTargetAtPoint, match.validActions, match.yourPlayerId]);
+
+  // Track last pointer position globally and drive live Hearthstone click-to-aim cursor arrow
+  const isClickTargeting = Boolean(selection && !dragState && validTargets.length > 0);
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const point = { x: e.clientX, y: e.clientY };
+      lastPointerRef.current = point;
+      if (!isClickTargeting) return;
+      setAimPoint(point);
+      const hit = findTargetAtPoint(validTargets, point);
+      setHoveredTarget((prev) =>
+        hit ? (targetsEqual(prev, hit) ? prev : hit) : prev === null ? prev : null,
+      );
+    };
+    window.addEventListener('pointermove', handlePointerMove);
+    return () => window.removeEventListener('pointermove', handlePointerMove);
+  }, [findTargetAtPoint, isClickTargeting, validTargets]);
+
+  // Hearthstone cancel: right-click (even mid-drag!) or Escape cancels any active targeting/selection.
+  // Keep contextmenu suppression active even after pointerdown clears selection so the browser menu never leaks.
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button === 0) {
+        suppressContextMenuRef.current = false;
+        return;
+      }
+      if (e.button === 2 && hasActiveTargetingRef.current) {
+        suppressContextMenuRef.current = true;
+        e.preventDefault();
+        cancelAllTargeting(true);
+      }
+    };
+    const handleContextMenu = (e: MouseEvent) => {
+      if (suppressContextMenuRef.current) {
+        suppressContextMenuRef.current = false;
+        e.preventDefault();
+        return;
+      }
+      if (hasActiveTargetingRef.current) {
+        e.preventDefault();
+        cancelAllTargeting(true);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && hasActiveTargetingRef.current) {
+        cancelAllTargeting(true);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [cancelAllTargeting]);
 
   const inverseRoomTurns = match.state.inverse_type_turns ?? 0;
   const opponentHasWeaknessAura = useMemo(
@@ -2564,6 +2895,18 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         return calculateTypeDamage(
           dragState.attackPower,
           dragState.pokemonType,
+          defenderType,
+          0,
+          previewOptions,
+        );
+      }
+      if (dragState?.mode === 'hero_power') {
+        if (!isTargetValid(target)) return null;
+        const hpMeta = HERO_POWER_META[viewer.hero.class];
+        if (!hpMeta.baseDamage) return null;
+        return calculateTypeDamage(
+          hpMeta.baseDamage,
+          viewer.hero.primary_type,
           defenderType,
           0,
           previewOptions,
@@ -2677,6 +3020,19 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   }, [match.eventLog, match.opponentNickname, match.yourPlayerId]);
 
   const viewerHeroPowerReady = isYourTurn && canUseHeroPower(match.validActions);
+  const viewerHeroPowerTargeted = useMemo(
+    () =>
+      viewerHeroPowerReady &&
+      validTargetsFor(match.validActions, { kind: 'hero_power' }).length > 0,
+    [match.validActions, viewerHeroPowerReady],
+  );
+  const viewerHeroPowerCanBurst = useMemo(
+    () =>
+      match.validActions.some(
+        (va) => 'UseHeroPower' in va.action && va.can_apply_type_effectiveness,
+      ),
+    [match.validActions],
+  );
   const viewerHeroPowerMeta = HERO_POWER_META[viewer.hero.class];
   const opponentHeroPowerMeta = HERO_POWER_META[opponent.hero.class];
   const viewerHeroCanAttack =
@@ -3028,31 +3384,86 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     });
   };
 
-  const handleToggleTypeGuard = () => {
+  const handleToggleTypeGuard = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    if (suppressTypeGuardClickRef.current) {
+      suppressTypeGuardClickRef.current = false;
+      return;
+    }
+    if (isClickTargeting && selection?.kind !== 'type_guard') {
+      cancelAllTargeting(true);
+      return;
+    }
     if (!viewerCanGuard || viewer.hero.type_burst_charges <= 0) return;
     setTypeBurstActive(false);
-    setSelection((prev) => {
-      if (prev?.kind === 'type_guard') {
-        audio.playTypeBurstDisarm();
-        return null;
-      }
-      audio.playTargetSelect();
-      return { kind: 'type_guard' };
-    });
+    if (selection?.kind === 'type_guard') {
+      audio.playTypeBurstDisarm();
+      setSelection(null);
+      setAimPoint(null);
+      return;
+    }
+    const origin = getElementCenter(e?.currentTarget ?? typeGuardButtonRef.current);
+    audio.playTargetSelect();
+    setSelection({ kind: 'type_guard' });
+    setAimPoint(pointFromEvent(e, origin));
   };
 
-  const handleHeroPowerClick = () => {
+  const handleTypeGuardPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    suppressTypeGuardClickRef.current = false;
+    if (e.button !== 0 || !viewerCanGuard || viewer.hero.type_burst_charges <= 0) return;
+    if (isClickTargeting && selection?.kind !== 'type_guard') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    typeGuardDragRef.current = {
+      origin: {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      },
+      started: false,
+      startedAt: performance.now(),
+      pointerSamples: 0,
+      pointerType: e.pointerType || 'mouse',
+      isTrusted: e.isTrusted,
+    };
+  };
+
+  const handleHeroPowerPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    suppressHeroPowerClickRef.current = false;
+    if (e.button !== 0 || !viewerHeroPowerReady || !viewerHeroPowerTargeted) return;
+    if (isClickTargeting && selection?.kind !== 'hero_power') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    heroPowerDragRef.current = {
+      origin: {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      },
+      started: false,
+      startedAt: performance.now(),
+      pointerSamples: 0,
+      pointerType: e.pointerType || 'mouse',
+      isTrusted: e.isTrusted,
+    };
+  };
+
+  const handleHeroPowerClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (suppressHeroPowerClickRef.current) {
+      suppressHeroPowerClickRef.current = false;
+      return;
+    }
+    if (isClickTargeting && selection?.kind !== 'hero_power') {
+      cancelAllTargeting(true);
+      return;
+    }
     if (!viewerHeroPowerReady) return;
     const targets = validTargetsFor(match.validActions, { kind: 'hero_power' });
     if (targets.length > 0) {
-      setSelection((prev) => {
-        if (prev?.kind === 'hero_power') {
-          audio.playUiClick();
-          return null;
-        }
-        audio.playTargetSelect();
-        return { kind: 'hero_power' };
-      });
+      if (selection?.kind === 'hero_power') {
+        cancelAllTargeting(true);
+        return;
+      }
+      const origin = getElementCenter(e.currentTarget);
+      audio.playTargetSelect();
+      setSelection({ kind: 'hero_power' });
+      setAimPoint(pointFromEvent(e, origin));
     } else {
       dispatchHeroPower(null);
     }
@@ -3165,21 +3576,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       ? evolveBaseAt(dragState.handIndex, dragState.target)
       : undefined;
 
-  // Clear hover previews whenever dragging starts or the match ends
+  // Clear hover previews whenever dragging, click-targeting, or match end starts
   useEffect(() => {
-    if (dragState || match.ended) {
+    if (dragState || isClickTargeting || match.ended) {
       setHoveredHandId(null);
       setHoveredHistoryCard(null);
       setHoveredWeapon(null);
       setHoveredOverlayCard(null);
     }
-  }, [dragState, match.ended]);
+  }, [dragState, isClickTargeting, match.ended]);
 
   const isSelectingUntargetedCard =
     selection?.kind === 'card' && validTargets.length === 0;
 
   const battleInspector = useMemo(() => {
-    if (match.ended || dragState) return null;
+    if (match.ended || dragState || isClickTargeting) return null;
 
     const CARD_W = 248;
     const CARD_H = 362;
@@ -3372,6 +3783,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     hoveredOverlayCard,
     hoveredTarget,
     hoveredWeapon,
+    isClickTargeting,
     isMulliganPhase,
     match.ended,
     match.state.wild_entity_ids,
@@ -3384,11 +3796,141 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     viewer.hero.weapon,
   ]);
 
+  const getSelectionOrigin = useCallback(
+    (sel: ActiveSelection): ScreenPoint | null => {
+      if (sel.kind === 'hero_power') {
+        return getElementCenter(heroPowerButtonRef.current);
+      }
+      if (sel.kind === 'type_guard') {
+        return getElementCenter(typeGuardButtonRef.current);
+      }
+      if (sel.kind === 'attacker') {
+        return 'Hero' in sel.attacker
+          ? getElementCenter(heroRefs.current[sel.attacker.Hero])
+          : getElementCenter(minionRefs.current[sel.attacker.Minion]);
+      }
+      if (sel.kind === 'card') {
+        if (sel.onto !== undefined) {
+          return getElementCenter(minionRefs.current[sel.onto]);
+        }
+        const slotEl = stageRef.current?.querySelector(
+          `[data-testid="hand-slot-${sel.instanceId}"]`,
+        );
+        return getElementCenter(slotEl) ?? getElementCenter(heroRefs.current[viewer.id]);
+      }
+      return null;
+    },
+    [viewer.id],
+  );
+
+  const heroPowerArrowMode: 'attack' | 'play' = viewerHeroPowerMeta.baseDamage ? 'attack' : 'play';
+  const targetingArrow = useMemo(() => {
+    const locked = Boolean(hoveredTarget && isTargetValid(hoveredTarget));
+    if (dragState) {
+      if (dragState.mode === 'hero_power') {
+        return {
+          origin: dragState.origin,
+          target: dragState.target,
+          mode: heroPowerArrowMode,
+          typeBurstActive:
+            typeBurstActive && viewer.hero.type_burst_charges > 0 && viewerHeroPowerCanBurst,
+          locked,
+        };
+      }
+      if (dragState.mode === 'type_guard') {
+        return {
+          origin: dragState.origin,
+          target: dragState.target,
+          mode: 'play' as const,
+          typeBurstActive: false,
+          locked,
+        };
+      }
+      if (dragState.mode === 'attack' || validTargets.length > 0) {
+        return {
+          origin: dragState.origin,
+          target: dragState.target,
+          mode: dragState.mode,
+          typeBurstActive: typeBurstActive && viewer.hero.type_burst_charges > 0,
+          locked,
+        };
+      }
+      return null;
+    }
+    if (selection && validTargets.length > 0) {
+      const origin = getSelectionOrigin(selection);
+      if (!origin) return null;
+      const target = aimPoint ?? origin;
+      if (selection.kind === 'hero_power') {
+        return {
+          origin,
+          target,
+          mode: heroPowerArrowMode,
+          typeBurstActive:
+            typeBurstActive && viewer.hero.type_burst_charges > 0 && viewerHeroPowerCanBurst,
+          locked,
+        };
+      }
+      if (selection.kind === 'type_guard') {
+        return {
+          origin,
+          target,
+          mode: 'play' as const,
+          typeBurstActive: false,
+          locked,
+        };
+      }
+      if (selection.kind === 'attacker') {
+        return {
+          origin,
+          target,
+          mode: 'attack' as const,
+          typeBurstActive: typeBurstActive && viewer.hero.type_burst_charges > 0,
+          locked,
+        };
+      }
+      if (selection.kind === 'card') {
+        return {
+          origin,
+          target,
+          mode: 'play' as const,
+          typeBurstActive: typeBurstActive && viewer.hero.type_burst_charges > 0,
+          locked,
+        };
+      }
+    }
+    return null;
+  }, [
+    aimPoint,
+    dragState,
+    getSelectionOrigin,
+    heroPowerArrowMode,
+    hoveredTarget,
+    isTargetValid,
+    selection,
+    typeBurstActive,
+    validTargets.length,
+    viewer.hero.type_burst_charges,
+    viewerHeroPowerCanBurst,
+  ]);
+
   return (
     <div
       data-testid="active-match-stage"
       data-match-id={match.matchId}
       data-catching-up={isYourTurnShown && !isCurrent ? 'true' : 'false'}
+      data-targeting={targetingArrow ? 'true' : 'false'}
+      onClick={(e) => {
+        if (selection !== null && !dragState) {
+          if (isClickTargeting && (e.clientX !== 0 || e.clientY !== 0)) {
+            const hit = findTargetAtPoint(validTargets, { x: e.clientX, y: e.clientY });
+            if (hit && handleTargetClick(hit)) {
+              return;
+            }
+          }
+          cancelAllTargeting(true);
+        }
+      }}
       className="pkst-match-shell fixed inset-0 z-40 overflow-clip text-[#fff1cf]"
     >
       <div
@@ -3467,7 +4009,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               isEnemy={true}
               secretCount={match.state.opponent_secret_count}
               targetable={isTargetValid({ Hero: opponent.id })}
-              targeted={targetsEqual(hoveredTarget, { Hero: opponent.id })}
+              targeted={
+                isTargetValid({ Hero: opponent.id }) &&
+                targetsEqual(hoveredTarget, { Hero: opponent.id })
+              }
               damagePreview={getDamagePreviewForTarget(
                 { Hero: opponent.id },
                 opponent.hero.primary_type,
@@ -3475,13 +4020,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               medallionRef={(el) => {
                 heroRefs.current[opponent.id] = el;
               }}
-              onMouseEnter={() => setHoveredTarget({ Hero: opponent.id })}
-              onMouseLeave={() =>
-                setHoveredTarget((prev) =>
-                  targetsEqual(prev, { Hero: opponent.id }) ? null : prev,
-                )
-              }
-              onClick={() => handleTargetClick({ Hero: opponent.id })}
+              onMouseEnter={() => {
+                if (!targetingArrow) setHoveredTarget({ Hero: opponent.id });
+              }}
+              onMouseLeave={() => {
+                if (!targetingArrow) {
+                  setHoveredTarget((prev) =>
+                    targetsEqual(prev, { Hero: opponent.id }) ? null : prev,
+                  );
+                }
+              }}
+              onClick={(e) => {
+                if (handleTargetClick({ Hero: opponent.id })) {
+                  e.stopPropagation();
+                }
+              }}
             />
           </div>
 
@@ -3633,15 +4186,23 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   <MinionToken
                     minion={token}
                     highlighted={valid}
-                    targeted={targetsEqual(hoveredTarget, targetRef)}
+                    targeted={valid && targetsEqual(hoveredTarget, targetRef)}
                     damagePreview={getDamagePreviewForTarget(targetRef, m.pokemon_type)}
-                    onMouseEnter={() => setHoveredTarget(targetRef)}
-                    onMouseLeave={() =>
-                      setHoveredTarget((prev) =>
-                        targetsEqual(prev, targetRef) ? null : prev,
-                      )
-                    }
-                    onClick={() => handleTargetClick(targetRef)}
+                    onMouseEnter={() => {
+                      if (!targetingArrow) setHoveredTarget(targetRef);
+                    }}
+                    onMouseLeave={() => {
+                      if (!targetingArrow) {
+                        setHoveredTarget((prev) =>
+                          targetsEqual(prev, targetRef) ? null : prev,
+                        );
+                      }
+                    }}
+                    onClick={(_, e) => {
+                      if (handleTargetClick(targetRef)) {
+                        e.stopPropagation();
+                      }
+                    }}
                   />
                 </div>
               );
@@ -3663,8 +4224,9 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             data-drop-active={
               isSelectingUntargetedCard || dragState?.mode === 'play' ? 'true' : 'false'
             }
-            onClick={() => {
+            onClick={(e) => {
               if (isSelectingUntargetedCard && selection?.kind === 'card') {
+                e.stopPropagation();
                 dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
               }
             }}
@@ -3678,8 +4240,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               const attackable = isYourTurn && canAttackWith(match.validActions, selfRef);
               const validFriendlyTarget = isTargetValid(selfRef);
               const isSelectedAttacker =
-                selection?.kind === 'attacker' &&
-                targetsEqual(selection.attacker, selfRef);
+                (selection?.kind === 'attacker' && targetsEqual(selection.attacker, selfRef)) ||
+                (dragState?.mode === 'attack' && targetsEqual(dragState.attacker, selfRef));
               const token = minionToTokenData(m, false, attackable);
               const evolveCost =
                 selection?.kind === 'card' && evolveBases.includes(m.entity_id)
@@ -3701,41 +4263,58 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                       validFriendlyTarget &&
                       (targetsEqual(hoveredTarget, selfRef) || dragEvolveBase === m.entity_id)
                     }
-                    onMouseEnter={() => setHoveredTarget(selfRef)}
-                    onMouseLeave={() =>
-                      setHoveredTarget((prev) =>
-                        targetsEqual(prev, selfRef) ? null : prev,
-                      )
-                    }
-                    onClick={(eMinion) => {
+                    onMouseEnter={() => {
+                      if (!targetingArrow) setHoveredTarget(selfRef);
+                    }}
+                    onMouseLeave={() => {
+                      if (!targetingArrow) {
+                        setHoveredTarget((prev) =>
+                          targetsEqual(prev, selfRef) ? null : prev,
+                        );
+                      }
+                    }}
+                    onClick={(eMinion, e) => {
                       if (validFriendlyTarget && selection && selection.kind !== 'attacker') {
+                        e.stopPropagation();
                         handleTargetClick(selfRef);
                         return;
                       }
                       if (isSelectingUntargetedCard && selection?.kind === 'card') {
+                        e.stopPropagation();
                         dispatchPlayCard(selection.handIndex, null, selection.chooseOneIndex);
                         return;
                       }
+                      if (targetsEqual(suppressAttackClickRef.current, selfRef)) {
+                        suppressAttackClickRef.current = null;
+                        e.stopPropagation();
+                        return;
+                      }
+                      if (isClickTargeting) {
+                        e.stopPropagation();
+                        cancelAllTargeting(true);
+                        return;
+                      }
                       if (!attackable) return;
-                      setSelection((prev) => {
-                        if (prev?.kind === 'attacker' && targetsEqual(prev.attacker, selfRef)) {
-                          audio.playUiClick();
-                          return null;
-                        }
-                        audio.playTargetSelect();
-                        return {
-                          kind: 'attacker',
-                          attacker: selfRef,
-                          attackPower: eMinion.attack,
-                          pokemonType: eMinion.pokemonType,
-                        };
+                      e.stopPropagation();
+                      const origin = getElementCenter(e.currentTarget);
+                      audio.playTargetSelect();
+                      setSelection({
+                        kind: 'attacker',
+                        attacker: selfRef,
+                        attackPower: eMinion.attack,
+                        pokemonType: eMinion.pokemonType,
                       });
+                      setAimPoint(pointFromEvent(e, origin));
                     }}
                     onPointerDown={(eMinion, e) => {
+                      suppressAttackClickRef.current = null;
                       if (e.button !== 0 || !attackable) return;
+                      if (isClickTargeting) return;
+                      if (validFriendlyTarget && selection && selection.kind !== 'attacker') return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       attackDragRef.current = {
                         attacker: selfRef,
+                        sourceEl: e.currentTarget,
                         attackPower: eMinion.attack,
                         pokemonType: eMinion.pokemonType,
                         origin: {
@@ -3743,6 +4322,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                           y: rect.top + rect.height / 2,
                         },
                         started: false,
+                        startedAt: performance.now(),
+                        pointerSamples: 0,
+                        pointerType: e.pointerType || 'mouse',
+                        isTrusted: e.isTrusted,
                       };
                     }}
                   />
@@ -3757,9 +4340,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             data-testid="end-turn-button"
             data-all-done={isYourTurn && !hasAnyOtherPlayableAction ? 'true' : 'false'}
             disabled={!isYourTurn || !canEndTurn(match.validActions)}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               audio.playEndTurn();
-              setSelection(null);
+              cancelAllTargeting(false);
               setChooseOnePending(null);
               client.sendAction({ EndTurn: { player: match.yourPlayerId } });
             }}
@@ -3785,37 +4369,75 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               isEnemy={false}
               secretCount={viewer.secret_count}
               targetable={isTargetValid({ Hero: viewer.id })}
-              targeted={targetsEqual(hoveredTarget, { Hero: viewer.id })}
+              targeted={
+                isTargetValid({ Hero: viewer.id }) &&
+                targetsEqual(hoveredTarget, { Hero: viewer.id })
+              }
               canAttack={viewerHeroCanAttack}
               medallionRef={(el) => {
                 heroRefs.current[viewer.id] = el;
               }}
-              onMouseEnter={() => setHoveredTarget({ Hero: viewer.id })}
-              onMouseLeave={() =>
-                setHoveredTarget((prev) =>
-                  targetsEqual(prev, { Hero: viewer.id }) ? null : prev,
-                )
-              }
-              onClick={() => {
-                if (isTargetValid({ Hero: viewer.id }) && selection && selection.kind !== 'attacker') {
-                  handleTargetClick({ Hero: viewer.id });
+              onMouseEnter={() => {
+                if (!targetingArrow) setHoveredTarget({ Hero: viewer.id });
+              }}
+              onMouseLeave={() => {
+                if (!targetingArrow) {
+                  setHoveredTarget((prev) =>
+                    targetsEqual(prev, { Hero: viewer.id }) ? null : prev,
+                  );
+                }
+              }}
+              onPointerDown={(e) => {
+                suppressAttackClickRef.current = null;
+                if (e.button !== 0 || !viewerHeroCanAttack) return;
+                if (isClickTargeting) return;
+                const heroRef: TargetRef = { Hero: viewer.id };
+                if (isTargetValid(heroRef) && selection && selection.kind !== 'attacker') return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                attackDragRef.current = {
+                  attacker: heroRef,
+                  sourceEl: e.currentTarget,
+                  attackPower: (viewer.hero.weapon?.attack ?? 0) + (viewer.hero.temp_attack ?? 0),
+                  pokemonType: viewer.hero.weapon?.pokemon_type ?? viewer.hero.primary_type,
+                  origin: {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  },
+                  started: false,
+                  startedAt: performance.now(),
+                  pointerSamples: 0,
+                  pointerType: e.pointerType || 'mouse',
+                  isTrusted: e.isTrusted,
+                };
+              }}
+              onClick={(e) => {
+                const heroRef: TargetRef = { Hero: viewer.id };
+                if (isTargetValid(heroRef) && selection && selection.kind !== 'attacker') {
+                  e.stopPropagation();
+                  handleTargetClick(heroRef);
+                  return;
+                }
+                if (targetsEqual(suppressAttackClickRef.current, heroRef)) {
+                  suppressAttackClickRef.current = null;
+                  e.stopPropagation();
+                  return;
+                }
+                if (isClickTargeting) {
+                  e.stopPropagation();
+                  cancelAllTargeting(true);
                   return;
                 }
                 if (!viewerHeroCanAttack) return;
-                const heroRef: TargetRef = { Hero: viewer.id };
-                setSelection((prev) => {
-                  if (prev?.kind === 'attacker' && targetsEqual(prev.attacker, heroRef)) {
-                    audio.playUiClick();
-                    return null;
-                  }
-                  audio.playTargetSelect();
-                  return {
-                    kind: 'attacker',
-                    attacker: heroRef,
-                    attackPower: (viewer.hero.weapon?.attack ?? 0) + (viewer.hero.temp_attack ?? 0),
-                    pokemonType: viewer.hero.weapon?.pokemon_type ?? viewer.hero.primary_type,
-                  };
+                e.stopPropagation();
+                const origin = getElementCenter(e.currentTarget);
+                audio.playTargetSelect();
+                setSelection({
+                  kind: 'attacker',
+                  attacker: heroRef,
+                  attackPower: (viewer.hero.weapon?.attack ?? 0) + (viewer.hero.temp_attack ?? 0),
+                  pokemonType: viewer.hero.weapon?.pokemon_type ?? viewer.hero.primary_type,
                 });
+                setAimPoint(pointFromEvent(e, origin));
               }}
             />
           </div>
@@ -3839,38 +4461,48 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               active={typeBurstActive}
               disabled={!isYourTurn}
               onToggle={handleToggleTypeBurst}
-              guardActive={selection?.kind === 'type_guard'}
+              guardActive={selection?.kind === 'type_guard' || dragState?.mode === 'type_guard'}
               canGuard={viewerCanGuard}
               onToggleGuard={handleToggleTypeGuard}
+              onGuardPointerDown={handleTypeGuardPointerDown}
+              guardButtonRef={typeGuardButtonRef}
             />
           </div>
 
           {/* PLAYER 3D FLIPPING HERO POWER COIN (Symmetrical RIGHT of Player Hero) */}
           <button
+            ref={heroPowerButtonRef}
             type="button"
             data-testid="hero-power-button"
             data-used={viewer.hero.hero_power_used ? 'true' : 'false'}
             data-ready={viewerHeroPowerReady ? 'true' : 'false'}
             disabled={!viewerHeroPowerReady}
             onClick={handleHeroPowerClick}
+            onPointerDown={handleHeroPowerPointerDown}
             aria-label={t('{0} ({1} Mana): {2}', viewerHeroPowerMeta.name, viewerHeroPowerMeta.cost, viewerHeroPowerMeta.description)}
             className={[
               'group pointer-events-auto absolute left-[728px] top-[508px] z-29 h-[82px] w-[82px] rounded-full',
-              viewerHeroPowerReady ? 'cursor-pointer' : 'cursor-not-allowed',
+              viewerHeroPowerReady
+                ? viewerHeroPowerTargeted
+                  ? 'cursor-grab touch-none active:cursor-grabbing'
+                  : 'cursor-pointer'
+                : 'cursor-not-allowed',
             ].join(' ')}
           >
             <HeroPowerCoin
               heroClass={viewer.hero.class}
               used={viewer.hero.hero_power_used}
               ready={viewerHeroPowerReady}
-              selected={selection?.kind === 'hero_power'}
+              selected={selection?.kind === 'hero_power' || dragState?.mode === 'hero_power'}
             />
             {!viewer.hero.hero_power_used && (
               <span className="pk-mana-hex absolute -top-3 left-1/2 h-[33px] w-[30px] -translate-x-1/2 text-[19px]">
                 {viewerHeroPowerMeta.cost}
               </span>
             )}
-            <HeroPowerTip meta={viewerHeroPowerMeta} above />
+            {selection?.kind !== 'hero_power' && dragState?.mode !== 'hero_power' && (
+              <HeroPowerTip meta={viewerHeroPowerMeta} above />
+            )}
           </button>
 
           {/* PLAYER FANNED HAND ARC (Bottom-Center — 100% inside 16:9 viewport, ZERO scroll/overlap, zooms cleanly on hover) */}
@@ -3881,38 +4513,51 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
               draggingInstanceId={dragState?.instanceId ?? placing?.instanceId ?? null}
               cardSize="sm"
+              disableHover={Boolean(targetingArrow)}
               disableKeywordTooltip
               externalHoverPreview
               onCardHover={(entry) => setHoveredHandId(entry ? entry.instanceId : null)}
-              onCardClick={(entry) => {
+              onCardClick={(entry, _gesture, e) => {
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
                 if (handIndex < 0) return;
-                if (!entry.playable) {
-                  if (isYourTurn) audio.playUiError();
+                if (isClickTargeting) {
+                  e?.stopPropagation();
+                  cancelAllTargeting(true);
                   return;
                 }
+                if (!entry.playable) {
+                  if (selection !== null) {
+                    e?.stopPropagation();
+                    cancelAllTargeting(true);
+                  } else if (isYourTurn) {
+                    audio.playUiError();
+                  }
+                  return;
+                }
+                e?.stopPropagation();
                 if (selection?.kind === 'card' && selection.handIndex === handIndex) {
                   if (validTargets.length === 0) {
                     dispatchPlayCard(handIndex, null, selection.chooseOneIndex);
                   } else {
-                    audio.playUiClick();
-                    setSelection(null);
+                    cancelAllTargeting(true);
                   }
                   return;
                 }
                 audio.playCardPickup();
-                beginPlayHandIndex(handIndex, entry, false);
+                beginPlayHandIndex(handIndex, entry, false, e);
               }}
               onDragStart={(entry, origin) => {
-                if (!entry.playable) return;
+                if (!entry.playable || isClickTargeting) return;
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
                 if (handIndex < 0) return;
                 audio.playCardPickup();
-                beginPlayHandIndex(handIndex, entry, false);
+                const outcome = beginPlayHandIndex(handIndex, entry, false);
+                if (outcome === 'choose_one') return;
+                setAimPoint(null);
                 setDragState({
                   mode: 'play',
                   origin,
@@ -3923,22 +4568,34 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 });
               }}
               onDragMove={(entry, point) => {
-                setDragState((prev) =>
-                  prev
-                    ? { ...prev, target: point }
-                    : { mode: 'play', origin: point, target: point, instanceId: entry.instanceId },
+                setDragState((prev) => (prev ? { ...prev, target: point } : null));
+                const handIndex = handEntries.findIndex(
+                  (h) => h.instanceId === entry.instanceId,
                 );
+                if (handIndex >= 0 && entry.playable) {
+                  const targets = validTargetsFor(match.validActions, {
+                    kind: 'play_card',
+                    handIndex,
+                  });
+                  if (targets.length > 0) {
+                    const hit = findTargetAtPoint(targets, point);
+                    setHoveredTarget((prev) =>
+                      hit ? (targetsEqual(prev, hit) ? prev : hit) : prev === null ? prev : null,
+                    );
+                  }
+                }
               }}
               onDragEnd={(entry, point) => {
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
                 setDragState(null);
+                setHoveredTarget(null);
                 if (handIndex < 0 || !entry.playable) return;
 
                 const base = evolveBaseAt(handIndex, point);
                 if (base !== undefined) {
-                  beginEvolve(handIndex, entry, base);
+                  beginEvolve(handIndex, entry, base, point);
                   return;
                 }
 
@@ -3947,40 +4604,38 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   handIndex,
                 });
                 if (targets.length > 0) {
-                  for (const t of targets) {
-                    const el =
-                      'Hero' in t
-                        ? heroRefs.current[t.Hero]
-                        : minionRefs.current[t.Minion];
-                    if (!el) continue;
-                    const r = el.getBoundingClientRect();
-                    if (
-                      point.x >= r.left - 12 &&
-                      point.x <= r.right + 12 &&
-                      point.y >= r.top - 12 &&
-                      point.y <= r.bottom + 12
-                    ) {
-                      dispatchPlayCard(handIndex, t, null);
-                      return;
-                    }
+                  const hit = findTargetAtPoint(targets, point);
+                  if (hit) {
+                    dispatchPlayCard(handIndex, hit, null);
+                  } else {
+                    setSelection(null);
+                    setAimPoint(null);
                   }
                   return;
                 }
 
                 const stageEl = stageRef.current;
-                if (stageEl) {
+                const canPlayUntargeted = match.validActions.some(
+                  (va) =>
+                    'PlayCard' in va.action &&
+                    va.action.PlayCard.hand_index === handIndex &&
+                    va.action.PlayCard.target === null,
+                );
+                if (stageEl && canPlayUntargeted) {
                   const sr = stageEl.getBoundingClientRect();
                   const depth = rotated
                     ? (sr.right - point.x) / sr.width
                     : (point.y - sr.top) / sr.height;
                   if (depth <= 0.74) {
-                    if (validTargetsFor(match.validActions, { kind: 'play_card', handIndex }).length === 0) {
-                      setPlacing({ card: entry.card, at: point, instanceId: entry.instanceId });
-                    }
+                    setPlacing({ card: entry.card, at: point, instanceId: entry.instanceId });
                     beginPlayHandIndex(handIndex, entry, true);
+                    return;
                   }
                 }
+                setSelection(null);
+                setAimPoint(null);
               }}
+              onDragCancel={() => cancelAllTargeting(true)}
             />
           </div>
 
@@ -4286,7 +4941,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     key={optIdx}
                     type="button"
                     data-testid={`choose-one-option-${optIdx}`}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       audio.playCardFlip();
                       const targets = validTargetsFor(match.validActions, {
                         kind: 'play_card',
@@ -4294,6 +4950,9 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         chooseOneIndex: optIdx,
                       });
                       if (targets.length > 0) {
+                        const slotEl = stageRef.current?.querySelector(
+                          `[data-testid="hand-slot-${chooseOnePending.instanceId}"]`,
+                        );
                         setSelection({
                           kind: 'card',
                           handIndex: chooseOnePending.handIndex,
@@ -4301,6 +4960,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                           card: chooseOnePending.card,
                           chooseOneIndex: optIdx,
                         });
+                        setAimPoint(pointFromEvent(e, getElementCenter(slotEl)));
                         setChooseOnePending(null);
                       } else {
                         dispatchPlayCard(chooseOnePending.handIndex, null, optIdx);
@@ -4971,12 +5631,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       {placing && !dragState && (
         <DraggedCard cardRef={placingRef} card={placing.card} at={placing.at} scale={scale} rotated={rotated} />
       )}
-      {dragState && (dragState.mode === 'attack' || validTargets.length > 0) && (
+      {targetingArrow && (
         <TargetingArrow
-          origin={dragState.origin}
-          target={dragState.target}
-          mode={dragState.mode}
-          typeBurstActive={typeBurstActive && viewer.hero.type_burst_charges > 0}
+          origin={targetingArrow.origin}
+          target={targetingArrow.target}
+          mode={targetingArrow.mode}
+          typeBurstActive={targetingArrow.typeBurstActive}
+          locked={targetingArrow.locked}
           damagePreview={hoveredDamagePreview}
         />
       )}

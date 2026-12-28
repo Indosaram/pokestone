@@ -858,4 +858,460 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     fireEvent.mouseLeave(mulliganCard);
     expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
   });
+
+  it('supports drag-to-target with TargetingArrow for targeted Hero Power (Esper Psybeam)', () => {
+    const dispatchPointer = (
+      target: Window | Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number; button?: number },
+    ) => {
+      fireEvent(
+        target,
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: coords.button ?? 0,
+          clientX: coords.clientX,
+          clientY: coords.clientY,
+        }),
+      );
+    };
+
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.players[0].hero.class = 'Esper';
+    match.state.players[0].hero.primary_type = 'Psychic';
+    match.state.players[1].board[0].pokemon_type = 'Poison';
+    match.validActions = [
+      {
+        action: {
+          UseHeroPower: {
+            player: 'P1',
+            target: { Minion: 301 },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: {
+          UseHeroPower: {
+            player: 'P1',
+            target: { Hero: 'P2' },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
+        action: { EndTurn: { player: 'P1' } },
+        can_apply_type_effectiveness: false,
+      },
+    ];
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const heroPowerBtn = screen.getByTestId('hero-power-button');
+    const enemyMinion = screen.getByTestId('minion-token-301');
+
+    const makeRect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    vi.spyOn(heroPowerBtn, 'getBoundingClientRect').mockReturnValue(makeRect(700, 500, 82, 82));
+    vi.spyOn(enemyMinion.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      makeRect(500, 220, 112, 138),
+    );
+
+    // Drag to empty space cancels without dispatching
+    dispatchPointer(heroPowerBtn, 'pointerdown', { button: 0, clientX: 741, clientY: 541 });
+    dispatchPointer(window, 'pointermove', { clientX: 600, clientY: 400 });
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'attack');
+    dispatchPointer(window, 'pointerup', { clientX: 200, clientY: 200 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    // Drag away and back onto Hero Power button cancels cleanly and suppresses trailing click
+    dispatchPointer(heroPowerBtn, 'pointerdown', { button: 0, clientX: 741, clientY: 541 });
+    dispatchPointer(window, 'pointermove', { clientX: 600, clientY: 400 });
+    dispatchPointer(heroPowerBtn, 'pointerup', { clientX: 741, clientY: 541 });
+    fireEvent.click(heroPowerBtn);
+    dispatchPointer(window, 'pointermove', { clientX: 600, clientY: 400 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // Arm Type Burst and drag directly from Hero Power onto enemy Poison minion
+    fireEvent.click(screen.getByTestId('type-burst-toggle'));
+    dispatchPointer(heroPowerBtn, 'pointerdown', { button: 0, clientX: 741, clientY: 541 });
+    dispatchPointer(window, 'pointermove', { clientX: 556, clientY: 289 });
+
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-type-burst', 'true');
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-locked', 'true');
+    expect(screen.getByTestId('targeting-arrow-preview')).toHaveTextContent('x2');
+
+    // Right-click mid-drag cancels immediately like Hearthstone
+    dispatchPointer(window, 'pointerdown', { button: 2, clientX: 556, clientY: 289 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    dispatchPointer(window, 'pointerup', { clientX: 556, clientY: 289 });
+    expect(sent).toHaveLength(0);
+
+    // Drag again and release cleanly onto enemy Poison minion
+    dispatchPointer(heroPowerBtn, 'pointerdown', { button: 0, clientX: 741, clientY: 541 });
+    dispatchPointer(window, 'pointermove', { clientX: 556, clientY: 289 });
+    dispatchPointer(window, 'pointerup', { clientX: 556, clientY: 289 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toContainEqual({
+      UseHeroPower: {
+        player: 'P1',
+        target: { Minion: 301 },
+        apply_type_effectiveness: true,
+      },
+    });
+  });
+
+  it('shows immediate Hearthstone reticle on click for targeted Hero Power and cancels on Escape, right-click, or empty board click', () => {
+    const dispatchPointerMove = (clientX: number, clientY: number) => {
+      fireEvent(
+        window,
+        new MouseEvent('pointermove', {
+          bubbles: true,
+          cancelable: true,
+          clientX,
+          clientY,
+        }),
+      );
+    };
+
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.players[0].hero.class = 'Fairy';
+    match.state.players[0].hero.primary_type = 'Fairy';
+    match.validActions = [
+      {
+        action: {
+          UseHeroPower: {
+            player: 'P1',
+            target: { Hero: 'P1' },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
+        action: {
+          UseHeroPower: {
+            player: 'P1',
+            target: { Minion: 201 },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
+        action: { EndTurn: { player: 'P1' } },
+        can_apply_type_effectiveness: false,
+      },
+    ];
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const heroPowerBtn = screen.getByTestId('hero-power-button');
+    vi.spyOn(heroPowerBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 700,
+      top: 500,
+      width: 82,
+      height: 82,
+      right: 782,
+      bottom: 582,
+      x: 700,
+      y: 500,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    // Click Hero Power -> Hearthstone reticle appears immediately even before moving mouse
+    fireEvent.click(heroPowerBtn);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'play');
+    expect(screen.getByTestId('active-match-stage')).toHaveAttribute('data-targeting', 'true');
+
+    // Move pointer -> green curved arrow shaft stretches cleanly from coin to cursor
+    dispatchPointerMove(600, 420);
+    const arrow = screen.getByTestId('targeting-arrow-overlay');
+    expect(arrow.querySelector('path')?.getAttribute('d')).not.toContain('NaN');
+
+    // Left-click empty board cancels targeting like Hearthstone
+    fireEvent.click(screen.getByTestId('player-board-row'));
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // Escape cancels targeting
+    fireEvent.click(heroPowerBtn);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // Right-click cancels targeting
+    fireEvent.click(heroPowerBtn);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toBeInTheDocument();
+    fireEvent.contextMenu(window);
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // Click Hero Power again and click friendly hero -> dispatches UseHeroPower on self
+    fireEvent.click(heroPowerBtn);
+    dispatchPointerMove(640, 540);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('player-hero-medallion'));
+
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toContainEqual({
+      UseHeroPower: {
+        player: 'P1',
+        target: { Hero: 'P1' },
+        apply_type_effectiveness: false,
+      },
+    });
+  });
+
+  it('supports unified Hearthstone click-to-aim and drag-to-target for minions, weapon hero, and targeted hand cards', () => {
+    const dispatchPointer = (
+      target: Window | Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number; button?: number },
+    ) => {
+      fireEvent(
+        target,
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: coords.button ?? 0,
+          clientX: coords.clientX,
+          clientY: coords.clientY,
+        }),
+      );
+    };
+    const makeRect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.players[0].hero.weapon = {
+      entity_id: 401,
+      card_id: 'dark_poison_01',
+      pokemon_type: 'Dark',
+      attack: 2,
+      durability: 2,
+      keywords: [],
+    };
+    match.validActions = [
+      {
+        action: {
+          Attack: {
+            player: 'P1',
+            attacker: { Minion: 201 },
+            defender: { Minion: 301 },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: {
+          Attack: {
+            player: 'P1',
+            attacker: { Hero: 'P1' },
+            defender: { Minion: 301 },
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: {
+          PlayCard: {
+            player: 'P1',
+            hand_index: 2,
+            target: { Minion: 301 },
+            position: null,
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: { EndTurn: { player: 'P1' } },
+        can_apply_type_effectiveness: false,
+      },
+    ];
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const friendlyMinion = screen.getByTestId('minion-token-201');
+    const enemyMinion = screen.getByTestId('minion-token-301');
+    const playerHero = screen.getByTestId('player-hero-medallion');
+    const handCardSlot = screen.getByTestId('hand-slot-hand-103');
+    const handCard = handCardSlot.firstElementChild as HTMLElement;
+
+    vi.spyOn(friendlyMinion.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      makeRect(450, 380, 112, 138),
+    );
+    vi.spyOn(enemyMinion.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      makeRect(500, 220, 112, 138),
+    );
+    vi.spyOn(playerHero, 'getBoundingClientRect').mockReturnValue(makeRect(580, 492, 108, 116));
+    vi.spyOn(handCardSlot, 'getBoundingClientRect').mockReturnValue(makeRect(640, 620, 110, 150));
+    vi.spyOn(handCard, 'getBoundingClientRect').mockReturnValue(makeRect(640, 620, 110, 150));
+
+    // 1. Friendly minion click-to-aim shows red targeting arrow, cancels on empty board click
+    fireEvent.click(friendlyMinion);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'attack');
+    fireEvent.click(screen.getByTestId('active-match-stage'));
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // 2. Player hero weapon drag-to-attack dispatches Attack on enemy minion
+    dispatchPointer(playerHero, 'pointerdown', { button: 0, clientX: 634, clientY: 550 });
+    dispatchPointer(window, 'pointermove', { clientX: 556, clientY: 289 });
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'attack');
+    dispatchPointer(window, 'pointerup', { clientX: 556, clientY: 289 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toContainEqual({
+      Attack: {
+        player: 'P1',
+        attacker: { Hero: 'P1' },
+        defender: { Minion: 301 },
+        apply_type_effectiveness: false,
+      },
+    });
+
+    // 3. Targeted hand card drag dropped on empty space cancels cleanly (returns to hand)
+    dispatchPointer(handCard, 'pointerdown', { button: 0, clientX: 695, clientY: 695 });
+    dispatchPointer(window, 'pointermove', { clientX: 300, clientY: 300 });
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'play');
+    dispatchPointer(window, 'pointerup', { clientX: 300, clientY: 300 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+
+    // 4. Targeted hand card click-to-aim shows arrow immediately and casts on target click
+    fireEvent.click(handCard);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-mode', 'play');
+    fireEvent.click(enemyMinion);
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toContainEqual({
+      PlayCard: {
+        player: 'P1',
+        hand_index: 2,
+        target: { Minion: 301 },
+        position: null,
+        choose_one_index: null,
+        apply_type_effectiveness: false,
+      },
+    });
+  });
+
+  it('prevents native context menu after right-click cancel, hits locked 12px click margin, and cancels instead of misfiring Hero Power', () => {
+    const dispatchPointer = (
+      target: Window | Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number; button?: number },
+    ) => {
+      fireEvent(
+        target,
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: coords.button ?? 0,
+          clientX: coords.clientX,
+          clientY: coords.clientY,
+        }),
+      );
+    };
+    const makeRect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const { client, sent } = createMockClient();
+    const match = createMockMatch(); // Fire untargeted Hero Power + Attack minion 201 -> 301
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+    const clickSoundSpy = vi.spyOn(silentAudio, 'playUiClick');
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const friendlyMinion = screen.getByTestId('minion-token-201');
+    const enemyMinion = screen.getByTestId('minion-token-301');
+    const heroPowerBtn = screen.getByTestId('hero-power-button');
+
+    vi.spyOn(friendlyMinion.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      makeRect(450, 380, 112, 138),
+    );
+    vi.spyOn(enemyMinion.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      makeRect(500, 220, 112, 138),
+    );
+
+    // 1. Click friendly minion -> aiming arrow locks onto enemy minion and hides card inspector
+    fireEvent.click(friendlyMinion);
+    dispatchPointer(window, 'pointermove', { clientX: 556, clientY: 289 });
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-locked', 'true');
+    expect(screen.queryByTestId('battle-card-inspector')).not.toBeInTheDocument();
+
+    // 2. Clicking Fire Hero Power while aiming cancels aim instead of accidentally spending 2 mana
+    fireEvent.click(heroPowerBtn);
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    // 3. Right-click pointerdown cancels once AND suppresses subsequent Windows/trackpad contextmenu
+    clickSoundSpy.mockClear();
+    fireEvent.click(friendlyMinion);
+    expect(screen.getByTestId('targeting-arrow-overlay')).toBeInTheDocument();
+    dispatchPointer(window, 'pointerdown', { button: 2, clientX: 400, clientY: 300 });
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    const ctxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    window.dispatchEvent(ctxEvent);
+    expect(ctxEvent.defaultPrevented).toBe(true);
+    expect(clickSoundSpy).toHaveBeenCalledTimes(1);
+
+    // 4. Clicking inside the 12px visual lock-on margin fires Attack instead of cancelling
+    fireEvent.click(friendlyMinion);
+    dispatchPointer(window, 'pointermove', { clientX: 494, clientY: 289 });
+    expect(screen.getByTestId('targeting-arrow-overlay')).toHaveAttribute('data-locked', 'true');
+    fireEvent(
+      screen.getByTestId('active-match-stage'),
+      new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 494, clientY: 289 }),
+    );
+    expect(screen.queryByTestId('targeting-arrow-overlay')).not.toBeInTheDocument();
+    expect(sent).toContainEqual({
+      Attack: {
+        player: 'P1',
+        attacker: { Minion: 201 },
+        defender: { Minion: 301 },
+        apply_type_effectiveness: false,
+      },
+    });
+  });
 });

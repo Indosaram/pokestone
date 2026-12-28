@@ -7,10 +7,12 @@ export interface TypeBurstGaugeProps {
   maxCharges?: number;
   active: boolean;
   disabled?: boolean;
-  onToggle: () => void;
+  onToggle: (e?: React.MouseEvent<HTMLButtonElement>) => void;
   guardActive?: boolean;
   canGuard?: boolean;
-  onToggleGuard?: () => void;
+  onToggleGuard?: (e?: React.MouseEvent<HTMLButtonElement>) => void;
+  onGuardPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  guardButtonRef?: React.Ref<HTMLButtonElement>;
   className?: string;
 }
 
@@ -28,6 +30,8 @@ export const TypeBurstGauge: React.FC<TypeBurstGaugeProps> = ({
   guardActive = false,
   canGuard = false,
   onToggleGuard,
+  onGuardPointerDown,
+  guardButtonRef,
   className = '',
 }) => {
   const clampedCharges = Math.max(0, Math.min(maxCharges, Math.trunc(charges)));
@@ -37,24 +41,27 @@ export const TypeBurstGauge: React.FC<TypeBurstGaugeProps> = ({
   const isGuardDisabled = disabled || isDepleted || !canGuard;
   const isGuardEngaged = guardActive && !isGuardDisabled;
 
-  const handleClick = () => {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     if (isDisabled) {
       return;
     }
-    onToggle();
+    onToggle(e);
   };
 
-  const handleGuardClick = () => {
+  const handleGuardClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     if (isGuardDisabled || !onToggleGuard) {
       return;
     }
-    onToggleGuard();
+    onToggleGuard(e);
   };
 
   return (
     <div className={['inline-flex items-center gap-1.5', className].filter(Boolean).join(' ')}>
       {onToggleGuard && (
         <button
+          ref={guardButtonRef}
           type="button"
           data-testid="type-guard-toggle"
           data-charges={clampedCharges}
@@ -74,13 +81,14 @@ export const TypeBurstGauge: React.FC<TypeBurstGaugeProps> = ({
                   )
           }
           onClick={handleGuardClick}
+          onPointerDown={onGuardPointerDown}
           className={[
             'hs-guard-coin relative inline-flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border-2 font-[family-name:var(--pk-display)] text-[13px] leading-none transition',
             isGuardDisabled
               ? 'cursor-not-allowed border-[#5b5349] bg-[#2a231c]/85 text-[#8c8173]'
               : isGuardEngaged
-                ? 'cursor-pointer border-[#9de3ff] bg-gradient-to-b from-[#2b89d8] to-[#134680] text-[#effaff] shadow-[0_0_16px_rgba(86,196,255,0.9)]'
-                : 'cursor-pointer border-[#8ec6e8] bg-gradient-to-b from-[#205b8f] to-[#123354] text-[#dff3ff] hover:brightness-115',
+                ? 'cursor-grab touch-none border-[#9de3ff] bg-gradient-to-b from-[#2b89d8] to-[#134680] text-[#effaff] shadow-[0_0_16px_rgba(86,196,255,0.9)] active:cursor-grabbing'
+                : 'cursor-grab touch-none border-[#8ec6e8] bg-gradient-to-b from-[#205b8f] to-[#123354] text-[#dff3ff] hover:brightness-115 active:cursor-grabbing',
           ].join(' ')}
         >
           <span aria-hidden="true" className="text-[19px] leading-none">
