@@ -9,6 +9,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5173',
     locale: 'en-US',
+    reducedMotion: process.env.CI ? 'reduce' : 'no-preference',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

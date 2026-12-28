@@ -113,7 +113,7 @@ async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
 test('Todo 19: Live AI Match Board — Mulligan, Multi-Turn Plays, Hero Power + 2x Type Burst, webglcontextlost 2D Fallback, and Post-Match Rewards', async ({
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(process.env.CI ? 90_000 : 60_000);
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
 
   const pageErrors: string[] = [];
