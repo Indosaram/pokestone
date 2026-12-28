@@ -156,20 +156,20 @@ function resolveCardName(cardId: string): string {
   if (catalog) return catalog.name;
   const token = getTokenById(cardId);
   if (token) return token.name;
-  if (cardId === COIN_CARD_ID) return t('The Coin');
+  if (cardId === COIN_CARD_ID || cardId === 'token_the_coin') return t('The Coin');
   if (cardId === TOWER_POKE_BALL_ID) return t('Poké Ball');
   if (cardId === TOWER_ULTRA_BALL_ID) return t('Ultra Ball');
   return cardId.replace(/_/g, ' ');
 }
 
 function resolveCardArtwork(cardId: string): string | undefined {
-  if (cardId === COIN_CARD_ID) return COIN_ARTWORK;
+  if (cardId === COIN_CARD_ID || cardId === 'token_the_coin') return COIN_ARTWORK;
   if (cardId === TOWER_POKE_BALL_ID) return assetManifest.items.poke_ball?.iconUrl;
   if (cardId === TOWER_ULTRA_BALL_ID) return assetManifest.items.ultra_ball?.iconUrl;
   const card = getCatalogCard(cardId);
   if (card && card.kind !== 'Minion') return moveArtwork(cardId);
   const dexId = card?.dexId ?? getTokenById(cardId)?.dexId;
-  return dexId === undefined ? undefined : getAssetsByDexId(dexId).officialArtworkRegular;
+  return dexId === undefined || dexId <= 0 ? undefined : getAssetsByDexId(dexId).officialArtworkRegular;
 }
 
 function cardInstanceToViewData(card: CardInstance): CardViewData {
@@ -194,7 +194,7 @@ function cardInstanceToViewData(card: CardInstance): CardViewData {
       text: catalog.text,
     };
   }
-  if (card.card_id === COIN_CARD_ID) {
+  if (card.card_id === COIN_CARD_ID || card.card_id === 'token_the_coin') {
     return {
       cardId: card.card_id,
       name: resolveCardName(card.card_id),

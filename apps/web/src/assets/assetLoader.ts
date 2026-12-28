@@ -116,11 +116,11 @@ async function resolveGlbBinary(
   },
 ): Promise<BinaryAttemptResult | BinaryAttemptFailure> {
   // 1. Check IndexedDB / Cache API LRU for either local or remote key first.
-  const cachedLocal = await options.cache.get(localUrl);
+  const cachedLocal = localUrl ? await options.cache.get(localUrl) : null;
   if (cachedLocal) {
     return { ok: true, buffer: cachedLocal.data, sourceUrl: localUrl, fromCache: true };
   }
-  const cachedRemote = await options.cache.get(remoteUrl);
+  const cachedRemote = remoteUrl ? await options.cache.get(remoteUrl) : null;
   if (cachedRemote) {
     return { ok: true, buffer: cachedRemote.data, sourceUrl: remoteUrl, fromCache: true };
   }
@@ -131,9 +131,15 @@ async function resolveGlbBinary(
   }
 
   // 2. Try local pre-cached `/assets/models/...` file (same-origin, safe during active matches).
-  const candidateUrls: string[] = [localUrl];
-  if (!options.activeMatch && options.allowRemoteFetch) {
+  const candidateUrls: string[] = [];
+  if (localUrl) {
+    candidateUrls.push(localUrl);
+  }
+  if (!options.activeMatch && options.allowRemoteFetch && remoteUrl) {
     candidateUrls.push(remoteUrl);
+  }
+  if (candidateUrls.length === 0) {
+    return { ok: false, reason: 'no valid GLB URL' };
   }
 
   const failures: string[] = [];
@@ -211,6 +217,10 @@ export async function loadPokemonAsset(
   const gpuPool = options.gpuPool ?? defaultGpuResourcePool;
   const parseGlb = options.parseGlb ?? defaultParseGlb;
   const assets = getAssetsByDexId(dexId);
+
+  if (dexId <= 0) {
+    return build2DFallback(dexId, finish, assets, 'non-pokemon card has no 3D asset');
+  }
 
   const spriteUrl = finish === 'golden' ? assets.showdownGifShiny : assets.showdownGifRegular;
   const artworkUrl = finish === 'golden' ? assets.officialArtworkShiny : assets.officialArtworkRegular;
@@ -358,6 +368,7 @@ export async function preloadPokemonAssets(
   let failed = 0;
 
   for (const dexId of dexIds) {
+    if (dexId <= 0) continue;
     const assets = getAssetsByDexId(dexId);
     const reg = await resolveGlbBinary(assets.localGlbRegular, assets.remoteGlbRegular, {
       activeMatch: false,

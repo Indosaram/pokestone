@@ -127,6 +127,20 @@ function buildPokemonAssets(dexId: number): PokemonAssetUrls {
   };
 }
 
+function buildMoveAssets(cardId: string): PokemonAssetUrls {
+  const artwork = `/ui/moves/${cardId}.webp`;
+  return {
+    localGlbRegular: '',
+    localGlbShiny: '',
+    remoteGlbRegular: '',
+    remoteGlbShiny: '',
+    officialArtworkRegular: artwork,
+    officialArtworkShiny: artwork,
+    showdownGifRegular: artwork,
+    showdownGifShiny: artwork,
+  };
+}
+
 interface RawHero {
   heroId: string;
   heroClass: HeroClass;
@@ -241,7 +255,7 @@ const HEROES: RawHero[] = [
   },
 ];
 
-// [dexId, name, primaryType, rarity]
+// [dexId (0 for non-minion Spells/Secrets/Weapons), name, primaryType, rarity]
 type RawCardTuple = [number, string, PokemonType, Rarity];
 
 const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
@@ -249,22 +263,22 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
   Esper: [
     [63, 'Abra', 'Psychic', 'Common'],
     [64, 'Kadabra', 'Psychic', 'Common'],
-    [96, 'Ice Beam', 'Ice', 'Common'],
+    [0, 'Ice Beam', 'Ice', 'Common'],
     [97, 'Hypno', 'Psychic', 'Common'],
-    [177, 'Calm Mind', 'Psychic', 'Common'],
+    [0, 'Calm Mind', 'Psychic', 'Common'],
     [280, 'Ralts', 'Psychic', 'Common'],
-    [122, 'Reflect', 'Psychic', 'Rare'],
-    [178, 'Focus Blast', 'Fighting', 'Rare'],
+    [0, 'Reflect', 'Psychic', 'Rare'],
+    [0, 'Focus Blast', 'Fighting', 'Rare'],
     [196, 'Espeon', 'Psychic', 'Rare'],
-    [281, 'Hypnosis', 'Psychic', 'Rare'],
+    [0, 'Hypnosis', 'Psychic', 'Rare'],
     [65, 'Alakazam', 'Psychic', 'Epic'],
-    [282, 'Psystrike', 'Psychic', 'Epic'],
+    [0, 'Psystrike', 'Psychic', 'Epic'],
     [579, 'Reuniclus', 'Psychic', 'Epic'],
     [151, 'Mew', 'Psychic', 'Legendary'],
     [386, 'Deoxys', 'Psychic', 'Legendary'],
-    [201, 'Psyshock', 'Psychic', 'Common'],
-    [203, 'Magic Coat', 'Psychic', 'Rare'],
-    [307, 'Future Sight', 'Psychic', 'Epic'],
+    [0, 'Psyshock', 'Psychic', 'Common'],
+    [0, 'Magic Coat', 'Psychic', 'Rare'],
+    [0, 'Future Sight', 'Psychic', 'Epic'],
   ],
 
   // 2. SteelRock (Steel & Rock / Warrior) — 18 cards
@@ -272,109 +286,109 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [74, 'Geodude', 'Rock', 'Common'],
     [75, 'Graveler', 'Rock', 'Common'],
     [95, 'Onix', 'Rock', 'Common'],
-    [304, 'Rock Throw', 'Rock', 'Common'],
-    [305, 'Iron Blade', 'Steel', 'Common'],
-    [374, 'Harden', 'Steel', 'Common'],
+    [0, 'Rock Throw', 'Rock', 'Common'],
+    [0, 'Iron Blade', 'Steel', 'Common'],
+    [0, 'Harden', 'Steel', 'Common'],
     [76, 'Golem', 'Ground', 'Rare'],
     [227, 'Skarmory', 'Steel', 'Rare'],
-    [375, 'Meteor Hammer', 'Steel', 'Rare'],
+    [0, 'Meteor Hammer', 'Steel', 'Rare'],
     [526, 'Gigalith', 'Rock', 'Rare'],
     [208, 'Steelix', 'Steel', 'Epic'],
-    [306, 'Heavy Slam', 'Steel', 'Epic'],
+    [0, 'Heavy Slam', 'Steel', 'Epic'],
     [248, 'Tyranitar', 'Rock', 'Epic'],
     [379, 'Registeel', 'Steel', 'Legendary'],
     [385, 'Jirachi', 'Steel', 'Legendary'],
-    [185, 'Stone Edge', 'Rock', 'Common'],
-    [299, 'Iron Head', 'Steel', 'Rare'],
-    [303, 'Rock Wrecker', 'Rock', 'Epic'],
+    [0, 'Stone Edge', 'Rock', 'Common'],
+    [0, 'Iron Head', 'Steel', 'Rare'],
+    [0, 'Rock Wrecker', 'Rock', 'Epic'],
   ],
 
   // 3. Fire (Fire / Hunter) — 18 cards
   Fire: [
     [4, 'Charmander', 'Fire', 'Common'],
     [5, 'Charmeleon', 'Fire', 'Common'],
-    [37, 'Ember', 'Fire', 'Common'],
+    [0, 'Ember', 'Fire', 'Common'],
     [58, 'Growlithe', 'Fire', 'Common'],
     [77, 'Ponyta', 'Fire', 'Common'],
-    [155, 'Flamethrower', 'Fire', 'Common'],
-    [38, 'Fire Spin', 'Fire', 'Rare'],
+    [0, 'Flamethrower', 'Fire', 'Common'],
+    [0, 'Fire Spin', 'Fire', 'Rare'],
     [78, 'Rapidash', 'Fire', 'Rare'],
     [126, 'Magmar', 'Fire', 'Rare'],
-    [136, 'Flame Fang', 'Fire', 'Rare'],
+    [0, 'Flame Fang', 'Fire', 'Rare'],
     [59, 'Arcanine', 'Fire', 'Epic'],
-    [157, 'Heat Wave', 'Fire', 'Epic'],
+    [0, 'Heat Wave', 'Fire', 'Epic'],
     [257, 'Blaziken', 'Fighting', 'Epic'],
     [146, 'Moltres', 'Fire', 'Legendary'],
     [244, 'Entei', 'Fire', 'Legendary'],
-    [324, 'Flame Charge', 'Fire', 'Common'],
-    [276, 'Mirror Move', 'Flying', 'Rare'],
-    [334, 'Draco Meteor', 'Dragon', 'Epic'],
+    [0, 'Flame Charge', 'Fire', 'Common'],
+    [0, 'Mirror Move', 'Flying', 'Rare'],
+    [0, 'Draco Meteor', 'Dragon', 'Epic'],
   ],
 
   // 4. Electric (Electric / Paladin) — 18 cards
   Electric: [
     [81, 'Magnemite', 'Electric', 'Common'],
-    [100, 'Charge', 'Electric', 'Common'],
+    [0, 'Charge', 'Electric', 'Common'],
     [179, 'Mareep', 'Electric', 'Common'],
-    [180, 'Helping Hand', 'Electric', 'Common'],
+    [0, 'Helping Hand', 'Electric', 'Common'],
     [309, 'Electrike', 'Electric', 'Common'],
     [403, 'Shinx', 'Electric', 'Common'],
-    [26, 'Volt Blade', 'Electric', 'Rare'],
-    [82, 'Magnetic Flux', 'Electric', 'Rare'],
-    [101, 'Volt Switch', 'Electric', 'Rare'],
+    [0, 'Volt Blade', 'Electric', 'Rare'],
+    [0, 'Magnetic Flux', 'Electric', 'Rare'],
+    [0, 'Volt Switch', 'Electric', 'Rare'],
     [125, 'Electabuzz', 'Electric', 'Rare'],
     [135, 'Jolteon', 'Electric', 'Epic'],
-    [181, 'Electric Terrain', 'Electric', 'Epic'],
+    [0, 'Electric Terrain', 'Electric', 'Epic'],
     [405, 'Luxray', 'Electric', 'Epic'],
     [145, 'Zapdos', 'Flying', 'Legendary'],
     [243, 'Raikou', 'Electric', 'Legendary'],
-    [311, 'Thunderbolt', 'Electric', 'Common'],
-    [312, 'Thunder Wave', 'Electric', 'Rare'],
-    [417, 'Discharge', 'Electric', 'Epic'],
+    [0, 'Thunderbolt', 'Electric', 'Common'],
+    [0, 'Thunder Wave', 'Electric', 'Rare'],
+    [0, 'Discharge', 'Electric', 'Epic'],
   ],
 
   // 5. Fairy (Fairy / Priest) — 18 cards
   Fairy: [
     [35, 'Clefairy', 'Fairy', 'Common'],
-    [39, 'Baby-Doll Eyes', 'Fairy', 'Common'],
+    [0, 'Baby-Doll Eyes', 'Fairy', 'Common'],
     [173, 'Cleffa', 'Fairy', 'Common'],
-    [174, 'Sweet Kiss', 'Fairy', 'Common'],
+    [0, 'Sweet Kiss', 'Fairy', 'Common'],
     [175, 'Togepi', 'Fairy', 'Common'],
     [209, 'Snubbull', 'Fairy', 'Common'],
-    [36, 'Moonblast', 'Fairy', 'Rare'],
+    [0, 'Moonblast', 'Fairy', 'Rare'],
     [40, 'Wigglytuff', 'Fairy', 'Rare'],
     [176, 'Togetic', 'Fairy', 'Rare'],
-    [210, 'Dazzling Gleam', 'Fairy', 'Rare'],
+    [0, 'Dazzling Gleam', 'Fairy', 'Rare'],
     [468, 'Togekiss', 'Fairy', 'Epic'],
-    [671, 'Floral Healing', 'Fairy', 'Epic'],
+    [0, 'Floral Healing', 'Fairy', 'Epic'],
     [778, 'Mimikyu', 'Ghost', 'Epic'],
     [716, 'Xerneas', 'Fairy', 'Legendary'],
     [719, 'Diancie', 'Fairy', 'Legendary'],
-    [300, 'Charm', 'Fairy', 'Common'],
-    [370, 'Draining Kiss', 'Fairy', 'Rare'],
-    [488, 'Moonlight', 'Fairy', 'Epic'],
+    [0, 'Charm', 'Fairy', 'Common'],
+    [0, 'Draining Kiss', 'Fairy', 'Rare'],
+    [0, 'Moonlight', 'Fairy', 'Epic'],
   ],
 
   // 6. DarkPoison (Dark & Poison / Rogue) — 18 cards
   DarkPoison: [
-    [23, 'Poison Sting', 'Poison', 'Common'],
+    [0, 'Poison Sting', 'Poison', 'Common'],
     [41, 'Zubat', 'Poison', 'Common'],
     [88, 'Grimer', 'Poison', 'Common'],
-    [109, 'Smog', 'Poison', 'Common'],
+    [0, 'Smog', 'Poison', 'Common'],
     [198, 'Murkrow', 'Dark', 'Common'],
     [215, 'Sneasel', 'Dark', 'Common'],
     [24, 'Arbok', 'Poison', 'Rare'],
     [89, 'Muk', 'Poison', 'Rare'],
-    [110, 'Sludge Bomb', 'Poison', 'Rare'],
-    [197, 'Night Blade', 'Dark', 'Rare'],
+    [0, 'Sludge Bomb', 'Poison', 'Rare'],
+    [0, 'Night Blade', 'Dark', 'Rare'],
     [169, 'Crobat', 'Poison', 'Epic'],
     [359, 'Absol', 'Dark', 'Epic'],
     [461, 'Weavile', 'Dark', 'Epic'],
     [491, 'Darkrai', 'Dark', 'Legendary'],
     [717, 'Yveltal', 'Dark', 'Legendary'],
-    [261, 'Sucker Punch', 'Dark', 'Common'],
-    [193, 'U-turn', 'Bug', 'Rare'],
-    [302, 'Dark Pulse', 'Dark', 'Epic'],
+    [0, 'Sucker Punch', 'Dark', 'Common'],
+    [0, 'U-turn', 'Bug', 'Rare'],
+    [0, 'Dark Pulse', 'Dark', 'Epic'],
   ],
 
   // 7. Water (Water / Shaman) — 18 cards
@@ -384,63 +398,63 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [54, 'Psyduck', 'Water', 'Common'],
     [120, 'Staryu', 'Water', 'Common'],
     [129, 'Magikarp', 'Water', 'Common'],
-    [158, 'Water Gun', 'Water', 'Common'],
-    [55, 'Surf', 'Water', 'Rare'],
+    [0, 'Water Gun', 'Water', 'Common'],
+    [0, 'Surf', 'Water', 'Rare'],
     [121, 'Starmie', 'Water', 'Rare'],
     [131, 'Lapras', 'Ice', 'Rare'],
-    [134, 'Life Dew', 'Water', 'Rare'],
+    [0, 'Life Dew', 'Water', 'Rare'],
     [9, 'Blastoise', 'Water', 'Epic'],
-    [160, 'Hydro Hammer', 'Water', 'Epic'],
+    [0, 'Hydro Hammer', 'Water', 'Epic'],
     [350, 'Milotic', 'Water', 'Epic'],
     [245, 'Suicune', 'Water', 'Legendary'],
     [382, 'Kyogre', 'Water', 'Legendary'],
-    [223, 'Aqua Jet', 'Water', 'Common'],
-    [222, 'Scald', 'Water', 'Rare'],
-    [321, 'Hydro Pump', 'Water', 'Epic'],
+    [0, 'Aqua Jet', 'Water', 'Common'],
+    [0, 'Scald', 'Water', 'Rare'],
+    [0, 'Hydro Pump', 'Water', 'Epic'],
   ],
 
   // 8. Ghost (Ghost / Warlock) — 18 cards
   Ghost: [
     [92, 'Gastly', 'Ghost', 'Common'],
     [93, 'Haunter', 'Ghost', 'Common'],
-    [200, 'Astonish', 'Ghost', 'Common'],
+    [0, 'Astonish', 'Ghost', 'Common'],
     [353, 'Shuppet', 'Ghost', 'Common'],
     [355, 'Duskull', 'Ghost', 'Common'],
-    [607, 'Will-O-Wisp', 'Fire', 'Common'],
+    [0, 'Will-O-Wisp', 'Fire', 'Common'],
     [354, 'Banette', 'Ghost', 'Rare'],
     [356, 'Dusclops', 'Ghost', 'Rare'],
     [426, 'Drifblim', 'Ghost', 'Rare'],
-    [608, 'Curse', 'Ghost', 'Rare'],
-    [429, 'Destiny Bond', 'Ghost', 'Epic'],
+    [0, 'Curse', 'Ghost', 'Rare'],
+    [0, 'Destiny Bond', 'Ghost', 'Epic'],
     [477, 'Dusknoir', 'Ghost', 'Epic'],
     [609, 'Chandelure', 'Ghost', 'Epic'],
     [487, 'Giratina', 'Ghost', 'Legendary'],
     [802, 'Marshadow', 'Ghost', 'Legendary'],
-    [292, 'Shadow Sneak', 'Ghost', 'Common'],
-    [479, 'Night Shade', 'Ghost', 'Rare'],
-    [562, 'Perish Song', 'Ghost', 'Epic'],
+    [0, 'Shadow Sneak', 'Ghost', 'Common'],
+    [0, 'Night Shade', 'Ghost', 'Rare'],
+    [0, 'Perish Song', 'Ghost', 'Epic'],
   ],
 
   // 9. Grass (Grass / Druid) — 18 cards
   Grass: [
-    [1, 'Growth', 'Grass', 'Common'],
-    [2, 'Ingrain', 'Grass', 'Common'],
+    [0, 'Growth', 'Grass', 'Common'],
+    [0, 'Ingrain', 'Grass', 'Common'],
     [43, 'Oddish', 'Grass', 'Common'],
-    [44, 'Razor Leaf', 'Grass', 'Common'],
+    [0, 'Razor Leaf', 'Grass', 'Common'],
     [69, 'Bellsprout', 'Grass', 'Common'],
     [152, 'Chikorita', 'Grass', 'Common'],
-    [45, 'Earth Power', 'Ground', 'Rare'],
+    [0, 'Earth Power', 'Ground', 'Rare'],
     [71, 'Victreebel', 'Grass', 'Rare'],
     [103, 'Exeggutor', 'Grass', 'Rare'],
     [114, 'Tangela', 'Grass', 'Rare'],
     [154, 'Meganium', 'Grass', 'Epic'],
     [254, 'Sceptile', 'Grass', 'Epic'],
-    [470, 'Grassy Terrain', 'Grass', 'Epic'],
+    [0, 'Grassy Terrain', 'Grass', 'Epic'],
     [251, 'Celebi', 'Grass', 'Legendary'],
     [492, 'Shaymin', 'Grass', 'Legendary'],
-    [285, 'Leech Seed', 'Grass', 'Common'],
-    [270, 'Giga Drain', 'Grass', 'Rare'],
-    [192, 'Solar Beam', 'Grass', 'Epic'],
+    [0, 'Leech Seed', 'Grass', 'Common'],
+    [0, 'Giga Drain', 'Grass', 'Rare'],
+    [0, 'Solar Beam', 'Grass', 'Epic'],
   ],
 };
 
@@ -530,16 +544,16 @@ const NEUTRAL_CARDS: RawCardTuple[] = [
   [493, 'Arceus', 'Normal', 'Legendary'],
 
   // Type Counterplay, Manipulation & Universal Utility (10)
-  [213, 'Resist Berry', 'Normal', 'Common'],
-  [202, 'Weakness Policy', 'Psychic', 'Rare'],
-  [184, 'Soak', 'Water', 'Common'],
-  [233, 'Conversion', 'Normal', 'Rare'],
-  [226, 'Wide Guard', 'Water', 'Common'],
-  [687, 'Inverse Room', 'Psychic', 'Epic'],
+  [0, 'Resist Berry', 'Normal', 'Common'],
+  [0, 'Weakness Policy', 'Psychic', 'Rare'],
+  [0, 'Soak', 'Water', 'Common'],
+  [0, 'Conversion', 'Normal', 'Rare'],
+  [0, 'Wide Guard', 'Water', 'Common'],
+  [0, 'Inverse Room', 'Psychic', 'Epic'],
   [464, 'Rhyperior', 'Ground', 'Epic'],
   [442, 'Spiritomb', 'Ghost', 'Rare'],
-  [235, 'Evolution Stone', 'Normal', 'Rare'],
-  [278, 'Tailwind', 'Flying', 'Common'],
+  [0, 'Evolution Stone', 'Normal', 'Rare'],
+  [0, 'Tailwind', 'Flying', 'Common'],
 ];
 
 const TOKENS: Array<{
@@ -691,11 +705,13 @@ export function buildManifest(): AssetManifest {
       if (seenCardIds.has(cardId)) {
         throw new Error(`Duplicate cardId: ${cardId}`);
       }
-      if (seenDexIds.has(dexId)) {
-        throw new Error(`Duplicate dexId across 247 card slots: ${dexId} (${name})`);
+      if (dexId > 0) {
+        if (seenDexIds.has(dexId)) {
+          throw new Error(`Duplicate dexId across minion card slots: ${dexId} (${name})`);
+        }
+        seenDexIds.add(dexId);
       }
       seenCardIds.add(cardId);
-      seenDexIds.add(dexId);
       cards.push({
         cardId,
         dexId,
@@ -703,7 +719,7 @@ export function buildManifest(): AssetManifest {
         primaryType,
         heroClass: hero.heroClass,
         rarity,
-        assets: buildPokemonAssets(dexId),
+        assets: dexId > 0 ? buildPokemonAssets(dexId) : buildMoveAssets(cardId),
       });
     });
   }
@@ -716,11 +732,13 @@ export function buildManifest(): AssetManifest {
     if (seenCardIds.has(cardId)) {
       throw new Error(`Duplicate cardId: ${cardId}`);
     }
-    if (seenDexIds.has(dexId)) {
-      throw new Error(`Duplicate dexId across 247 card slots: ${dexId} (${name})`);
+    if (dexId > 0) {
+      if (seenDexIds.has(dexId)) {
+        throw new Error(`Duplicate dexId across minion card slots: ${dexId} (${name})`);
+      }
+      seenDexIds.add(dexId);
     }
     seenCardIds.add(cardId);
-    seenDexIds.add(dexId);
     cards.push({
       cardId,
       dexId,
@@ -728,7 +746,7 @@ export function buildManifest(): AssetManifest {
       primaryType,
       heroClass: 'Neutral',
       rarity,
-      assets: buildPokemonAssets(dexId),
+      assets: dexId > 0 ? buildPokemonAssets(dexId) : buildMoveAssets(cardId),
     });
   });
 
@@ -866,11 +884,13 @@ async function main() {
     const targets: Array<{ remote: string; local: string }> = [];
     const dexList = args.has('--sync-all')
       ? Array.from(
-          new Set([
-            ...manifest.heroes.map((h) => h.dexId),
-            ...manifest.cards.map((c) => c.dexId),
-            ...manifest.tokens.map((t) => t.dexId),
-          ]),
+          new Set(
+            [
+              ...manifest.heroes.map((h) => h.dexId),
+              ...manifest.cards.map((c) => c.dexId),
+              ...manifest.tokens.map((t) => t.dexId),
+            ].filter((dexId) => dexId > 0),
+          ),
         )
       : manifest.heroes.map((h) => h.dexId);
 

@@ -64,6 +64,25 @@ impl CardAssetMeta {
         }
     }
 
+    /// Builds non-Pokemon 2D artwork metadata for Spell, Secret, Weapon, and item cards.
+    pub fn for_artwork(artwork_path: &str) -> Self {
+        let artwork = artwork_path.to_string();
+        Self {
+            normal_glb: String::new(),
+            golden_glb: String::new(),
+            normal_artwork: artwork.clone(),
+            golden_artwork: artwork.clone(),
+            normal_sprite: artwork.clone(),
+            golden_sprite: artwork,
+        }
+    }
+
+    /// Builds canonical painted move artwork metadata (`/ui/moves/<card_id>.webp`)
+    /// for collectible Spell, Secret, and Weapon cards with zero Pokemon linkage.
+    pub fn for_move(card_id: &str) -> Self {
+        Self::for_artwork(&format!("/ui/moves/{card_id}.webp"))
+    }
+
     /// Returns `(glb, artwork, sprite)` paths for the given [`CardFinish`].
     pub fn for_finish(&self, finish: CardFinish) -> (&str, &str, &str) {
         match finish {
@@ -1386,12 +1405,11 @@ pub(crate) fn minion(
     }
 }
 
-/// Concise builder for collectible Spell cards.
+/// Concise builder for collectible Spell cards (non-Pokemon: always `dex_id: 0` and move artwork).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spell(
     id: &str,
     name: &str,
-    dex_id: u16,
     class: Option<HeroClass>,
     pokemon_type: PokemonType,
     rarity: Rarity,
@@ -1405,7 +1423,7 @@ pub(crate) fn spell(
         def: CardDef {
             id: id.to_string(),
             name: name.to_string(),
-            dex_id,
+            dex_id: 0,
             class,
             pokemon_type,
             kind: CardKind::Spell,
@@ -1419,7 +1437,7 @@ pub(crate) fn spell(
             text: text.to_string(),
             collectible: true,
         },
-        assets: CardAssetMeta::for_dex(dex_id),
+        assets: CardAssetMeta::for_move(id),
         effect,
         trigger: None,
         synergy: None,
@@ -1427,12 +1445,11 @@ pub(crate) fn spell(
     }
 }
 
-/// Concise builder for collectible Weapon cards.
+/// Concise builder for collectible Weapon cards (non-Pokemon: always `dex_id: 0` and move artwork).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn weapon(
     id: &str,
     name: &str,
-    dex_id: u16,
     class: Option<HeroClass>,
     pokemon_type: PokemonType,
     rarity: Rarity,
@@ -1446,7 +1463,7 @@ pub(crate) fn weapon(
         def: CardDef {
             id: id.to_string(),
             name: name.to_string(),
-            dex_id,
+            dex_id: 0,
             class,
             pokemon_type,
             kind: CardKind::Weapon,
@@ -1460,7 +1477,7 @@ pub(crate) fn weapon(
             text: text.to_string(),
             collectible: true,
         },
-        assets: CardAssetMeta::for_dex(dex_id),
+        assets: CardAssetMeta::for_move(id),
         effect: CardEffect::EquipWeapon { attack, durability },
         trigger: None,
         synergy: None,
@@ -1468,12 +1485,11 @@ pub(crate) fn weapon(
     }
 }
 
-/// Concise builder for collectible Secret cards.
+/// Concise builder for collectible Secret cards (non-Pokemon: always `dex_id: 0` and move artwork).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn secret(
     id: &str,
     name: &str,
-    dex_id: u16,
     class: Option<HeroClass>,
     pokemon_type: PokemonType,
     rarity: Rarity,
@@ -1486,7 +1502,7 @@ pub(crate) fn secret(
         def: CardDef {
             id: id.to_string(),
             name: name.to_string(),
-            dex_id,
+            dex_id: 0,
             class,
             pokemon_type,
             kind: CardKind::Secret,
@@ -1500,7 +1516,7 @@ pub(crate) fn secret(
             text: text.to_string(),
             collectible: true,
         },
-        assets: CardAssetMeta::for_dex(dex_id),
+        assets: CardAssetMeta::for_move(id),
         effect: CardEffect::Secret {
             trigger,
             on_trigger: Box::new(on_trigger),

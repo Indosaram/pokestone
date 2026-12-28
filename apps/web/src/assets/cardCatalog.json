@@ -35,7 +35,7 @@
   {
     "cardId": "esper_03",
     "name": "Ice Beam",
-    "dexId": 96,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Ice",
     "rarity": "Common",
@@ -65,7 +65,7 @@
   {
     "cardId": "esper_05",
     "name": "Calm Mind",
-    "dexId": 177,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Common",
@@ -93,7 +93,7 @@
   {
     "cardId": "esper_07",
     "name": "Reflect",
-    "dexId": 122,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Rare",
@@ -107,7 +107,7 @@
   {
     "cardId": "esper_08",
     "name": "Focus Blast",
-    "dexId": 178,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Fighting",
     "rarity": "Rare",
@@ -138,7 +138,7 @@
   {
     "cardId": "esper_10",
     "name": "Hypnosis",
-    "dexId": 281,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Rare",
@@ -171,7 +171,7 @@
   {
     "cardId": "esper_12",
     "name": "Psystrike",
-    "dexId": 282,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Epic",
@@ -235,7 +235,7 @@
   {
     "cardId": "esper_16",
     "name": "Psyshock",
-    "dexId": 201,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Common",
@@ -247,7 +247,7 @@
   {
     "cardId": "esper_17",
     "name": "Magic Coat",
-    "dexId": 203,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Rare",
@@ -261,7 +261,7 @@
   {
     "cardId": "esper_18",
     "name": "Future Sight",
-    "dexId": 307,
+    "dexId": 0,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Epic",
@@ -327,7 +327,7 @@
   {
     "cardId": "steel_rock_04",
     "name": "Rock Throw",
-    "dexId": 304,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Rock",
     "rarity": "Common",
@@ -339,7 +339,7 @@
   {
     "cardId": "steel_rock_05",
     "name": "Iron Blade",
-    "dexId": 305,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Common",
@@ -353,7 +353,7 @@
   {
     "cardId": "steel_rock_06",
     "name": "Harden",
-    "dexId": 374,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Common",
@@ -400,7 +400,7 @@
   {
     "cardId": "steel_rock_09",
     "name": "Meteor Hammer",
-    "dexId": 375,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Rare",
@@ -449,7 +449,7 @@
   {
     "cardId": "steel_rock_12",
     "name": "Heavy Slam",
-    "dexId": 306,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Epic",
@@ -513,7 +513,7 @@
   {
     "cardId": "steel_rock_16",
     "name": "Stone Edge",
-    "dexId": 185,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Rock",
     "rarity": "Common",
@@ -525,7 +525,7 @@
   {
     "cardId": "steel_rock_17",
     "name": "Iron Head",
-    "dexId": 299,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Rare",
@@ -537,7 +537,7 @@
   {
     "cardId": "steel_rock_18",
     "name": "Rock Wrecker",
-    "dexId": 303,
+    "dexId": 0,
     "heroClass": "SteelRock",
     "pokemonType": "Rock",
     "rarity": "Epic",
@@ -581,7 +581,7 @@
   {
     "cardId": "fire_03",
     "name": "Ember",
-    "dexId": 37,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Common",
@@ -626,7 +626,7 @@
   {
     "cardId": "fire_06",
     "name": "Flamethrower",
-    "dexId": 155,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Common",
@@ -638,7 +638,7 @@
   {
     "cardId": "fire_07",
     "name": "Fire Spin",
-    "dexId": 38,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Rare",
@@ -684,7 +684,7 @@
   {
     "cardId": "fire_10",
     "name": "Flame Fang",
-    "dexId": 136,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Rare",
@@ -716,7 +716,7 @@
   {
     "cardId": "fire_12",
     "name": "Heat Wave",
-    "dexId": 157,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Epic",
@@ -778,7 +778,7 @@
   {
     "cardId": "fire_16",
     "name": "Flame Charge",
-    "dexId": 324,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Common",
@@ -790,7 +790,7 @@
   {
     "cardId": "fire_17",
     "name": "Mirror Move",
-    "dexId": 276,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Flying",
     "rarity": "Rare",
@@ -804,7 +804,7 @@
   {
     "cardId": "fire_18",
     "name": "Draco Meteor",
-    "dexId": 334,
+    "dexId": 0,
     "heroClass": "Fire",
     "pokemonType": "Dragon",
     "rarity": "Epic",
@@ -833,7 +833,7 @@
   {
     "cardId": "electric_02",
     "name": "Charge",
-    "dexId": 100,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Common",
@@ -862,7 +862,7 @@
   {
     "cardId": "electric_04",
     "name": "Helping Hand",
-    "dexId": 180,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Common",
@@ -907,7 +907,7 @@
   {
     "cardId": "electric_07",
     "name": "Volt Blade",
-    "dexId": 26,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Rare",
@@ -923,7 +923,7 @@
   {
     "cardId": "electric_08",
     "name": "Magnetic Flux",
-    "dexId": 82,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Rare",
@@ -935,7 +935,7 @@
   {
     "cardId": "electric_09",
     "name": "Volt Switch",
-    "dexId": 101,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Rare",
@@ -982,7 +982,7 @@
   {
     "cardId": "electric_12",
     "name": "Electric Terrain",
-    "dexId": 181,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Epic",
@@ -1046,7 +1046,7 @@
   {
     "cardId": "electric_16",
     "name": "Thunderbolt",
-    "dexId": 311,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Common",
@@ -1058,7 +1058,7 @@
   {
     "cardId": "electric_17",
     "name": "Thunder Wave",
-    "dexId": 312,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Rare",
@@ -1072,7 +1072,7 @@
   {
     "cardId": "electric_18",
     "name": "Discharge",
-    "dexId": 417,
+    "dexId": 0,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Epic",
@@ -1101,7 +1101,7 @@
   {
     "cardId": "fairy_02",
     "name": "Baby-Doll Eyes",
-    "dexId": 39,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Common",
@@ -1130,7 +1130,7 @@
   {
     "cardId": "fairy_04",
     "name": "Sweet Kiss",
-    "dexId": 174,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Common",
@@ -1175,7 +1175,7 @@
   {
     "cardId": "fairy_07",
     "name": "Moonblast",
-    "dexId": 36,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Rare",
@@ -1222,7 +1222,7 @@
   {
     "cardId": "fairy_10",
     "name": "Dazzling Gleam",
-    "dexId": 210,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Rare",
@@ -1252,7 +1252,7 @@
   {
     "cardId": "fairy_12",
     "name": "Floral Healing",
-    "dexId": 671,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Epic",
@@ -1317,7 +1317,7 @@
   {
     "cardId": "fairy_16",
     "name": "Charm",
-    "dexId": 300,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Common",
@@ -1329,7 +1329,7 @@
   {
     "cardId": "fairy_17",
     "name": "Draining Kiss",
-    "dexId": 370,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Rare",
@@ -1343,7 +1343,7 @@
   {
     "cardId": "fairy_18",
     "name": "Moonlight",
-    "dexId": 488,
+    "dexId": 0,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Epic",
@@ -1355,7 +1355,7 @@
   {
     "cardId": "dark_poison_01",
     "name": "Poison Sting",
-    "dexId": 23,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
     "rarity": "Common",
@@ -1402,7 +1402,7 @@
   {
     "cardId": "dark_poison_04",
     "name": "Smog",
-    "dexId": 109,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
     "rarity": "Common",
@@ -1482,7 +1482,7 @@
   {
     "cardId": "dark_poison_09",
     "name": "Sludge Bomb",
-    "dexId": 110,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
     "rarity": "Rare",
@@ -1494,7 +1494,7 @@
   {
     "cardId": "dark_poison_10",
     "name": "Night Blade",
-    "dexId": 197,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Dark",
     "rarity": "Rare",
@@ -1596,7 +1596,7 @@
   {
     "cardId": "dark_poison_16",
     "name": "Sucker Punch",
-    "dexId": 261,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Dark",
     "rarity": "Common",
@@ -1608,7 +1608,7 @@
   {
     "cardId": "dark_poison_17",
     "name": "U-turn",
-    "dexId": 193,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Bug",
     "rarity": "Rare",
@@ -1622,7 +1622,7 @@
   {
     "cardId": "dark_poison_18",
     "name": "Dark Pulse",
-    "dexId": 302,
+    "dexId": 0,
     "heroClass": "DarkPoison",
     "pokemonType": "Dark",
     "rarity": "Epic",
@@ -1717,7 +1717,7 @@
   {
     "cardId": "water_06",
     "name": "Water Gun",
-    "dexId": 158,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Common",
@@ -1731,7 +1731,7 @@
   {
     "cardId": "water_07",
     "name": "Surf",
-    "dexId": 55,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Rare",
@@ -1782,7 +1782,7 @@
   {
     "cardId": "water_10",
     "name": "Life Dew",
-    "dexId": 134,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Rare",
@@ -1812,7 +1812,7 @@
   {
     "cardId": "water_12",
     "name": "Hydro Hammer",
-    "dexId": 160,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Epic",
@@ -1879,7 +1879,7 @@
   {
     "cardId": "water_16",
     "name": "Aqua Jet",
-    "dexId": 223,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Common",
@@ -1893,7 +1893,7 @@
   {
     "cardId": "water_17",
     "name": "Scald",
-    "dexId": 222,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Rare",
@@ -1905,7 +1905,7 @@
   {
     "cardId": "water_18",
     "name": "Hydro Pump",
-    "dexId": 321,
+    "dexId": 0,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Epic",
@@ -1953,7 +1953,7 @@
   {
     "cardId": "ghost_03",
     "name": "Astonish",
-    "dexId": 200,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Common",
@@ -1998,7 +1998,7 @@
   {
     "cardId": "ghost_06",
     "name": "Will-O-Wisp",
-    "dexId": 607,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Fire",
     "rarity": "Common",
@@ -2062,7 +2062,7 @@
   {
     "cardId": "ghost_10",
     "name": "Curse",
-    "dexId": 608,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Rare",
@@ -2074,7 +2074,7 @@
   {
     "cardId": "ghost_11",
     "name": "Destiny Bond",
-    "dexId": 429,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Epic",
@@ -2158,7 +2158,7 @@
   {
     "cardId": "ghost_16",
     "name": "Shadow Sneak",
-    "dexId": 292,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Common",
@@ -2170,7 +2170,7 @@
   {
     "cardId": "ghost_17",
     "name": "Night Shade",
-    "dexId": 479,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Rare",
@@ -2182,7 +2182,7 @@
   {
     "cardId": "ghost_18",
     "name": "Perish Song",
-    "dexId": 562,
+    "dexId": 0,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Epic",
@@ -2194,7 +2194,7 @@
   {
     "cardId": "grass_01",
     "name": "Growth",
-    "dexId": 1,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
@@ -2206,7 +2206,7 @@
   {
     "cardId": "grass_02",
     "name": "Ingrain",
-    "dexId": 2,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
@@ -2233,7 +2233,7 @@
   {
     "cardId": "grass_04",
     "name": "Razor Leaf",
-    "dexId": 44,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
@@ -2280,7 +2280,7 @@
   {
     "cardId": "grass_07",
     "name": "Earth Power",
-    "dexId": 45,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Ground",
     "rarity": "Rare",
@@ -2377,7 +2377,7 @@
   {
     "cardId": "grass_13",
     "name": "Grassy Terrain",
-    "dexId": 470,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Epic",
@@ -2423,7 +2423,7 @@
   {
     "cardId": "grass_16",
     "name": "Leech Seed",
-    "dexId": 285,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
@@ -2435,7 +2435,7 @@
   {
     "cardId": "grass_17",
     "name": "Giga Drain",
-    "dexId": 270,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Rare",
@@ -2449,7 +2449,7 @@
   {
     "cardId": "grass_18",
     "name": "Solar Beam",
-    "dexId": 192,
+    "dexId": 0,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Epic",
@@ -3718,7 +3718,7 @@
   {
     "cardId": "neutral_76",
     "name": "Resist Berry",
-    "dexId": 213,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Normal",
     "rarity": "Common",
@@ -3732,7 +3732,7 @@
   {
     "cardId": "neutral_77",
     "name": "Weakness Policy",
-    "dexId": 202,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Psychic",
     "rarity": "Rare",
@@ -3746,7 +3746,7 @@
   {
     "cardId": "neutral_78",
     "name": "Soak",
-    "dexId": 184,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Water",
     "rarity": "Common",
@@ -3758,7 +3758,7 @@
   {
     "cardId": "neutral_79",
     "name": "Conversion",
-    "dexId": 233,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Normal",
     "rarity": "Rare",
@@ -3770,7 +3770,7 @@
   {
     "cardId": "neutral_80",
     "name": "Wide Guard",
-    "dexId": 226,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Water",
     "rarity": "Common",
@@ -3782,7 +3782,7 @@
   {
     "cardId": "neutral_81",
     "name": "Inverse Room",
-    "dexId": 687,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Psychic",
     "rarity": "Epic",
@@ -3828,7 +3828,7 @@
   {
     "cardId": "neutral_84",
     "name": "Evolution Stone",
-    "dexId": 235,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Normal",
     "rarity": "Rare",
@@ -3840,7 +3840,7 @@
   {
     "cardId": "neutral_85",
     "name": "Tailwind",
-    "dexId": 278,
+    "dexId": 0,
     "heroClass": "Neutral",
     "pokemonType": "Flying",
     "rarity": "Common",

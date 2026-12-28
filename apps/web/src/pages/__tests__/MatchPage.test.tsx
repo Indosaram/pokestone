@@ -105,7 +105,7 @@ function createMockMatch(overrides: Partial<ActiveMatchState> = {}): ActiveMatch
           board: [
             {
               entity_id: 301,
-              card_id: 'grass_01',
+              card_id: 'grass_03',
               owner: 'P2',
               finish: 'Normal',
               pokemon_type: 'Grass',

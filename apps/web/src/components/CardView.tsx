@@ -110,8 +110,7 @@ function resolveArtworkChain(card: CardViewData): string[] {
     return [card.artworkUrl];
   }
   if (card.kind !== 'Minion') {
-    const assets = getAssetsByDexId(card.dexId);
-    return [moveArtwork(card.cardId), assets.officialArtworkRegular];
+    return [moveArtwork(card.cardId), `/ui/types/${card.pokemonType}.webp`];
   }
   const assets = getAssetsByDexId(card.dexId);
   if (card.finish === 'golden') {
@@ -138,10 +137,18 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   onMouseEnter,
   onMouseLeave,
 }) => {
-  const [fallbackIndex, setFallbackIndex] = useState(0);
   const [hoveredKeyword, setHoveredKeyword] = useState<CardKeyword | null>(null);
 
-  const artworkChain = useMemo(() => resolveArtworkChain(card), [card]);
+  const artworkChain = useMemo(
+    () => resolveArtworkChain(card),
+    [card.artworkUrl, card.cardId, card.dexId, card.finish, card.kind, card.pokemonType],
+  );
+  const artworkKey = artworkChain.join('|');
+  const [fallbackState, setFallbackState] = useState<{ key: string; index: number }>({
+    key: artworkKey,
+    index: 0,
+  });
+  const fallbackIndex = fallbackState.key === artworkKey ? fallbackState.index : 0;
   const activeArtworkUrl =
     artworkChain[Math.min(fallbackIndex, artworkChain.length - 1)] ?? '';
 
@@ -216,25 +223,27 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
           aria-hidden="true"
         />
 
-        <img
-          src={activeArtworkUrl}
-          alt=""
-          data-testid={`card-artwork-${card.cardId}`}
-          data-artwork-finish={card.finish}
-          draggable={false}
-          onError={() => {
-            if (fallbackIndex < artworkChain.length - 1) {
-              setFallbackIndex((prev) => prev + 1);
+        {activeArtworkUrl && (
+          <img
+            src={activeArtworkUrl}
+            alt=""
+            data-testid={`card-artwork-${card.cardId}`}
+            data-artwork-finish={card.finish}
+            draggable={false}
+            onError={() => {
+              if (fallbackIndex < artworkChain.length - 1) {
+                setFallbackState({ key: artworkKey, index: fallbackIndex + 1 });
+              }
+            }}
+            className={
+              card.kind !== 'Minion' && !card.artworkUrl
+                ? 'hs-card-move'
+                : isLegendary
+                  ? 'hs-card-art hs-card-art--burst'
+                  : 'hs-card-art'
             }
-          }}
-          className={
-            card.kind !== 'Minion' && !card.artworkUrl
-              ? 'hs-card-move'
-              : isLegendary
-                ? 'hs-card-art hs-card-art--burst'
-                : 'hs-card-art'
-          }
-        />
+          />
+        )}
 
         {isGolden && card.kind !== 'Minion' && (
           <div

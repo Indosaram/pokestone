@@ -116,11 +116,10 @@ export const assetManifest: AssetManifest = {
     pokemonName: pokemonName(hero.pokemonName, hero.dexId),
     heroPowerName: t(hero.heroPowerName),
   })),
-  cards: englishManifest.cards.map((card) => {
-    // Moves and held items are named in the dictionary, species by their dex number
-    const translated = moveName(card.name);
-    return { ...card, name: translated === card.name ? pokemonName(card.name, card.dexId) : translated };
-  }),
+  cards: englishManifest.cards.map((card) => ({
+    ...card,
+    name: card.dexId > 0 ? pokemonName(card.name, card.dexId) : moveName(card.name),
+  })),
   tokens: englishManifest.tokens.map((token) => ({
     ...token,
     name: token.name.endsWith('Totem') ? t(token.name) : pokemonName(token.name, token.dexId),
@@ -137,7 +136,9 @@ const cardByIdMap = new Map<string, CardManifestEntry>(
   assetManifest.cards.map((card) => [card.cardId, card]),
 );
 const cardByDexIdMap = new Map<number, CardManifestEntry>(
-  assetManifest.cards.map((card) => [card.dexId, card]),
+  assetManifest.cards
+    .filter((card) => card.dexId > 0)
+    .map((card) => [card.dexId, card]),
 );
 const tokenByIdMap = new Map<string, TokenManifestEntry>(
   assetManifest.tokens.map((token) => [token.tokenId, token]),
@@ -145,13 +146,13 @@ const tokenByIdMap = new Map<string, TokenManifestEntry>(
 const assetsByDexIdMap = new Map<number, PokemonAssetUrls>();
 
 for (const hero of assetManifest.heroes) {
-  assetsByDexIdMap.set(hero.dexId, hero.assets);
+  if (hero.dexId > 0) assetsByDexIdMap.set(hero.dexId, hero.assets);
 }
 for (const card of assetManifest.cards) {
-  assetsByDexIdMap.set(card.dexId, card.assets);
+  if (card.dexId > 0) assetsByDexIdMap.set(card.dexId, card.assets);
 }
 for (const token of assetManifest.tokens) {
-  assetsByDexIdMap.set(token.dexId, token.assets);
+  if (token.dexId > 0) assetsByDexIdMap.set(token.dexId, token.assets);
 }
 
 const GLB_BASE = 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt';
@@ -170,6 +171,7 @@ export function getCardById(cardId: string): CardManifestEntry | undefined {
 }
 
 export function getCardByDexId(dexId: number): CardManifestEntry | undefined {
+  if (dexId <= 0) return undefined;
   return cardByDexIdMap.get(dexId);
 }
 
@@ -182,6 +184,18 @@ export function getCardsByClass(heroClass: CardClass): CardManifestEntry[] {
 }
 
 export function getAssetsByDexId(dexId: number): PokemonAssetUrls {
+  if (dexId <= 0) {
+    return {
+      localGlbRegular: '',
+      localGlbShiny: '',
+      remoteGlbRegular: '',
+      remoteGlbShiny: '',
+      officialArtworkRegular: '',
+      officialArtworkShiny: '',
+      showdownGifRegular: '',
+      showdownGifShiny: '',
+    };
+  }
   const existing = assetsByDexIdMap.get(dexId);
   if (existing) {
     return existing;
@@ -210,9 +224,10 @@ export function getItemIcon(key: string): { slug: string; name: string; iconUrl:
   return assetManifest.items[key];
 }
 
-/** Painted art of a spell or weapon card. Minions use their species art instead. */
+/** Painted art of a spell, secret, or weapon card. Minions use their species art instead. */
 export function moveArtwork(cardId: string): string {
-  return `/ui/moves/${cardId}.webp`;
+  const canonicalId = cardId.replace(/_slot_\d+$/, '');
+  return `/ui/moves/${canonicalId}.webp`;
 }
 
 const LEAGUE_BOSS_PORTRAITS: Record<string, string> = {

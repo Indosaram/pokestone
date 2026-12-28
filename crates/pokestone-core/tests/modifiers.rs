@@ -359,7 +359,7 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
         HeroClass::Fire,
         HeroClass::Grass,
         simple_deck("fire_01"),
-        simple_deck("grass_01"),
+        simple_deck("grass_03"),
         all_core_defs(),
         MatchModifiers::default(),
     )
@@ -396,20 +396,20 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
     engine.state.player_mut(PlayerId::P1).hand = vec![c_ember, c_secret, c_weapon, c_minion, c_harden];
     engine.state.player_mut(PlayerId::P1).mana = 10;
 
-    // Place a Grass minion (grass_01: Bulbasaur) on P2's board so Fire spell deals x2 Super Effective & kills it.
-    let bulba_eid = engine.state.alloc_entity_id();
-    let bulba_seq = engine.state.alloc_summon_seq();
-    let bulba_def = engine.card_def("grass_01").unwrap().clone();
+    // Place a Grass minion (grass_03: Oddish) on P2's board so Fire spell deals x2 Super Effective & kills it.
+    let oddish_eid = engine.state.alloc_entity_id();
+    let oddish_seq = engine.state.alloc_summon_seq();
+    let oddish_def = engine.card_def("grass_03").unwrap().clone();
     engine
         .state
         .player_mut(PlayerId::P2)
         .board
         .push(pokestone_core::MinionInstance {
-            entity_id: bulba_eid,
-            card_id: bulba_def.id.clone(),
+            entity_id: oddish_eid,
+            card_id: oddish_def.id.clone(),
             owner: PlayerId::P2,
             finish: CardFinish::Normal,
-            pokemon_type: bulba_def.pokemon_type,
+            pokemon_type: oddish_def.pokemon_type,
             attack: 2,
             health: 4,
             max_health: 4,
@@ -422,15 +422,15 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
             summoning_sick: false,
             attacks_this_turn: 0,
             type_guard: false,
-            summon_seq: bulba_seq,
+            summon_seq: oddish_seq,
         });
 
-    // 1. Cast Ember with Type Burst onto Grass Bulbasaur -> Super Effective (6 dmg) + kills it!
+    // 1. Cast Ember with Type Burst onto Grass Oddish -> Super Effective (6 dmg) + kills it!
     engine
         .apply_action(GameAction::PlayCard {
             player: PlayerId::P1,
             hand_index: 0,
-            target: Some(TargetRef::Minion(bulba_eid)),
+            target: Some(TargetRef::Minion(oddish_eid)),
             position: None,
             choose_one_index: None,
             apply_type_effectiveness: true,

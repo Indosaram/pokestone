@@ -268,7 +268,10 @@ const englishCatalog = rawCardCatalog as unknown as CatalogCard[];
 /** Rules text as shown on the card, with the earlier stage first when there is one. */
 function shownText(card: CatalogCard): string {
   const text = cardText(card.text);
-  const earlier = englishCatalog.find((other) => other.dexId === card.evolvesFrom);
+  if (!card.evolvesFrom) return text;
+  const earlier = englishCatalog.find(
+    (other) => other.kind === 'Minion' && other.dexId === card.evolvesFrom,
+  );
   if (!earlier) return text;
   return `${t('Evolves from {0}.', pokemonName(earlier.name, earlier.dexId))} ${text}`;
 }

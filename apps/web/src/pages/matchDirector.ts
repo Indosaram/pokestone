@@ -1,4 +1,4 @@
-import { getAssetsByDexId, type PokemonType } from '../assets/manifest';
+import { getAssetsByDexId, moveArtwork, type PokemonType } from '../assets/manifest';
 import type { MatchAudioEngine } from '../audio/matchAudio';
 import {
   abilityPulse,
@@ -594,7 +594,10 @@ export class TableDirector implements MatchDirector {
     const legend = document.createElement('div');
     legend.className = 'pkst-legend';
     const art = document.createElement('img');
-    art.src = getAssetsByDexId(card.dexId).officialArtworkRegular;
+    art.src =
+      card.kind === 'Minion'
+        ? getAssetsByDexId(card.dexId).officialArtworkRegular
+        : moveArtwork(card.cardId);
     art.alt = '';
     const name = document.createElement('strong');
     name.textContent = card.name;

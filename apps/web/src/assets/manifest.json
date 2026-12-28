@@ -236,20 +236,20 @@
     },
     {
       "cardId": "esper_03",
-      "dexId": 96,
+      "dexId": 0,
       "name": "Ice Beam",
       "primaryType": "Ice",
       "heroClass": "Esper",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/96.glb",
-        "localGlbShiny": "/assets/models/shiny/96.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/96.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/96.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/96.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/96.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/96.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/96.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_03.webp",
+        "officialArtworkShiny": "/ui/moves/esper_03.webp",
+        "showdownGifRegular": "/ui/moves/esper_03.webp",
+        "showdownGifShiny": "/ui/moves/esper_03.webp"
       }
     },
     {
@@ -272,20 +272,20 @@
     },
     {
       "cardId": "esper_05",
-      "dexId": 177,
+      "dexId": 0,
       "name": "Calm Mind",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/177.glb",
-        "localGlbShiny": "/assets/models/shiny/177.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/177.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/177.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/177.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/177.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/177.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/177.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_05.webp",
+        "officialArtworkShiny": "/ui/moves/esper_05.webp",
+        "showdownGifRegular": "/ui/moves/esper_05.webp",
+        "showdownGifShiny": "/ui/moves/esper_05.webp"
       }
     },
     {
@@ -308,38 +308,38 @@
     },
     {
       "cardId": "esper_07",
-      "dexId": 122,
+      "dexId": 0,
       "name": "Reflect",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/122.glb",
-        "localGlbShiny": "/assets/models/shiny/122.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/122.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/122.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/122.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/122.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/122.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/122.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_07.webp",
+        "officialArtworkShiny": "/ui/moves/esper_07.webp",
+        "showdownGifRegular": "/ui/moves/esper_07.webp",
+        "showdownGifShiny": "/ui/moves/esper_07.webp"
       }
     },
     {
       "cardId": "esper_08",
-      "dexId": 178,
+      "dexId": 0,
       "name": "Focus Blast",
       "primaryType": "Fighting",
       "heroClass": "Esper",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/178.glb",
-        "localGlbShiny": "/assets/models/shiny/178.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/178.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/178.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/178.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/178.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/178.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/178.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_08.webp",
+        "officialArtworkShiny": "/ui/moves/esper_08.webp",
+        "showdownGifRegular": "/ui/moves/esper_08.webp",
+        "showdownGifShiny": "/ui/moves/esper_08.webp"
       }
     },
     {
@@ -362,20 +362,20 @@
     },
     {
       "cardId": "esper_10",
-      "dexId": 281,
+      "dexId": 0,
       "name": "Hypnosis",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/281.glb",
-        "localGlbShiny": "/assets/models/shiny/281.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/281.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/281.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/281.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/281.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/281.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/281.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_10.webp",
+        "officialArtworkShiny": "/ui/moves/esper_10.webp",
+        "showdownGifRegular": "/ui/moves/esper_10.webp",
+        "showdownGifShiny": "/ui/moves/esper_10.webp"
       }
     },
     {
@@ -398,20 +398,20 @@
     },
     {
       "cardId": "esper_12",
-      "dexId": 282,
+      "dexId": 0,
       "name": "Psystrike",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/282.glb",
-        "localGlbShiny": "/assets/models/shiny/282.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/282.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/282.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/282.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/282.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/282.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/282.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_12.webp",
+        "officialArtworkShiny": "/ui/moves/esper_12.webp",
+        "showdownGifRegular": "/ui/moves/esper_12.webp",
+        "showdownGifShiny": "/ui/moves/esper_12.webp"
       }
     },
     {
@@ -470,56 +470,56 @@
     },
     {
       "cardId": "esper_16",
-      "dexId": 201,
+      "dexId": 0,
       "name": "Psyshock",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/201.glb",
-        "localGlbShiny": "/assets/models/shiny/201.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/201.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/201.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/201.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/201.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/201.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/201.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_16.webp",
+        "officialArtworkShiny": "/ui/moves/esper_16.webp",
+        "showdownGifRegular": "/ui/moves/esper_16.webp",
+        "showdownGifShiny": "/ui/moves/esper_16.webp"
       }
     },
     {
       "cardId": "esper_17",
-      "dexId": 203,
+      "dexId": 0,
       "name": "Magic Coat",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/203.glb",
-        "localGlbShiny": "/assets/models/shiny/203.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/203.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/203.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/203.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/203.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/203.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/203.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_17.webp",
+        "officialArtworkShiny": "/ui/moves/esper_17.webp",
+        "showdownGifRegular": "/ui/moves/esper_17.webp",
+        "showdownGifShiny": "/ui/moves/esper_17.webp"
       }
     },
     {
       "cardId": "esper_18",
-      "dexId": 307,
+      "dexId": 0,
       "name": "Future Sight",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/307.glb",
-        "localGlbShiny": "/assets/models/shiny/307.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/307.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/307.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/307.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/307.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/307.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/307.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/esper_18.webp",
+        "officialArtworkShiny": "/ui/moves/esper_18.webp",
+        "showdownGifRegular": "/ui/moves/esper_18.webp",
+        "showdownGifShiny": "/ui/moves/esper_18.webp"
       }
     },
     {
@@ -578,56 +578,56 @@
     },
     {
       "cardId": "steel_rock_04",
-      "dexId": 304,
+      "dexId": 0,
       "name": "Rock Throw",
       "primaryType": "Rock",
       "heroClass": "SteelRock",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/304.glb",
-        "localGlbShiny": "/assets/models/shiny/304.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/304.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/304.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/304.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/304.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/304.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/304.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_04.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_04.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_04.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_04.webp"
       }
     },
     {
       "cardId": "steel_rock_05",
-      "dexId": 305,
+      "dexId": 0,
       "name": "Iron Blade",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/305.glb",
-        "localGlbShiny": "/assets/models/shiny/305.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/305.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/305.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/305.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/305.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/305.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/305.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_05.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_05.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_05.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_05.webp"
       }
     },
     {
       "cardId": "steel_rock_06",
-      "dexId": 374,
+      "dexId": 0,
       "name": "Harden",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/374.glb",
-        "localGlbShiny": "/assets/models/shiny/374.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/374.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/374.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/374.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/374.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/374.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/374.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_06.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_06.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_06.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_06.webp"
       }
     },
     {
@@ -668,20 +668,20 @@
     },
     {
       "cardId": "steel_rock_09",
-      "dexId": 375,
+      "dexId": 0,
       "name": "Meteor Hammer",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/375.glb",
-        "localGlbShiny": "/assets/models/shiny/375.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/375.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/375.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/375.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/375.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/375.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/375.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_09.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_09.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_09.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_09.webp"
       }
     },
     {
@@ -722,20 +722,20 @@
     },
     {
       "cardId": "steel_rock_12",
-      "dexId": 306,
+      "dexId": 0,
       "name": "Heavy Slam",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/306.glb",
-        "localGlbShiny": "/assets/models/shiny/306.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/306.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/306.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/306.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/306.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/306.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/306.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_12.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_12.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_12.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_12.webp"
       }
     },
     {
@@ -794,56 +794,56 @@
     },
     {
       "cardId": "steel_rock_16",
-      "dexId": 185,
+      "dexId": 0,
       "name": "Stone Edge",
       "primaryType": "Rock",
       "heroClass": "SteelRock",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/185.glb",
-        "localGlbShiny": "/assets/models/shiny/185.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/185.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/185.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/185.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/185.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/185.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/185.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_16.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_16.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_16.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_16.webp"
       }
     },
     {
       "cardId": "steel_rock_17",
-      "dexId": 299,
+      "dexId": 0,
       "name": "Iron Head",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/299.glb",
-        "localGlbShiny": "/assets/models/shiny/299.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/299.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/299.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/299.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/299.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/299.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/299.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_17.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_17.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_17.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_17.webp"
       }
     },
     {
       "cardId": "steel_rock_18",
-      "dexId": 303,
+      "dexId": 0,
       "name": "Rock Wrecker",
       "primaryType": "Rock",
       "heroClass": "SteelRock",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/303.glb",
-        "localGlbShiny": "/assets/models/shiny/303.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/303.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/303.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/303.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/303.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/303.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/303.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/steel_rock_18.webp",
+        "officialArtworkShiny": "/ui/moves/steel_rock_18.webp",
+        "showdownGifRegular": "/ui/moves/steel_rock_18.webp",
+        "showdownGifShiny": "/ui/moves/steel_rock_18.webp"
       }
     },
     {
@@ -884,20 +884,20 @@
     },
     {
       "cardId": "fire_03",
-      "dexId": 37,
+      "dexId": 0,
       "name": "Ember",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/37.glb",
-        "localGlbShiny": "/assets/models/shiny/37.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/37.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/37.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/37.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/37.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/37.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/37.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_03.webp",
+        "officialArtworkShiny": "/ui/moves/fire_03.webp",
+        "showdownGifRegular": "/ui/moves/fire_03.webp",
+        "showdownGifShiny": "/ui/moves/fire_03.webp"
       }
     },
     {
@@ -938,38 +938,38 @@
     },
     {
       "cardId": "fire_06",
-      "dexId": 155,
+      "dexId": 0,
       "name": "Flamethrower",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/155.glb",
-        "localGlbShiny": "/assets/models/shiny/155.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/155.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/155.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/155.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/155.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/155.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/155.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_06.webp",
+        "officialArtworkShiny": "/ui/moves/fire_06.webp",
+        "showdownGifRegular": "/ui/moves/fire_06.webp",
+        "showdownGifShiny": "/ui/moves/fire_06.webp"
       }
     },
     {
       "cardId": "fire_07",
-      "dexId": 38,
+      "dexId": 0,
       "name": "Fire Spin",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/38.glb",
-        "localGlbShiny": "/assets/models/shiny/38.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/38.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/38.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/38.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/38.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/38.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/38.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_07.webp",
+        "officialArtworkShiny": "/ui/moves/fire_07.webp",
+        "showdownGifRegular": "/ui/moves/fire_07.webp",
+        "showdownGifShiny": "/ui/moves/fire_07.webp"
       }
     },
     {
@@ -1010,20 +1010,20 @@
     },
     {
       "cardId": "fire_10",
-      "dexId": 136,
+      "dexId": 0,
       "name": "Flame Fang",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/136.glb",
-        "localGlbShiny": "/assets/models/shiny/136.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/136.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/136.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/136.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/136.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/136.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/136.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_10.webp",
+        "officialArtworkShiny": "/ui/moves/fire_10.webp",
+        "showdownGifRegular": "/ui/moves/fire_10.webp",
+        "showdownGifShiny": "/ui/moves/fire_10.webp"
       }
     },
     {
@@ -1046,20 +1046,20 @@
     },
     {
       "cardId": "fire_12",
-      "dexId": 157,
+      "dexId": 0,
       "name": "Heat Wave",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/157.glb",
-        "localGlbShiny": "/assets/models/shiny/157.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/157.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/157.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/157.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/157.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/157.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/157.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_12.webp",
+        "officialArtworkShiny": "/ui/moves/fire_12.webp",
+        "showdownGifRegular": "/ui/moves/fire_12.webp",
+        "showdownGifShiny": "/ui/moves/fire_12.webp"
       }
     },
     {
@@ -1118,56 +1118,56 @@
     },
     {
       "cardId": "fire_16",
-      "dexId": 324,
+      "dexId": 0,
       "name": "Flame Charge",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/324.glb",
-        "localGlbShiny": "/assets/models/shiny/324.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/324.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/324.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/324.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/324.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/324.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/324.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_16.webp",
+        "officialArtworkShiny": "/ui/moves/fire_16.webp",
+        "showdownGifRegular": "/ui/moves/fire_16.webp",
+        "showdownGifShiny": "/ui/moves/fire_16.webp"
       }
     },
     {
       "cardId": "fire_17",
-      "dexId": 276,
+      "dexId": 0,
       "name": "Mirror Move",
       "primaryType": "Flying",
       "heroClass": "Fire",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/276.glb",
-        "localGlbShiny": "/assets/models/shiny/276.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/276.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/276.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/276.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/276.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/276.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/276.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_17.webp",
+        "officialArtworkShiny": "/ui/moves/fire_17.webp",
+        "showdownGifRegular": "/ui/moves/fire_17.webp",
+        "showdownGifShiny": "/ui/moves/fire_17.webp"
       }
     },
     {
       "cardId": "fire_18",
-      "dexId": 334,
+      "dexId": 0,
       "name": "Draco Meteor",
       "primaryType": "Dragon",
       "heroClass": "Fire",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/334.glb",
-        "localGlbShiny": "/assets/models/shiny/334.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/334.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/334.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/334.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/334.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/334.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/334.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fire_18.webp",
+        "officialArtworkShiny": "/ui/moves/fire_18.webp",
+        "showdownGifRegular": "/ui/moves/fire_18.webp",
+        "showdownGifShiny": "/ui/moves/fire_18.webp"
       }
     },
     {
@@ -1190,20 +1190,20 @@
     },
     {
       "cardId": "electric_02",
-      "dexId": 100,
+      "dexId": 0,
       "name": "Charge",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/100.glb",
-        "localGlbShiny": "/assets/models/shiny/100.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/100.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/100.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/100.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/100.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/100.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/100.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_02.webp",
+        "officialArtworkShiny": "/ui/moves/electric_02.webp",
+        "showdownGifRegular": "/ui/moves/electric_02.webp",
+        "showdownGifShiny": "/ui/moves/electric_02.webp"
       }
     },
     {
@@ -1226,20 +1226,20 @@
     },
     {
       "cardId": "electric_04",
-      "dexId": 180,
+      "dexId": 0,
       "name": "Helping Hand",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/180.glb",
-        "localGlbShiny": "/assets/models/shiny/180.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/180.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/180.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/180.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/180.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/180.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/180.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_04.webp",
+        "officialArtworkShiny": "/ui/moves/electric_04.webp",
+        "showdownGifRegular": "/ui/moves/electric_04.webp",
+        "showdownGifShiny": "/ui/moves/electric_04.webp"
       }
     },
     {
@@ -1280,56 +1280,56 @@
     },
     {
       "cardId": "electric_07",
-      "dexId": 26,
+      "dexId": 0,
       "name": "Volt Blade",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/26.glb",
-        "localGlbShiny": "/assets/models/shiny/26.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/26.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/26.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/26.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/26.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/26.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/26.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_07.webp",
+        "officialArtworkShiny": "/ui/moves/electric_07.webp",
+        "showdownGifRegular": "/ui/moves/electric_07.webp",
+        "showdownGifShiny": "/ui/moves/electric_07.webp"
       }
     },
     {
       "cardId": "electric_08",
-      "dexId": 82,
+      "dexId": 0,
       "name": "Magnetic Flux",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/82.glb",
-        "localGlbShiny": "/assets/models/shiny/82.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/82.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/82.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/82.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/82.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/82.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/82.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_08.webp",
+        "officialArtworkShiny": "/ui/moves/electric_08.webp",
+        "showdownGifRegular": "/ui/moves/electric_08.webp",
+        "showdownGifShiny": "/ui/moves/electric_08.webp"
       }
     },
     {
       "cardId": "electric_09",
-      "dexId": 101,
+      "dexId": 0,
       "name": "Volt Switch",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/101.glb",
-        "localGlbShiny": "/assets/models/shiny/101.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/101.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/101.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/101.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/101.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/101.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/101.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_09.webp",
+        "officialArtworkShiny": "/ui/moves/electric_09.webp",
+        "showdownGifRegular": "/ui/moves/electric_09.webp",
+        "showdownGifShiny": "/ui/moves/electric_09.webp"
       }
     },
     {
@@ -1370,20 +1370,20 @@
     },
     {
       "cardId": "electric_12",
-      "dexId": 181,
+      "dexId": 0,
       "name": "Electric Terrain",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/181.glb",
-        "localGlbShiny": "/assets/models/shiny/181.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/181.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/181.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/181.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/181.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/181.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/181.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_12.webp",
+        "officialArtworkShiny": "/ui/moves/electric_12.webp",
+        "showdownGifRegular": "/ui/moves/electric_12.webp",
+        "showdownGifShiny": "/ui/moves/electric_12.webp"
       }
     },
     {
@@ -1442,56 +1442,56 @@
     },
     {
       "cardId": "electric_16",
-      "dexId": 311,
+      "dexId": 0,
       "name": "Thunderbolt",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/311.glb",
-        "localGlbShiny": "/assets/models/shiny/311.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/311.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/311.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/311.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/311.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/311.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/311.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_16.webp",
+        "officialArtworkShiny": "/ui/moves/electric_16.webp",
+        "showdownGifRegular": "/ui/moves/electric_16.webp",
+        "showdownGifShiny": "/ui/moves/electric_16.webp"
       }
     },
     {
       "cardId": "electric_17",
-      "dexId": 312,
+      "dexId": 0,
       "name": "Thunder Wave",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/312.glb",
-        "localGlbShiny": "/assets/models/shiny/312.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/312.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/312.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/312.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/312.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/312.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/312.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_17.webp",
+        "officialArtworkShiny": "/ui/moves/electric_17.webp",
+        "showdownGifRegular": "/ui/moves/electric_17.webp",
+        "showdownGifShiny": "/ui/moves/electric_17.webp"
       }
     },
     {
       "cardId": "electric_18",
-      "dexId": 417,
+      "dexId": 0,
       "name": "Discharge",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/417.glb",
-        "localGlbShiny": "/assets/models/shiny/417.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/417.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/417.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/417.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/417.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/417.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/417.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/electric_18.webp",
+        "officialArtworkShiny": "/ui/moves/electric_18.webp",
+        "showdownGifRegular": "/ui/moves/electric_18.webp",
+        "showdownGifShiny": "/ui/moves/electric_18.webp"
       }
     },
     {
@@ -1514,20 +1514,20 @@
     },
     {
       "cardId": "fairy_02",
-      "dexId": 39,
+      "dexId": 0,
       "name": "Baby-Doll Eyes",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/39.glb",
-        "localGlbShiny": "/assets/models/shiny/39.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/39.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/39.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/39.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/39.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/39.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/39.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_02.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_02.webp",
+        "showdownGifRegular": "/ui/moves/fairy_02.webp",
+        "showdownGifShiny": "/ui/moves/fairy_02.webp"
       }
     },
     {
@@ -1550,20 +1550,20 @@
     },
     {
       "cardId": "fairy_04",
-      "dexId": 174,
+      "dexId": 0,
       "name": "Sweet Kiss",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/174.glb",
-        "localGlbShiny": "/assets/models/shiny/174.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/174.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/174.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/174.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/174.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/174.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/174.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_04.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_04.webp",
+        "showdownGifRegular": "/ui/moves/fairy_04.webp",
+        "showdownGifShiny": "/ui/moves/fairy_04.webp"
       }
     },
     {
@@ -1604,20 +1604,20 @@
     },
     {
       "cardId": "fairy_07",
-      "dexId": 36,
+      "dexId": 0,
       "name": "Moonblast",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/36.glb",
-        "localGlbShiny": "/assets/models/shiny/36.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/36.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/36.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/36.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/36.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/36.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/36.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_07.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_07.webp",
+        "showdownGifRegular": "/ui/moves/fairy_07.webp",
+        "showdownGifShiny": "/ui/moves/fairy_07.webp"
       }
     },
     {
@@ -1658,20 +1658,20 @@
     },
     {
       "cardId": "fairy_10",
-      "dexId": 210,
+      "dexId": 0,
       "name": "Dazzling Gleam",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/210.glb",
-        "localGlbShiny": "/assets/models/shiny/210.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/210.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/210.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/210.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/210.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/210.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/210.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_10.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_10.webp",
+        "showdownGifRegular": "/ui/moves/fairy_10.webp",
+        "showdownGifShiny": "/ui/moves/fairy_10.webp"
       }
     },
     {
@@ -1694,20 +1694,20 @@
     },
     {
       "cardId": "fairy_12",
-      "dexId": 671,
+      "dexId": 0,
       "name": "Floral Healing",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/671.glb",
-        "localGlbShiny": "/assets/models/shiny/671.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/671.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/671.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/671.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/671.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/671.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/671.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_12.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_12.webp",
+        "showdownGifRegular": "/ui/moves/fairy_12.webp",
+        "showdownGifShiny": "/ui/moves/fairy_12.webp"
       }
     },
     {
@@ -1766,74 +1766,74 @@
     },
     {
       "cardId": "fairy_16",
-      "dexId": 300,
+      "dexId": 0,
       "name": "Charm",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/300.glb",
-        "localGlbShiny": "/assets/models/shiny/300.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/300.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/300.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/300.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/300.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/300.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/300.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_16.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_16.webp",
+        "showdownGifRegular": "/ui/moves/fairy_16.webp",
+        "showdownGifShiny": "/ui/moves/fairy_16.webp"
       }
     },
     {
       "cardId": "fairy_17",
-      "dexId": 370,
+      "dexId": 0,
       "name": "Draining Kiss",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/370.glb",
-        "localGlbShiny": "/assets/models/shiny/370.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/370.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/370.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/370.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/370.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/370.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/370.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_17.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_17.webp",
+        "showdownGifRegular": "/ui/moves/fairy_17.webp",
+        "showdownGifShiny": "/ui/moves/fairy_17.webp"
       }
     },
     {
       "cardId": "fairy_18",
-      "dexId": 488,
+      "dexId": 0,
       "name": "Moonlight",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/488.glb",
-        "localGlbShiny": "/assets/models/shiny/488.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/488.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/488.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/488.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/488.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/488.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/488.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/fairy_18.webp",
+        "officialArtworkShiny": "/ui/moves/fairy_18.webp",
+        "showdownGifRegular": "/ui/moves/fairy_18.webp",
+        "showdownGifShiny": "/ui/moves/fairy_18.webp"
       }
     },
     {
       "cardId": "dark_poison_01",
-      "dexId": 23,
+      "dexId": 0,
       "name": "Poison Sting",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/23.glb",
-        "localGlbShiny": "/assets/models/shiny/23.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/23.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/23.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/23.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/23.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/23.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/23.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_01.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_01.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_01.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_01.webp"
       }
     },
     {
@@ -1874,20 +1874,20 @@
     },
     {
       "cardId": "dark_poison_04",
-      "dexId": 109,
+      "dexId": 0,
       "name": "Smog",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/109.glb",
-        "localGlbShiny": "/assets/models/shiny/109.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/109.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/109.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/109.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/109.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/109.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/109.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_04.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_04.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_04.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_04.webp"
       }
     },
     {
@@ -1964,38 +1964,38 @@
     },
     {
       "cardId": "dark_poison_09",
-      "dexId": 110,
+      "dexId": 0,
       "name": "Sludge Bomb",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/110.glb",
-        "localGlbShiny": "/assets/models/shiny/110.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/110.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/110.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/110.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/110.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/110.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/110.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_09.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_09.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_09.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_09.webp"
       }
     },
     {
       "cardId": "dark_poison_10",
-      "dexId": 197,
+      "dexId": 0,
       "name": "Night Blade",
       "primaryType": "Dark",
       "heroClass": "DarkPoison",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/197.glb",
-        "localGlbShiny": "/assets/models/shiny/197.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/197.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/197.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/197.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/197.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/197.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/197.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_10.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_10.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_10.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_10.webp"
       }
     },
     {
@@ -2090,56 +2090,56 @@
     },
     {
       "cardId": "dark_poison_16",
-      "dexId": 261,
+      "dexId": 0,
       "name": "Sucker Punch",
       "primaryType": "Dark",
       "heroClass": "DarkPoison",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/261.glb",
-        "localGlbShiny": "/assets/models/shiny/261.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/261.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/261.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/261.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/261.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/261.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/261.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_16.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_16.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_16.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_16.webp"
       }
     },
     {
       "cardId": "dark_poison_17",
-      "dexId": 193,
+      "dexId": 0,
       "name": "U-turn",
       "primaryType": "Bug",
       "heroClass": "DarkPoison",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/193.glb",
-        "localGlbShiny": "/assets/models/shiny/193.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/193.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/193.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/193.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/193.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/193.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/193.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_17.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_17.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_17.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_17.webp"
       }
     },
     {
       "cardId": "dark_poison_18",
-      "dexId": 302,
+      "dexId": 0,
       "name": "Dark Pulse",
       "primaryType": "Dark",
       "heroClass": "DarkPoison",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/302.glb",
-        "localGlbShiny": "/assets/models/shiny/302.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/302.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/302.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/302.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/302.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/302.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/302.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/dark_poison_18.webp",
+        "officialArtworkShiny": "/ui/moves/dark_poison_18.webp",
+        "showdownGifRegular": "/ui/moves/dark_poison_18.webp",
+        "showdownGifShiny": "/ui/moves/dark_poison_18.webp"
       }
     },
     {
@@ -2234,38 +2234,38 @@
     },
     {
       "cardId": "water_06",
-      "dexId": 158,
+      "dexId": 0,
       "name": "Water Gun",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/158.glb",
-        "localGlbShiny": "/assets/models/shiny/158.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/158.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/158.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/158.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/158.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/158.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/158.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_06.webp",
+        "officialArtworkShiny": "/ui/moves/water_06.webp",
+        "showdownGifRegular": "/ui/moves/water_06.webp",
+        "showdownGifShiny": "/ui/moves/water_06.webp"
       }
     },
     {
       "cardId": "water_07",
-      "dexId": 55,
+      "dexId": 0,
       "name": "Surf",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/55.glb",
-        "localGlbShiny": "/assets/models/shiny/55.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/55.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/55.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/55.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/55.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/55.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/55.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_07.webp",
+        "officialArtworkShiny": "/ui/moves/water_07.webp",
+        "showdownGifRegular": "/ui/moves/water_07.webp",
+        "showdownGifShiny": "/ui/moves/water_07.webp"
       }
     },
     {
@@ -2306,20 +2306,20 @@
     },
     {
       "cardId": "water_10",
-      "dexId": 134,
+      "dexId": 0,
       "name": "Life Dew",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/134.glb",
-        "localGlbShiny": "/assets/models/shiny/134.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/134.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/134.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/134.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/134.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/134.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/134.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_10.webp",
+        "officialArtworkShiny": "/ui/moves/water_10.webp",
+        "showdownGifRegular": "/ui/moves/water_10.webp",
+        "showdownGifShiny": "/ui/moves/water_10.webp"
       }
     },
     {
@@ -2342,20 +2342,20 @@
     },
     {
       "cardId": "water_12",
-      "dexId": 160,
+      "dexId": 0,
       "name": "Hydro Hammer",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/160.glb",
-        "localGlbShiny": "/assets/models/shiny/160.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/160.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/160.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/160.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/160.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/160.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/160.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_12.webp",
+        "officialArtworkShiny": "/ui/moves/water_12.webp",
+        "showdownGifRegular": "/ui/moves/water_12.webp",
+        "showdownGifShiny": "/ui/moves/water_12.webp"
       }
     },
     {
@@ -2414,56 +2414,56 @@
     },
     {
       "cardId": "water_16",
-      "dexId": 223,
+      "dexId": 0,
       "name": "Aqua Jet",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/223.glb",
-        "localGlbShiny": "/assets/models/shiny/223.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/223.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/223.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/223.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/223.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/223.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/223.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_16.webp",
+        "officialArtworkShiny": "/ui/moves/water_16.webp",
+        "showdownGifRegular": "/ui/moves/water_16.webp",
+        "showdownGifShiny": "/ui/moves/water_16.webp"
       }
     },
     {
       "cardId": "water_17",
-      "dexId": 222,
+      "dexId": 0,
       "name": "Scald",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/222.glb",
-        "localGlbShiny": "/assets/models/shiny/222.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/222.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/222.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/222.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/222.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/222.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/222.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_17.webp",
+        "officialArtworkShiny": "/ui/moves/water_17.webp",
+        "showdownGifRegular": "/ui/moves/water_17.webp",
+        "showdownGifShiny": "/ui/moves/water_17.webp"
       }
     },
     {
       "cardId": "water_18",
-      "dexId": 321,
+      "dexId": 0,
       "name": "Hydro Pump",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/321.glb",
-        "localGlbShiny": "/assets/models/shiny/321.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/321.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/321.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/321.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/321.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/321.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/321.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/water_18.webp",
+        "officialArtworkShiny": "/ui/moves/water_18.webp",
+        "showdownGifRegular": "/ui/moves/water_18.webp",
+        "showdownGifShiny": "/ui/moves/water_18.webp"
       }
     },
     {
@@ -2504,20 +2504,20 @@
     },
     {
       "cardId": "ghost_03",
-      "dexId": 200,
+      "dexId": 0,
       "name": "Astonish",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/200.glb",
-        "localGlbShiny": "/assets/models/shiny/200.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/200.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/200.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/200.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/200.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/200.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/200.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_03.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_03.webp",
+        "showdownGifRegular": "/ui/moves/ghost_03.webp",
+        "showdownGifShiny": "/ui/moves/ghost_03.webp"
       }
     },
     {
@@ -2558,20 +2558,20 @@
     },
     {
       "cardId": "ghost_06",
-      "dexId": 607,
+      "dexId": 0,
       "name": "Will-O-Wisp",
       "primaryType": "Fire",
       "heroClass": "Ghost",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/607.glb",
-        "localGlbShiny": "/assets/models/shiny/607.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/607.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/607.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/607.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/607.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/607.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/607.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_06.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_06.webp",
+        "showdownGifRegular": "/ui/moves/ghost_06.webp",
+        "showdownGifShiny": "/ui/moves/ghost_06.webp"
       }
     },
     {
@@ -2630,38 +2630,38 @@
     },
     {
       "cardId": "ghost_10",
-      "dexId": 608,
+      "dexId": 0,
       "name": "Curse",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/608.glb",
-        "localGlbShiny": "/assets/models/shiny/608.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/608.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/608.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/608.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/608.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/608.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/608.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_10.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_10.webp",
+        "showdownGifRegular": "/ui/moves/ghost_10.webp",
+        "showdownGifShiny": "/ui/moves/ghost_10.webp"
       }
     },
     {
       "cardId": "ghost_11",
-      "dexId": 429,
+      "dexId": 0,
       "name": "Destiny Bond",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/429.glb",
-        "localGlbShiny": "/assets/models/shiny/429.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/429.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/429.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/429.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/429.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/429.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/429.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_11.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_11.webp",
+        "showdownGifRegular": "/ui/moves/ghost_11.webp",
+        "showdownGifShiny": "/ui/moves/ghost_11.webp"
       }
     },
     {
@@ -2738,92 +2738,92 @@
     },
     {
       "cardId": "ghost_16",
-      "dexId": 292,
+      "dexId": 0,
       "name": "Shadow Sneak",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/292.glb",
-        "localGlbShiny": "/assets/models/shiny/292.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/292.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/292.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/292.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/292.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/292.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/292.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_16.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_16.webp",
+        "showdownGifRegular": "/ui/moves/ghost_16.webp",
+        "showdownGifShiny": "/ui/moves/ghost_16.webp"
       }
     },
     {
       "cardId": "ghost_17",
-      "dexId": 479,
+      "dexId": 0,
       "name": "Night Shade",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/479.glb",
-        "localGlbShiny": "/assets/models/shiny/479.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/479.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/479.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/479.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/479.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/479.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/479.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_17.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_17.webp",
+        "showdownGifRegular": "/ui/moves/ghost_17.webp",
+        "showdownGifShiny": "/ui/moves/ghost_17.webp"
       }
     },
     {
       "cardId": "ghost_18",
-      "dexId": 562,
+      "dexId": 0,
       "name": "Perish Song",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/562.glb",
-        "localGlbShiny": "/assets/models/shiny/562.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/562.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/562.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/562.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/562.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/562.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/562.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/ghost_18.webp",
+        "officialArtworkShiny": "/ui/moves/ghost_18.webp",
+        "showdownGifRegular": "/ui/moves/ghost_18.webp",
+        "showdownGifShiny": "/ui/moves/ghost_18.webp"
       }
     },
     {
       "cardId": "grass_01",
-      "dexId": 1,
+      "dexId": 0,
       "name": "Growth",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/1.glb",
-        "localGlbShiny": "/assets/models/shiny/1.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/1.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/1.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/1.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/1.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/1.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_01.webp",
+        "officialArtworkShiny": "/ui/moves/grass_01.webp",
+        "showdownGifRegular": "/ui/moves/grass_01.webp",
+        "showdownGifShiny": "/ui/moves/grass_01.webp"
       }
     },
     {
       "cardId": "grass_02",
-      "dexId": 2,
+      "dexId": 0,
       "name": "Ingrain",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/2.glb",
-        "localGlbShiny": "/assets/models/shiny/2.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/2.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/2.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/2.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/2.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/2.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/2.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_02.webp",
+        "officialArtworkShiny": "/ui/moves/grass_02.webp",
+        "showdownGifRegular": "/ui/moves/grass_02.webp",
+        "showdownGifShiny": "/ui/moves/grass_02.webp"
       }
     },
     {
@@ -2846,20 +2846,20 @@
     },
     {
       "cardId": "grass_04",
-      "dexId": 44,
+      "dexId": 0,
       "name": "Razor Leaf",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/44.glb",
-        "localGlbShiny": "/assets/models/shiny/44.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/44.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/44.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/44.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/44.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/44.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/44.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_04.webp",
+        "officialArtworkShiny": "/ui/moves/grass_04.webp",
+        "showdownGifRegular": "/ui/moves/grass_04.webp",
+        "showdownGifShiny": "/ui/moves/grass_04.webp"
       }
     },
     {
@@ -2900,20 +2900,20 @@
     },
     {
       "cardId": "grass_07",
-      "dexId": 45,
+      "dexId": 0,
       "name": "Earth Power",
       "primaryType": "Ground",
       "heroClass": "Grass",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/45.glb",
-        "localGlbShiny": "/assets/models/shiny/45.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/45.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/45.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/45.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/45.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/45.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/45.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_07.webp",
+        "officialArtworkShiny": "/ui/moves/grass_07.webp",
+        "showdownGifRegular": "/ui/moves/grass_07.webp",
+        "showdownGifShiny": "/ui/moves/grass_07.webp"
       }
     },
     {
@@ -3008,20 +3008,20 @@
     },
     {
       "cardId": "grass_13",
-      "dexId": 470,
+      "dexId": 0,
       "name": "Grassy Terrain",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/470.glb",
-        "localGlbShiny": "/assets/models/shiny/470.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/470.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/470.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/470.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/470.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/470.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/470.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_13.webp",
+        "officialArtworkShiny": "/ui/moves/grass_13.webp",
+        "showdownGifRegular": "/ui/moves/grass_13.webp",
+        "showdownGifShiny": "/ui/moves/grass_13.webp"
       }
     },
     {
@@ -3062,56 +3062,56 @@
     },
     {
       "cardId": "grass_16",
-      "dexId": 285,
+      "dexId": 0,
       "name": "Leech Seed",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/285.glb",
-        "localGlbShiny": "/assets/models/shiny/285.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/285.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/285.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/285.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/285.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/285.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/285.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_16.webp",
+        "officialArtworkShiny": "/ui/moves/grass_16.webp",
+        "showdownGifRegular": "/ui/moves/grass_16.webp",
+        "showdownGifShiny": "/ui/moves/grass_16.webp"
       }
     },
     {
       "cardId": "grass_17",
-      "dexId": 270,
+      "dexId": 0,
       "name": "Giga Drain",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/270.glb",
-        "localGlbShiny": "/assets/models/shiny/270.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/270.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/270.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/270.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/270.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/270.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/270.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_17.webp",
+        "officialArtworkShiny": "/ui/moves/grass_17.webp",
+        "showdownGifRegular": "/ui/moves/grass_17.webp",
+        "showdownGifShiny": "/ui/moves/grass_17.webp"
       }
     },
     {
       "cardId": "grass_18",
-      "dexId": 192,
+      "dexId": 0,
       "name": "Solar Beam",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/192.glb",
-        "localGlbShiny": "/assets/models/shiny/192.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/192.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/192.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/192.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/192.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/192.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/192.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/grass_18.webp",
+        "officialArtworkShiny": "/ui/moves/grass_18.webp",
+        "showdownGifRegular": "/ui/moves/grass_18.webp",
+        "showdownGifShiny": "/ui/moves/grass_18.webp"
       }
     },
     {
@@ -4466,110 +4466,110 @@
     },
     {
       "cardId": "neutral_76",
-      "dexId": 213,
+      "dexId": 0,
       "name": "Resist Berry",
       "primaryType": "Normal",
       "heroClass": "Neutral",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/213.glb",
-        "localGlbShiny": "/assets/models/shiny/213.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/213.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/213.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/213.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/213.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/213.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/213.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_76.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_76.webp",
+        "showdownGifRegular": "/ui/moves/neutral_76.webp",
+        "showdownGifShiny": "/ui/moves/neutral_76.webp"
       }
     },
     {
       "cardId": "neutral_77",
-      "dexId": 202,
+      "dexId": 0,
       "name": "Weakness Policy",
       "primaryType": "Psychic",
       "heroClass": "Neutral",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/202.glb",
-        "localGlbShiny": "/assets/models/shiny/202.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/202.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/202.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/202.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/202.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/202.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/202.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_77.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_77.webp",
+        "showdownGifRegular": "/ui/moves/neutral_77.webp",
+        "showdownGifShiny": "/ui/moves/neutral_77.webp"
       }
     },
     {
       "cardId": "neutral_78",
-      "dexId": 184,
+      "dexId": 0,
       "name": "Soak",
       "primaryType": "Water",
       "heroClass": "Neutral",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/184.glb",
-        "localGlbShiny": "/assets/models/shiny/184.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/184.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/184.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/184.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/184.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/184.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/184.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_78.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_78.webp",
+        "showdownGifRegular": "/ui/moves/neutral_78.webp",
+        "showdownGifShiny": "/ui/moves/neutral_78.webp"
       }
     },
     {
       "cardId": "neutral_79",
-      "dexId": 233,
+      "dexId": 0,
       "name": "Conversion",
       "primaryType": "Normal",
       "heroClass": "Neutral",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/233.glb",
-        "localGlbShiny": "/assets/models/shiny/233.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/233.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/233.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/233.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/233.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/233.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/233.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_79.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_79.webp",
+        "showdownGifRegular": "/ui/moves/neutral_79.webp",
+        "showdownGifShiny": "/ui/moves/neutral_79.webp"
       }
     },
     {
       "cardId": "neutral_80",
-      "dexId": 226,
+      "dexId": 0,
       "name": "Wide Guard",
       "primaryType": "Water",
       "heroClass": "Neutral",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/226.glb",
-        "localGlbShiny": "/assets/models/shiny/226.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/226.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/226.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/226.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/226.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/226.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/226.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_80.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_80.webp",
+        "showdownGifRegular": "/ui/moves/neutral_80.webp",
+        "showdownGifShiny": "/ui/moves/neutral_80.webp"
       }
     },
     {
       "cardId": "neutral_81",
-      "dexId": 687,
+      "dexId": 0,
       "name": "Inverse Room",
       "primaryType": "Psychic",
       "heroClass": "Neutral",
       "rarity": "Epic",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/687.glb",
-        "localGlbShiny": "/assets/models/shiny/687.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/687.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/687.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/687.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/687.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/687.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/687.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_81.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_81.webp",
+        "showdownGifRegular": "/ui/moves/neutral_81.webp",
+        "showdownGifShiny": "/ui/moves/neutral_81.webp"
       }
     },
     {
@@ -4610,38 +4610,38 @@
     },
     {
       "cardId": "neutral_84",
-      "dexId": 235,
+      "dexId": 0,
       "name": "Evolution Stone",
       "primaryType": "Normal",
       "heroClass": "Neutral",
       "rarity": "Rare",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/235.glb",
-        "localGlbShiny": "/assets/models/shiny/235.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/235.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/235.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/235.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/235.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/235.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/235.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_84.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_84.webp",
+        "showdownGifRegular": "/ui/moves/neutral_84.webp",
+        "showdownGifShiny": "/ui/moves/neutral_84.webp"
       }
     },
     {
       "cardId": "neutral_85",
-      "dexId": 278,
+      "dexId": 0,
       "name": "Tailwind",
       "primaryType": "Flying",
       "heroClass": "Neutral",
       "rarity": "Common",
       "assets": {
-        "localGlbRegular": "/assets/models/regular/278.glb",
-        "localGlbShiny": "/assets/models/shiny/278.glb",
-        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/278.glb",
-        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/278.glb",
-        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/278.png",
-        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/278.png",
-        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/278.gif",
-        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/278.gif"
+        "localGlbRegular": "",
+        "localGlbShiny": "",
+        "remoteGlbRegular": "",
+        "remoteGlbShiny": "",
+        "officialArtworkRegular": "/ui/moves/neutral_85.webp",
+        "officialArtworkShiny": "/ui/moves/neutral_85.webp",
+        "showdownGifRegular": "/ui/moves/neutral_85.webp",
+        "showdownGifShiny": "/ui/moves/neutral_85.webp"
       }
     }
   ],

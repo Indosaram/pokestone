@@ -134,7 +134,7 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             def: CardDef {
                 id: "token_the_coin".to_string(),
                 name: "The Coin".to_string(),
-                dex_id: 52,
+                dex_id: 0,
                 class: None,
                 pokemon_type: PokemonType::Normal,
                 kind: CardKind::Spell,
@@ -148,7 +148,7 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
                 text: "Gain 1 Mana Crystal this turn only.".to_string(),
                 collectible: false,
             },
-            assets: CardAssetMeta::for_dex(52),
+            assets: CardAssetMeta::for_artwork("/ui/coin.webp"),
             effect: CardEffect::GainTempMana { amount: 1 },
             trigger: None,
             synergy: None,

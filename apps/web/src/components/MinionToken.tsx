@@ -83,8 +83,16 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   onClick,
   className = '',
 }) => {
-  const [fallbackIndex, setFallbackIndex] = useState(0);
-  const artworkChain = useMemo(() => resolveMinionArtwork(minion), [minion]);
+  const artworkChain = useMemo(
+    () => resolveMinionArtwork(minion),
+    [minion.artworkUrl, minion.dexId, minion.finish],
+  );
+  const artworkKey = artworkChain.join('|');
+  const [fallbackState, setFallbackState] = useState<{ key: string; index: number }>({
+    key: artworkKey,
+    index: 0,
+  });
+  const fallbackIndex = fallbackState.key === artworkKey ? fallbackState.index : 0;
   const artworkSrc =
     artworkChain[Math.min(fallbackIndex, artworkChain.length - 1)] ?? '';
 
@@ -255,16 +263,18 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         data-stealth={hasStealth ? 'true' : 'false'}
         style={{ backgroundColor: typeMeta.bg, backgroundImage: `url('/ui/types/${minion.pokemonType}.webp')` }}
       >
-        <img
-          src={artworkSrc}
-          alt={minion.name}
-          draggable={false}
-          onError={() => {
-            if (fallbackIndex < artworkChain.length - 1) {
-              setFallbackIndex((prev) => prev + 1);
-            }
-          }}
-        />
+        {artworkSrc && (
+          <img
+            src={artworkSrc}
+            alt={minion.name}
+            draggable={false}
+            onError={() => {
+              if (fallbackIndex < artworkChain.length - 1) {
+                setFallbackState({ key: artworkKey, index: fallbackIndex + 1 });
+              }
+            }}
+          />
+        )}
         {isGolden && (
           <>
             <div className="hs-golden-sheen" />

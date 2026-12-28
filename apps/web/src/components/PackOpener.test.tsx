@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { pulledCardToCardViewData } from '../state/collectionApi';
 import type { CardViewData } from './CardView';
 import { PackOpener, generateDemoPack } from './PackOpener';
 
@@ -242,5 +243,39 @@ describe('PackOpener', () => {
     // Flip Golden Legendary Mewtwo at index 4 -> Partner shifts to victory celebration mood
     fireEvent.click(screen.getByTestId('pack-card-back-4'));
     expect(screen.getByTestId('pack-partner-companion').getAttribute('data-mood')).toBe('victory');
+  });
+
+  it('renders move artwork (never Pokemon images) for pulled Spell, Secret, and Weapon cards', () => {
+    const pulledPack = [
+      pulledCardToCardViewData(
+        { card_id: 'fire_03', name: 'Ember', rarity: 'Common', finish: 'Normal', class: 'Fire', is_duplicate_refund: false, refunded_gold: 0 },
+        0,
+      ),
+      pulledCardToCardViewData(
+        { card_id: 'esper_07', name: 'Reflect', rarity: 'Rare', finish: 'Golden', class: 'Esper', is_duplicate_refund: false, refunded_gold: 0 },
+        1,
+      ),
+      pulledCardToCardViewData(
+        { card_id: 'steel_rock_05', name: 'Iron Blade', rarity: 'Common', finish: 'Normal', class: 'SteelRock', is_duplicate_refund: false, refunded_gold: 0 },
+        2,
+      ),
+      pulledCardToCardViewData(
+        { card_id: 'grass_01', name: 'Growth', rarity: 'Common', finish: 'Normal', class: 'Grass', is_duplicate_refund: false, refunded_gold: 0 },
+        3,
+      ),
+      pulledCardToCardViewData(
+        { card_id: 'fire_01', name: 'Charmander', rarity: 'Common', finish: 'Normal', class: 'Fire', is_duplicate_refund: false, refunded_gold: 0 },
+        4,
+      ),
+    ];
+
+    render(<PackOpener cards={pulledPack} burstDurationMs={0} />);
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+
+    expect(screen.getByTestId('card-artwork-fire_03_slot_0').getAttribute('src')).toBe('/ui/moves/fire_03.webp');
+    expect(screen.getByTestId('card-artwork-esper_07_slot_1').getAttribute('src')).toBe('/ui/moves/esper_07.webp');
+    expect(screen.getByTestId('card-artwork-steel_rock_05_slot_2').getAttribute('src')).toBe('/ui/moves/steel_rock_05.webp');
+    expect(screen.getByTestId('card-artwork-grass_01_slot_3').getAttribute('src')).toBe('/ui/moves/grass_01.webp');
+    expect(screen.getByTestId('card-artwork-fire_01_slot_4').getAttribute('src')).toContain('/official-artwork/4.png');
   });
 });

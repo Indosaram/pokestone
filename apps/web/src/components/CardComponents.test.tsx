@@ -162,6 +162,46 @@ describe('CardView — Normal vs Golden (Shiny), Rarity Gems & Hearthstone Anato
     const tooltip = screen.getByTestId('keyword-tooltip-Taunt');
     expect(tooltip.textContent).toContain('Enemies must attack this minion');
   });
+
+  it('renders painted move artwork for Spell/Secret/Weapon cards (including pack _slot_ IDs) and never falls back to Pokemon sprites', () => {
+    const pulledSpell = makeCard({
+      cardId: 'fire_03_slot_2',
+      name: 'Ember',
+      dexId: 0,
+      kind: 'Spell',
+      rarity: 'Common',
+      cost: 1,
+      attack: undefined,
+      health: undefined,
+      keywords: [],
+      text: 'Deal 3 damage to a target.',
+    });
+
+    const { rerender } = render(<CardView card={pulledSpell} />);
+    const art = screen.getByTestId('card-artwork-fire_03_slot_2') as HTMLImageElement;
+    expect(art.getAttribute('src')).toBe('/ui/moves/fire_03.webp');
+    expect(art.className).toContain('hs-card-move');
+
+    // On error, falls back to elemental type backdrop — never a Pokemon sprite
+    fireEvent.error(art);
+    expect(art.getAttribute('src')).toBe('/ui/types/Fire.webp');
+    expect(art.getAttribute('src')).not.toContain('PokeAPI');
+
+    // Switching to another spell resets fallbackIndex back to primary move artwork
+    rerender(
+      <CardView
+        card={{
+          ...pulledSpell,
+          cardId: 'esper_03_slot_4',
+          name: 'Ice Beam',
+          heroClass: 'Esper',
+          pokemonType: 'Ice',
+        }}
+      />,
+    );
+    const nextArt = screen.getByTestId('card-artwork-esper_03_slot_4') as HTMLImageElement;
+    expect(nextArt.getAttribute('src')).toBe('/ui/moves/esper_03.webp');
+  });
 });
 
 describe('MinionToken, HandArc & TargetingArrow', () => {

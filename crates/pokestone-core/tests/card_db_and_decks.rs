@@ -11,8 +11,8 @@ use pokestone_core::cards::{
     HERO_POWER_COST, TOKEN_PICHU_ID, WATER_TOTEM_IDS,
 };
 use pokestone_core::types::{
-    CardFinish, CardInstance, GameState, HeroClass, MinionInstance, PlayerId, PokemonType, Rarity,
-    TargetRef, WeaponState,
+    CardFinish, CardInstance, CardKind, GameState, HeroClass, MinionInstance, PlayerId,
+    PokemonType, Rarity, TargetRef, WeaponState,
 };
 use serde_json::Value;
 
@@ -169,13 +169,21 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
         let cid = mc["cardId"].as_str().unwrap();
         let dex = mc["dexId"].as_u64().unwrap() as u16;
         manifest_by_card_id.insert(cid, mc);
-        all_manifest_dex_ids.insert(dex);
+        if dex > 0 {
+            all_manifest_dex_ids.insert(dex);
+        }
     }
     if let Some(tokens) = manifest["tokens"].as_array() {
         for mt in tokens {
-            all_manifest_dex_ids.insert(mt["dexId"].as_u64().unwrap() as u16);
+            let dex = mt["dexId"].as_u64().unwrap() as u16;
+            if dex > 0 {
+                all_manifest_dex_ids.insert(dex);
+            }
         }
     }
+
+    let mut seen_minion_dex_ids: HashSet<u16> = HashSet::new();
+    let mut non_minion_count = 0usize;
 
     for card in db.collectible_cards() {
         let mc = manifest_by_card_id
@@ -187,6 +195,48 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
             "dex_id mismatch for {}",
             card.def.id
         );
+        if card.def.kind == CardKind::Minion {
+            assert!(
+                card.def.dex_id > 0,
+                "minion {} must have positive dex_id",
+                card.def.id
+            );
+            assert!(
+                seen_minion_dex_ids.insert(card.def.dex_id),
+                "duplicate minion dex_id {} on {}",
+                card.def.dex_id,
+                card.def.id
+            );
+            assert!(
+                card.assets.normal_artwork.contains("PokeAPI/sprites"),
+                "minion {} must reference Pokemon artwork",
+                card.def.id
+            );
+        } else {
+            non_minion_count += 1;
+            assert_eq!(
+                card.def.dex_id, 0,
+                "non-minion {} ({:?}) must not carry a Pokemon dex_id",
+                card.def.id, card.def.kind
+            );
+            assert!(
+                card.assets.normal_glb.is_empty() && card.assets.golden_glb.is_empty(),
+                "non-minion {} must not reference Pokemon 3D GLBs",
+                card.def.id
+            );
+            assert_eq!(
+                card.assets.normal_artwork,
+                format!("/ui/moves/{}.webp", card.def.id),
+                "non-minion {} must use painted move artwork",
+                card.def.id
+            );
+            assert!(
+                !card.assets.normal_artwork.contains("PokeAPI")
+                    && !card.assets.golden_artwork.contains("PokeAPI"),
+                "non-minion {} must never reference PokeAPI Pokemon sprites",
+                card.def.id
+            );
+        }
         assert_eq!(
             card.def.name,
             mc["name"].as_str().unwrap(),
@@ -243,14 +293,31 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
         );
     }
 
-    // 3. Every card in the entire database (including non-collectible tokens) has a dex_id present in manifest.json
+    assert_eq!(seen_minion_dex_ids.len(), 168);
+    assert_eq!(non_minion_count, 79);
+
+    // 3. Every Minion card in the entire database (including tokens) has a dex_id present in manifest.json,
+    //    and every non-Minion card (spells/secrets/weapons/coin) strictly has dex_id == 0 and no Pokemon assets.
     for card in db.all_cards() {
-        assert!(
-            all_manifest_dex_ids.contains(&card.def.dex_id),
-            "card {} has dex_id {} which is not in manifest.json",
-            card.def.id,
-            card.def.dex_id
-        );
+        if card.def.kind == CardKind::Minion {
+            assert!(
+                card.def.dex_id > 0 && all_manifest_dex_ids.contains(&card.def.dex_id),
+                "minion card {} has dex_id {} which is not in manifest.json",
+                card.def.id,
+                card.def.dex_id
+            );
+        } else {
+            assert_eq!(
+                card.def.dex_id, 0,
+                "non-minion card {} must have dex_id == 0",
+                card.def.id
+            );
+            assert!(
+                !card.assets.normal_artwork.contains("PokeAPI"),
+                "non-minion card {} must not link to PokeAPI Pokemon artwork",
+                card.def.id
+            );
+        }
     }
 }
 

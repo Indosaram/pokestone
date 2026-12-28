@@ -25,6 +25,7 @@ import {
   getHeroByClass,
   getLeagueBossPortrait,
   getTokenById,
+  moveArtwork,
 } from './manifest';
 
 function createMockThreeModel(): {
@@ -104,7 +105,7 @@ describe('Pokemon Asset Manifest', () => {
     }
   });
 
-  it('covers 247 distinct collectible card slots (18 x 9 classes + 85 neutral) with valid dexIds and URLs', () => {
+  it('covers 247 collectible card slots (168 unique Pokemon minions + 79 non-Pokemon moves/items)', () => {
     expect(assetManifest.cards).toHaveLength(247);
 
     const classes: HeroClass[] = [
@@ -125,24 +126,44 @@ describe('Pokemon Asset Manifest', () => {
 
     const seenCardIds = new Set<string>();
     const seenDexIds = new Set<number>();
+    let nonMinionCount = 0;
+
     for (const card of assetManifest.cards) {
-      expect(card.dexId).toBeGreaterThan(0);
       expect(card.name.length).toBeGreaterThan(0);
       expect(seenCardIds.has(card.cardId)).toBe(false);
-      expect(seenDexIds.has(card.dexId)).toBe(false);
       seenCardIds.add(card.cardId);
-      seenDexIds.add(card.dexId);
 
-      expect(card.assets.localGlbRegular).toBe(`/assets/models/regular/${card.dexId}.glb`);
-      expect(card.assets.localGlbShiny).toBe(`/assets/models/shiny/${card.dexId}.glb`);
-      expect(card.assets.remoteGlbRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
-      expect(card.assets.remoteGlbShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
-      expect(card.assets.officialArtworkRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
-      expect(card.assets.showdownGifShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
+      if (card.dexId > 0) {
+        expect(seenDexIds.has(card.dexId)).toBe(false);
+        seenDexIds.add(card.dexId);
+        expect(card.assets.localGlbRegular).toBe(`/assets/models/regular/${card.dexId}.glb`);
+        expect(card.assets.localGlbShiny).toBe(`/assets/models/shiny/${card.dexId}.glb`);
+        expect(card.assets.remoteGlbRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
+        expect(card.assets.remoteGlbShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
+        expect(card.assets.officialArtworkRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
+        expect(card.assets.showdownGifShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
+      } else {
+        nonMinionCount += 1;
+        expect(card.dexId).toBe(0);
+        expect(card.assets.localGlbRegular).toBe('');
+        expect(card.assets.localGlbShiny).toBe('');
+        expect(card.assets.remoteGlbRegular).toBe('');
+        expect(card.assets.remoteGlbShiny).toBe('');
+        expect(card.assets.officialArtworkRegular).toBe(`/ui/moves/${card.cardId}.webp`);
+        expect(card.assets.officialArtworkShiny).toBe(`/ui/moves/${card.cardId}.webp`);
+        expect(card.assets.showdownGifRegular).toBe(`/ui/moves/${card.cardId}.webp`);
+        expect(card.assets.showdownGifShiny).toBe(`/ui/moves/${card.cardId}.webp`);
+      }
     }
 
+    expect(seenDexIds.size).toBe(168);
+    expect(nonMinionCount).toBe(79);
     expect(getCardById('esper_01')?.dexId).toBe(63);
+    expect(getCardById('fire_03')?.dexId).toBe(0);
     expect(getCardByDexId(151)?.name).toBe('Mew');
+    expect(getCardByDexId(0)).toBeUndefined();
+    expect(getCardByDexId(1)).toBeUndefined();
+    expect(moveArtwork('fire_03_slot_2')).toBe('/ui/moves/fire_03.webp');
   });
 
   it('includes Pichu (#172), 4 Water Totems, 18 type icons, badges, and items', () => {
@@ -272,6 +293,32 @@ describe('AssetLoader 3-Tier Fallback Pipeline', () => {
 
     expect(res.kind).toBe('2d');
     expect(calledUrls.some((url) => url.includes('raw.githubusercontent.com'))).toBe(false);
+  });
+
+  it('never fetches or throws when loadPokemonAsset or preloadPokemonAssets receives dexId <= 0', async () => {
+    const cache = new AssetCacheStore({ disableIndexedDB: true });
+    const gpuPool = new GpuResourcePool();
+    const fetchImpl = vi.fn(async () => makeFakeGlbResponse(200)) as unknown as typeof fetch;
+
+    const loaded = await loadPokemonAsset(0, {
+      finish: 'golden',
+      activeMatch: false,
+      allowRemoteFetch: true,
+      cache,
+      gpuPool,
+      fetchImpl,
+    });
+    expect(loaded.kind).toBe('2d');
+    expect(loaded.artworkUrl).toBe('');
+    expect(loaded.spriteUrl).toBe('');
+
+    const preloaded = await preloadPokemonAssets([0, -1], {
+      includeShiny: true,
+      cache,
+      fetchImpl,
+    });
+    expect(preloaded).toEqual({ cached: 0, failed: 0 });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 
