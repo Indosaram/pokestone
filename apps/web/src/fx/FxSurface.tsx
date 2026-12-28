@@ -57,6 +57,7 @@ export function FxSurface({ onReady, className = '' }: FxSurfaceProps) {
       observer.disconnect();
       fx.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
     };
   }, []);
 
