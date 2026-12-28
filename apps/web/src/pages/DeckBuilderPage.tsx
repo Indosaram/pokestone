@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import type { HeroClass, PokemonType } from '../assets/manifest';
+import { matchAudio } from '../audio/matchAudio';
+import { getAssetsByDexId, moveArtwork, type HeroClass, type PokemonType } from '../assets/manifest';
 import { CardView } from '../components/CardView';
+import { GameIcon } from '../components/GameIcon';
+import { classTone } from '../components/HeroPortrait';
 import {
   KEYWORD_META,
   POKEMON_TYPES,
@@ -18,6 +21,10 @@ import {
   autoBuildStarterDeck,
   buildOwnedMap,
   canAddCardToDeck,
+  claimPokedexMilestone,
+  craftCard,
+  craftCostDust,
+  maxCopiesForRarity,
   computeManaCurve,
   createDeck,
   deleteDeck,
@@ -25,7 +32,6 @@ import {
   fetchDecks,
   getCatalogCard,
   heroClassToSlug,
-  maxCopiesForRarity,
   normalizeFinish,
   slugToHeroClass,
   toCardViewData,
@@ -35,9 +41,13 @@ import {
   type CollectionCardItem,
   type DeckCardDto,
   type DeckResponse,
+  type PokedexSummary,
 } from '../state/collectionApi';
+import { t } from '../i18n';
 
 export interface DeckBuilderPageProps {
+  deckRefreshKey?: number;
+  onDecksChanged?: (decks: DeckResponse[]) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -53,17 +63,25 @@ interface GroupedDeckEntry {
   card: CatalogCard | undefined;
 }
 
-export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fetch }) => {
+export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
+  deckRefreshKey = 0,
+  onDecksChanged,
+  fetchImpl = fetch,
+}) => {
   const auth = useAuthStore();
   const sessionToken = auth.sessionToken;
 
   const initialHeroClass = slugToHeroClass(auth.account?.starter_class ?? 'esper');
 
   const [collectionItems, setCollectionItems] = useState<CollectionCardItem[]>([]);
+  const [dustBalance, setDustBalance] = useState<number>(auth.account?.dust ?? 0);
+  const [pokedex, setPokedex] = useState<PokedexSummary | null>(null);
+  const [craftingCardKey, setCraftingCardKey] = useState<string | null>(null);
+  const [claimingMilestoneId, setClaimingMilestoneId] = useState<string | null>(null);
   const [savedDecks, setSavedDecks] = useState<DeckResponse[]>([]);
   const [selectedClass, setSelectedClass] = useState<HeroClass>(initialHeroClass);
   const [activeDeckId, setActiveDeckId] = useState<number | null>(null);
-  const [deckName, setDeckName] = useState<string>(`${initialHeroClass} League Deck`);
+  const [deckName, setDeckName] = useState<string>(t('{0} League Deck', t(initialHeroClass)));
   const [deckCards, setDeckCards] = useState<DeckCardDto[]>([]);
 
   // Filters
@@ -95,9 +113,13 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
         fetchDecks(sessionToken, fetchImpl),
       ]);
       setCollectionItems(col.cards);
+      if (typeof col.dust === 'number') setDustBalance(col.dust);
+      if (col.pokedex) setPokedex(col.pokedex);
       setSavedDecks(decks);
+      onDecksChanged?.(decks);
       syncAccountEconomy({
         gold: col.gold,
+        ...(typeof col.dust === 'number' ? { dust: col.dust } : {}),
         welcome_packs_remaining: col.welcome_packs_remaining,
         pity_counter: col.pity_counter,
       });
@@ -118,7 +140,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not load your card collection and decks.',
+          : t('Could not load your card collection and decks.'),
       );
     } finally {
       setIsLoading(false);
@@ -127,9 +149,20 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
 
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+  }, [loadData, deckRefreshKey]);
 
   const ownedMap = useMemo(() => buildOwnedMap(collectionItems), [collectionItems]);
+  // How many owned cards could go into one deck of this class: its own cards and Neutral ones
+  const usableCount = useMemo(
+    () =>
+      CARD_CATALOG.reduce((sum, card) => {
+        if (card.heroClass !== selectedClass && card.heroClass !== 'Neutral') return sum;
+        const owned = ownedMap.get(card.cardId);
+        const copies = (owned?.normal ?? 0) + (owned?.golden ?? 0);
+        return sum + Math.min(copies, maxCopiesForRarity(card.rarity));
+      }, 0),
+    [ownedMap, selectedClass],
+  );
 
   const deckCountMap = useMemo(() => {
     const map = new Map<string, { normal: number; golden: number }>();
@@ -221,6 +254,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
   }, [deckCards]);
 
   const handleSelectClass = (heroClass: HeroClass) => {
+    if (heroClass !== selectedClass) matchAudio.playUiSelect();
     setSelectedClass(heroClass);
     setError(null);
     setStatusToast(null);
@@ -235,7 +269,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
       const currentSaved = savedDecks.find((d) => d.id === activeDeckId);
       if (currentSaved && slugToHeroClass(currentSaved.hero_class) !== heroClass) {
         setActiveDeckId(null);
-        setDeckName(`${heroClass} League Deck`);
+        setDeckName(t('{0} League Deck', t(heroClass)));
       }
     }
   };
@@ -245,15 +279,84 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
     setStatusToast(null);
     const check = canAddCardToDeck(cardId, finish, deckCards, ownedMap, selectedClass);
     if (!check.allowed) {
+      matchAudio.playUiError();
       return;
     }
+    matchAudio.playDeckAdd();
     setDeckCards((prev) => [...prev, { card_id: cardId, finish }]);
+  };
+
+  const handleCraftCard = async (card: CatalogCard, finish: ApiCardFinish) => {
+    if (!sessionToken || craftingCardKey !== null) return;
+    const cost = craftCostDust(card.rarity, finish);
+    if (dustBalance < cost) {
+      matchAudio.playUiError();
+      setError(t('Need {0} Pocket Dust to craft {1}.', cost, card.name));
+      return;
+    }
+    setCraftingCardKey(`${card.cardId}:${finish}`);
+    setError(null);
+    setStatusToast(null);
+    try {
+      const res = await craftCard(sessionToken, card.cardId, finish, fetchImpl);
+      matchAudio.playCardFlip();
+      setDustBalance(res.dust_balance);
+      syncAccountEconomy({ dust: res.dust_balance });
+      setCollectionItems((prev) => {
+        const exists = prev.some((item) => item.card_id === res.card_id);
+        if (exists) {
+          return prev.map((item) =>
+            item.card_id === res.card_id
+              ? { ...item, normal_count: res.normal_count, golden_count: res.golden_count }
+              : item,
+          );
+        }
+        return [
+          ...prev,
+          { card_id: res.card_id, normal_count: res.normal_count, golden_count: res.golden_count },
+        ];
+      });
+      setStatusToast(t('Crafted {0} (-{1} Dust)!', card.name, res.dust_spent));
+      void fetchCollection(sessionToken, fetchImpl)
+        .then((fresh) => {
+          if (fresh.pokedex) setPokedex(fresh.pokedex);
+        })
+        .catch(() => {});
+    } catch (err) {
+      matchAudio.playUiError();
+      setError(err instanceof Error ? err.message : t('Could not craft card.'));
+    } finally {
+      setCraftingCardKey(null);
+    }
+  };
+
+  const handleClaimPokedex = async (milestoneId: string) => {
+    if (!sessionToken || claimingMilestoneId !== null) return;
+    setClaimingMilestoneId(milestoneId);
+    setError(null);
+    setStatusToast(null);
+    try {
+      const res = await claimPokedexMilestone(sessionToken, milestoneId, fetchImpl);
+      matchAudio.playCoinClink();
+      setDustBalance(res.dust_balance);
+      setPokedex(res.pokedex);
+      syncAccountEconomy({ gold: res.gold_balance, dust: res.dust_balance });
+      setStatusToast(
+        t('Pokédex reward claimed: +{0}G · +{1} Dust!', res.reward_gold, res.reward_dust),
+      );
+    } catch (err) {
+      matchAudio.playUiError();
+      setError(err instanceof Error ? err.message : t('Could not claim Pokédex reward.'));
+    } finally {
+      setClaimingMilestoneId(null);
+    }
   };
 
   const handleCardTileClick = (card: CatalogCard) => {
     const owned = ownedMap.get(card.cardId) ?? { normal: 0, golden: 0 };
     if (owned.normal + owned.golden <= 0) {
       // Strictly non-addable when unowned.
+      matchAudio.playUiError();
       return;
     }
     const preferGolden = goldenOnly || owned.normal <= 0;
@@ -266,12 +369,15 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
       canAddCardToDeck(card.cardId, fallbackFinish, deckCards, ownedMap, selectedClass).allowed
     ) {
       handleAddCard(card.cardId, fallbackFinish);
+    } else {
+      matchAudio.playUiError();
     }
   };
 
   const handleRemoveDeckCard = (cardId: string, finish: ApiCardFinish) => {
     setError(null);
     setStatusToast(null);
+    matchAudio.playDeckRemove();
     setDeckCards((prev) => {
       const idx = prev.findIndex(
         (c) => c.card_id === cardId && normalizeFinish(c.finish) === finish,
@@ -282,14 +388,16 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
   };
 
   const handleStartNewDeck = () => {
+    matchAudio.playUiClick();
     setActiveDeckId(null);
-    setDeckName(`${selectedClass} League Deck`);
+    setDeckName(t('{0} League Deck', t(selectedClass)));
     setDeckCards([]);
     setError(null);
     setStatusToast(null);
   };
 
   const handleLoadSavedDeck = (deck: DeckResponse) => {
+    matchAudio.playUiSelect();
     setActiveDeckId(deck.id);
     setSelectedClass(slugToHeroClass(deck.hero_class));
     setDeckName(deck.name);
@@ -300,7 +408,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
       })),
     );
     setError(null);
-    setStatusToast(`Loaded "${deck.name}".`);
+    setStatusToast(t('Loaded "{0}".', deck.name));
   };
 
   const handleAutoStarter = async () => {
@@ -311,7 +419,13 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
     try {
       const created = await autoBuildStarterDeck(
         sessionToken,
-        { hero_class: heroClassToSlug(selectedClass) },
+        {
+          hero_class: heroClassToSlug(selectedClass),
+          name: t(
+            '{0} Starter Deck',
+            STARTER_CLASS_OPTIONS.find((opt) => opt.heroClass === selectedClass)?.displayLabel ?? selectedClass,
+          ),
+        },
         fetchImpl,
       );
       setActiveDeckId(created.id);
@@ -323,13 +437,19 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
           finish: normalizeFinish(c.finish),
         })),
       );
-      setSavedDecks((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
-      setStatusToast(`Auto-built & saved "${created.name}" (${created.cards.length}/30)!`);
+      setSavedDecks((prev) => {
+        const next = [created, ...prev.filter((d) => d.id !== created.id)];
+        onDecksChanged?.(next);
+        return next;
+      });
+      matchAudio.playDeckSave();
+      setStatusToast(t('Auto-built & saved "{0}" ({1}/30)!', created.name, created.cards.length));
     } catch (err) {
+      matchAudio.playUiError();
       setError(
         err instanceof CollectionApiError
           ? err.message
-          : 'Could not auto-build a 30-card starter deck yet. Open more Welcome Packs first.',
+          : t('Could not auto-build a 30-card starter deck yet. Open more Welcome Packs first.'),
       );
     } finally {
       setIsAutoBuilding(false);
@@ -340,11 +460,13 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
     if (!sessionToken || isSaving) return;
     const trimmedName = deckName.trim();
     if (!trimmedName) {
-      setError('Enter a deck name before saving.');
+      matchAudio.playUiError();
+      setError(t('Enter a deck name before saving.'));
       return;
     }
     if (deckCards.length !== DECK_SIZE) {
-      setError(`A legal League deck requires exactly ${DECK_SIZE} cards (currently ${deckCards.length}).`);
+      matchAudio.playUiError();
+      setError(t('A legal League deck requires exactly {0} cards (currently {1}).', DECK_SIZE, deckCards.length));
       return;
     }
 
@@ -368,13 +490,19 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
           : await createDeck(sessionToken, payload, fetchImpl);
       setActiveDeckId(saved.id);
       setDeckName(saved.name);
-      setSavedDecks((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
-      setStatusToast(`Saved "${saved.name}" (30/30 verified by server)!`);
+      setSavedDecks((prev) => {
+        const next = [saved, ...prev.filter((d) => d.id !== saved.id)];
+        onDecksChanged?.(next);
+        return next;
+      });
+      matchAudio.playDeckSave();
+      setStatusToast(t('Saved "{0}" (30/30 verified by server)!', saved.name));
     } catch (err) {
+      matchAudio.playUiError();
       setError(
         err instanceof CollectionApiError
           ? `${err.code}: ${err.message}`
-          : 'Could not save deck. Please verify all 30 cards are owned.',
+          : t('Could not save deck. Please verify all 30 cards are owned.'),
       );
     } finally {
       setIsSaving(false);
@@ -387,14 +515,20 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
     setStatusToast(null);
     try {
       await deleteDeck(sessionToken, deckId, fetchImpl);
-      setSavedDecks((prev) => prev.filter((d) => d.id !== deckId));
+      setSavedDecks((prev) => {
+        const next = prev.filter((d) => d.id !== deckId);
+        onDecksChanged?.(next);
+        return next;
+      });
       if (activeDeckId === deckId) {
         setActiveDeckId(null);
         setDeckCards([]);
       }
-      setStatusToast('Deck removed from your ledger.');
+      matchAudio.playDeckRemove();
+      setStatusToast(t('Deck removed from your ledger.'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete deck.');
+      matchAudio.playUiError();
+      setError(err instanceof Error ? err.message : t('Could not delete deck.'));
     }
   };
 
@@ -404,203 +538,91 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
   return (
     <div
       data-testid="deck-builder-page"
-      className="flex flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4 text-[#2b1a0e]"
+      className="pk-stage flex flex-col gap-4 px-4 pb-3 pt-2 lg:flex-row lg:overflow-hidden"
     >
-      {/* 9-Class Selector Strip */}
-      <div
-        data-testid="deck-class-selector"
-        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#a98144] bg-[#462914]/90 p-1.5 shadow-inner"
-      >
-        {STARTER_CLASS_OPTIONS.map((opt) => {
-          const isSelected = opt.heroClass === selectedClass;
-          return (
+      <section className="mx-auto flex w-full min-w-0 max-w-[1100px] flex-col lg:min-h-0 lg:flex-1">
+        <div
+          data-testid="deck-class-selector"
+          className="pk-scroll flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden px-5 pt-0.5"
+        >
+          {STARTER_CLASS_OPTIONS.map((opt) => (
             <button
               key={opt.slug}
               type="button"
               data-testid={`class-tab-${opt.slug}`}
-              aria-pressed={isSelected}
+              aria-pressed={opt.heroClass === selectedClass}
               onClick={() => handleSelectClass(opt.heroClass)}
-              className={[
-                'flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition',
-                isSelected ? 'pkst-tab-active' : 'pkst-tab-inactive',
-              ].join(' ')}
+              className="pk-bookmark min-w-[74px] flex-1"
+              style={classTone(opt)}
             >
-              <img
-                src={opt.hero.assets.officialArtworkRegular}
-                alt=""
-                aria-hidden="true"
-                className="h-5 w-5 object-contain"
-              />
-              <span>{opt.displayLabel}</span>
+              <img src={opt.hero.trainerPortrait} alt="" className="h-8 w-8 rounded-full object-cover object-top" />
+              {opt.displayLabel}
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </div>
 
-      {/* Main 16:9 Two-Page Collection Book Split */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* LEFT PAGE: Filter Toolbar + Owned/Unowned Card Grid (8 cols) */}
-        <section className="pkst-parchment-well flex min-h-0 flex-col rounded-2xl p-3 lg:col-span-8">
-          {/* Search & Filter Controls */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#c4a168] pb-2.5">
-            <input
-              type="search"
-              data-testid="collection-search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search card name, text, keyword..."
-              className="pkst-input min-w-[170px] flex-1 rounded-lg px-2.5 py-1 text-xs"
-            />
-
-            {/* Class / Neutral Scope */}
-            <div className="flex items-center overflow-hidden rounded-lg border border-[#9e783f] bg-[#efe0be] text-[11px] font-bold">
-              {(['all', 'class', 'neutral'] as const).map((scope) => (
-                <button
-                  key={scope}
-                  type="button"
-                  data-testid={`filter-scope-${scope}`}
-                  onClick={() => setScopeFilter(scope)}
-                  className={[
-                    'cursor-pointer px-2.5 py-1 capitalize transition',
-                    scopeFilter === scope
-                      ? 'bg-[#6e4516] text-[#fff3d2]'
-                      : 'text-[#4b3119] hover:bg-[#e5cfa1]',
-                  ].join(' ')}
-                >
-                  {scope === 'class' ? selectedClass : scope}
-                </button>
-              ))}
+        {pokedex && (
+          <div
+            data-testid="pokedex-progress-bar"
+            className="pk-wood mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2 ![border-image-width:22px] px-3 py-1.5"
+          >
+            <div className="flex flex-wrap items-center gap-3 text-[15px] font-bold text-[#ffe6b4]">
+              <span className="pk-title text-[17px]">
+                {t('Pokédex')}: {pokedex.unique_owned} / {pokedex.total_collectible}
+              </span>
+              <span className="text-[#ffd766]">
+                {t('Shiny')}: {pokedex.shiny_unique_owned}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#9edfff]">
+                <span className="pk-dust !h-4 !w-4" aria-hidden="true" />
+                {dustBalance} {t('Dust')}
+              </span>
             </div>
-
-            {/* Keyword Filter */}
-            <select
-              aria-label="Filter by keyword"
-              data-testid="filter-keyword"
-              value={keywordFilter}
-              onChange={(e) => setKeywordFilter(e.target.value as CardKeyword | 'all')}
-              className="pkst-input rounded-lg px-2 py-1 text-xs font-semibold"
-            >
-              <option value="all">All Keywords</option>
-              {ALL_KEYWORDS.map((kw) => (
-                <option key={kw} value={kw}>
-                  {KEYWORD_META[kw].label}
-                </option>
-              ))}
-            </select>
-
-            {/* Pokemon Type Filter */}
-            <select
-              aria-label="Filter by Pokemon type"
-              data-testid="filter-type"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as PokemonType | 'all')}
-              className="pkst-input rounded-lg px-2 py-1 text-xs font-semibold"
-            >
-              <option value="all">All Types</option>
-              {POKEMON_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Second Filter Row: Mana Cost Pills + Golden-only + Owned-only */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pb-2">
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[11px] font-bold text-[#6e4b23]">Mana:</span>
-              <button
-                type="button"
-                data-testid="filter-mana-all"
-                onClick={() => setManaFilter('all')}
-                className={[
-                  'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-bold',
-                  manaFilter === 'all'
-                    ? 'border-[#7a4b12] bg-[#d49c33] text-[#261407]'
-                    : 'border-[#b89458] bg-[#f7ebd1] text-[#4b3119]',
-                ].join(' ')}
-              >
-                All
-              </button>
-              {MANA_BUCKETS.map((cost) => (
-                <button
-                  key={cost}
-                  type="button"
-                  data-testid={`filter-mana-${cost}`}
-                  onClick={() => setManaFilter(cost)}
-                  className={[
-                    'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-bold',
-                    manaFilter === cost
-                      ? 'border-[#7a4b12] bg-[#d49c33] text-[#261407]'
-                      : 'border-[#b89458] bg-[#f7ebd1] text-[#4b3119]',
-                  ].join(' ')}
-                >
-                  {cost === 7 ? '7+' : cost}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-3 text-xs font-bold text-[#4b3119]">
-              <label className="flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  data-testid="filter-golden-only"
-                  checked={goldenOnly}
-                  onChange={(e) => setGoldenOnly(e.target.checked)}
-                  className="accent-[#b57d1e]"
-                />
-                <span>★ Golden Only</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  data-testid="filter-owned-only"
-                  checked={ownedOnly}
-                  onChange={(e) => setOwnedOnly(e.target.checked)}
-                  className="accent-[#6e4516]"
-                />
-                <span>Owned Only</span>
-              </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pokedex.milestones.map((m) =>
+                m.claimable ? (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`claim-pokedex-${m.id}`}
+                    disabled={claimingMilestoneId === m.id}
+                    onClick={() => void handleClaimPokedex(m.id)}
+                    className="pk-btn pk-btn--small !py-0.5 text-[13px]"
+                  >
+                    {t('Claim {0} (+{1}G / +{2}D)', m.threshold, m.reward_gold, m.reward_dust)}
+                  </button>
+                ) : (
+                  <span
+                    key={m.id}
+                    className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+                      m.claimed
+                        ? 'bg-[#2b6b1c]/80 text-[#dcffd0]'
+                        : 'bg-[#2b1a0d]/80 text-[#bfa682]'
+                    }`}
+                  >
+                    {m.threshold}
+                    {m.claimed ? ' ✓' : ''}
+                  </span>
+                ),
+              )}
             </div>
           </div>
+        )}
 
-          {/* Scrollable Collection Grid */}
+        <div className="pk-book h-[70dvh] p-4 lg:h-auto lg:min-h-0 lg:flex-1">
           <div
             data-testid="collection-grid"
-            className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 xl:grid-cols-4"
+            className="pk-scroll grid h-full grid-cols-2 max-sm:[&>*]:[zoom:0.86] content-start gap-x-3 gap-y-5 px-2 pt-3 sm:grid-cols-4"
           >
             {isLoading ? (
-              <div className="col-span-full flex items-center justify-center py-12 text-sm font-semibold text-[#664522]">
-                Opening your collection book...
-              </div>
+              <p className="col-span-full py-16 text-center text-[20px] font-semibold">{t('Opening your collection...')}</p>
             ) : filteredCards.length === 0 ? (
-              <div className="col-span-full flex items-center justify-center py-12 text-sm font-semibold text-[#664522]">
-                No cards match the current filters.
-              </div>
+              <p className="col-span-full py-16 text-center text-[20px] font-semibold">{t('No cards match these filters.')}</p>
             ) : (
               filteredCards.map((card) => {
                 const owned = ownedMap.get(card.cardId) ?? { normal: 0, golden: 0 };
-                const totalOwned = owned.normal + owned.golden;
-                const isOwned = totalOwned > 0;
+                const isOwned = owned.normal + owned.golden > 0;
                 const inDeck = deckCountMap.get(card.cardId) ?? { normal: 0, golden: 0 };
-                const inDeckTotal = inDeck.normal + inDeck.golden;
-                const maxCopies = maxCopiesForRarity(card.rarity);
-
-                const canAddNormal = canAddCardToDeck(
-                  card.cardId,
-                  'normal',
-                  deckCards,
-                  ownedMap,
-                  selectedClass,
-                ).allowed;
-                const canAddGolden = canAddCardToDeck(
-                  card.cardId,
-                  'golden',
-                  deckCards,
-                  ownedMap,
-                  selectedClass,
-                ).allowed;
-
                 const previewFinish: ApiCardFinish =
                   owned.golden > 0 && (goldenOnly || owned.normal === 0) ? 'golden' : 'normal';
 
@@ -610,289 +632,337 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({ fetchImpl = fe
                     data-testid={`collection-card-${card.cardId}`}
                     data-owned={isOwned ? 'true' : 'false'}
                     data-unowned={isOwned ? 'false' : 'true'}
-                    className={[
-                      'flex flex-col items-center rounded-xl border p-2 transition',
-                      isOwned
-                        ? 'border-[#b58d52] bg-[#fbf3df]/90 shadow-sm'
-                        : 'border-[#c8b38c] bg-[#e4d3b0]/65 opacity-45 grayscale-[70%]',
-                    ].join(' ')}
+                    className={`flex flex-col items-center gap-2.5 ${isOwned ? '' : 'opacity-75'}`}
                   >
                     <div
                       onClick={() => handleCardTileClick(card)}
-                      className={isOwned ? 'cursor-pointer' : 'cursor-not-allowed'}
+                      className={
+                        isOwned
+                          ? 'cursor-pointer transition-transform duration-150 hover:-translate-y-1.5 hover:scale-[1.05]'
+                          : 'cursor-not-allowed opacity-65 grayscale'
+                      }
                     >
-                      <CardView
-                        card={toCardViewData(card, previewFinish)}
-                        size="sm"
-                        hoverable={false}
-                      />
+                      <CardView card={toCardViewData(card, previewFinish)} size="sm" hoverable={false} />
                     </div>
 
-                    {/* Owned Normal vs Golden Count Badges */}
-                    <div
-                      data-testid={`owned-counts-${card.cardId}`}
-                      className="mt-1.5 flex w-full items-center justify-between gap-1 text-[10px] font-bold"
-                    >
-                      <span
-                        data-testid={`owned-normal-${card.cardId}`}
-                        className="rounded border border-[#a98144] bg-[#f4e5c3] px-1.5 py-0.5 text-[#3b2109]"
-                      >
-                        Normal: {owned.normal}
-                      </span>
-                      <span
-                        data-testid={`owned-golden-${card.cardId}`}
-                        className="rounded border border-[#c99538] bg-[#fae9b8] px-1.5 py-0.5 text-[#6b4005]"
-                      >
-                        ★ Golden: {owned.golden}
-                      </span>
+                    <div data-testid={`owned-counts-${card.cardId}`} className="flex min-h-9 flex-wrap items-center justify-center gap-1.5">
+                      {isOwned ? (
+                        (['normal', 'golden'] as const).map((finish) => (
+                          <button
+                            key={finish}
+                            type="button"
+                            data-testid={`add-${finish}-${card.cardId}`}
+                            disabled={
+                              !canAddCardToDeck(card.cardId, finish, deckCards, ownedMap, selectedClass).allowed
+                            }
+                            onClick={() => handleAddCard(card.cardId, finish)}
+                            aria-label={t('Add {0} {1}', t(finish), card.name)}
+                            title={t('{0} in deck, {1} owned', inDeck[finish], owned[finish])}
+                            className={`pk-btn pk-btn--small !gap-1 !px-2.5 ${finish === 'normal' ? 'pk-btn--stone' : ''}`}
+                          >
+                            {finish === 'golden' && <GameIcon name="star" className="h-3.5 w-3.5" />}
+                            <span>
+                              {inDeck[finish]}/<span data-testid={`owned-${finish}-${card.cardId}`}>{owned[finish]}</span>
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <span
+                          data-testid={`unowned-badge-${card.cardId}`}
+                          className="inline-flex items-center gap-1 text-[15px] font-bold text-[#5b3a1c]"
+                        >
+                          <GameIcon name="lock" className="h-4 w-4" /> {t('Not owned')}
+                        </span>
+                      )}
+                      {owned.normal < maxCopiesForRarity(card.rarity) && (
+                        <button
+                          type="button"
+                          data-testid={`craft-normal-${card.cardId}`}
+                          disabled={
+                            dustBalance < craftCostDust(card.rarity, 'normal') ||
+                            craftingCardKey !== null
+                          }
+                          onClick={() => void handleCraftCard(card, 'normal')}
+                          title={t('Craft Normal for {0} Pocket Dust', craftCostDust(card.rarity, 'normal'))}
+                          className="pk-btn pk-btn--stone pk-btn--small !gap-1 !px-2 !text-[12px]"
+                        >
+                          <span className="pk-dust !h-3 !w-3" aria-hidden="true" />
+                          {craftCostDust(card.rarity, 'normal')}
+                        </button>
+                      )}
                     </div>
-
-                    {/* Add Controls or Unowned Plaque */}
-                    {isOwned ? (
-                      <div className="mt-1.5 flex w-full items-center gap-1">
-                        <button
-                          type="button"
-                          data-testid={`add-normal-${card.cardId}`}
-                          disabled={!canAddNormal}
-                          onClick={() => handleAddCard(card.cardId, 'normal')}
-                          className="pkst-secondary-button flex-1 cursor-pointer rounded-md px-1.5 py-1 text-[10px] font-extrabold disabled:cursor-not-allowed disabled:opacity-45"
-                        >
-                          + Normal ({inDeck.normal}/{owned.normal})
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`add-golden-${card.cardId}`}
-                          disabled={!canAddGolden}
-                          onClick={() => handleAddCard(card.cardId, 'golden')}
-                          className="pkst-bronze-button flex-1 cursor-pointer rounded-md px-1.5 py-1 text-[10px] font-extrabold disabled:cursor-not-allowed disabled:opacity-45"
-                        >
-                          + ★ ({inDeck.golden}/{owned.golden})
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        data-testid={`unowned-badge-${card.cardId}`}
-                        className="mt-1.5 w-full rounded-md border border-[#9e8664] bg-[#d4c19e] py-1 text-center text-[10px] font-bold uppercase tracking-wider text-[#5c4830]"
-                      >
-                        Unowned · Locked
-                      </div>
-                    )}
-
-                    {inDeckTotal > 0 && (
-                      <span className="mt-1 text-[10px] font-bold text-[#6e4516]">
-                        In Deck: {inDeckTotal} / {maxCopies}
-                      </span>
-                    )}
                   </div>
                 );
               })
             )}
           </div>
-        </section>
+        </div>
 
-        {/* RIGHT PAGE: Deck Ledger, Mana Curve & Controls (4 cols) */}
-        <aside className="pkst-parchment-well flex min-h-0 flex-col gap-2.5 rounded-2xl p-3 lg:col-span-4">
-          {/* Saved Decks Bar */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#c4a168] pb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#6e4b23]">
-              Deck Ledger ({savedDecks.length})
-            </span>
+        <div className="pk-wood mt-2 flex shrink-0 flex-wrap xl:flex-nowrap items-center justify-center gap-x-2.5 gap-y-2 ![border-image-width:26px] px-3 py-2">
+          <div className="flex items-center gap-0.5" role="group" aria-label={t('Filter by mana cost')}>
             <button
               type="button"
-              data-testid="new-deck-button"
-              onClick={handleStartNewDeck}
-              className="pkst-secondary-button cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-bold"
-            >
-              + New Deck
-            </button>
+              data-testid="filter-mana-all"
+              aria-pressed={manaFilter === 'all'}
+              onClick={() => {
+                matchAudio.playUiClick();
+                setManaFilter('all');
+              }}
+              className="pk-tab !min-h-9 !px-2 !py-1"
+            >{t('All')}</button>
+            {MANA_BUCKETS.map((cost) => (
+              <button
+                key={cost}
+                type="button"
+                data-testid={`filter-mana-${cost}`}
+                aria-pressed={manaFilter === cost}
+                aria-label={cost === 7 ? t('7 or more mana') : t('{0} mana', cost)}
+                onClick={() => {
+                  matchAudio.playUiClick();
+                  setManaFilter(cost);
+                }}
+                className="pk-mana-hex pkst-mana-pick h-8 w-7 cursor-pointer text-[16px]"
+              >
+                {cost === 7 ? '7+' : cost}
+              </button>
+            ))}
           </div>
 
-          {savedDecks.length > 0 && (
-            <div
-              data-testid="saved-decks-list"
-              className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto"
-            >
-              {savedDecks.map((d) => {
-                const isActive = d.id === activeDeckId;
-                return (
-                  <div
-                    key={d.id}
-                    className={[
-                      'inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold',
-                      isActive
-                        ? 'border-[#8f5f1a] bg-[#f2cf78] text-[#291608]'
-                        : 'border-[#b89458] bg-[#f8efd7] text-[#4b3119]',
-                    ].join(' ')}
-                  >
-                    <button
-                      type="button"
-                      data-testid={`load-deck-${d.id}`}
-                      onClick={() => handleLoadSavedDeck(d)}
-                      className="cursor-pointer truncate max-w-[140px]"
-                    >
-                      {d.name}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`delete-deck-${d.id}`}
-                      aria-label={`Delete ${d.name}`}
-                      onClick={() => void handleDeleteDeck(d.id)}
-                      className="cursor-pointer text-[#8f2d24] hover:font-black"
-                    >
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Deck Name + 30-Card Counter */}
-          <div className="flex items-center gap-2">
+          <input
+            type="search"
+            aria-label={t('Search cards')}
+            data-testid="collection-search-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('Search')}
+            className="pk-input pkst-filter w-[96px]"
+          />
+          <select
+            aria-label={t('Filter by keyword')}
+            data-testid="filter-keyword"
+            value={keywordFilter}
+            onChange={(e) => {
+              matchAudio.playUiClick();
+              setKeywordFilter(e.target.value as CardKeyword | 'all');
+            }}
+            className="pk-input pkst-filter w-[112px]"
+          >
+            <option value="all">{t('Keywords')}</option>
+            {ALL_KEYWORDS.map((kw) => (
+              <option key={kw} value={kw}>
+                {KEYWORD_META[kw].label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={t('Filter by Pokemon type')}
+            data-testid="filter-type"
+            value={typeFilter}
+            onChange={(e) => {
+              matchAudio.playUiClick();
+              setTypeFilter(e.target.value as PokemonType | 'all');
+            }}
+            className="pk-input pkst-filter w-[84px]"
+          >
+            <option value="all">{t('Types')}</option>
+            {POKEMON_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {t(type)}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center" role="group" aria-label={t('Filter by class')}>
+            {(['all', 'class', 'neutral'] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                data-testid={`filter-scope-${scope}`}
+                aria-pressed={scopeFilter === scope}
+                onClick={() => {
+                  matchAudio.playUiClick();
+                  setScopeFilter(scope);
+                }}
+                className="pk-tab !min-h-9 !px-2 !py-1 capitalize"
+              >
+                {t(scope)}
+              </button>
+            ))}
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[16px] font-semibold">
             <input
-              type="text"
-              data-testid="deck-name-input"
-              value={deckName}
-              maxLength={48}
-              onChange={(e) => setDeckName(e.target.value)}
-              placeholder="Enter deck name..."
-              className="pkst-input flex-1 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+              type="checkbox"
+              data-testid="filter-golden-only"
+              checked={goldenOnly}
+              onChange={(e) => {
+                matchAudio.playUiClick();
+                setGoldenOnly(e.target.checked);
+              }}
+              className="h-5 w-5 accent-[#d99f32]"
             />
-            <span
-              data-testid="deck-card-count"
-              className={[
-                'rounded-lg border px-2.5 py-1.5 font-mono text-xs font-black',
-                deckCards.length === DECK_SIZE
-                  ? 'border-[#346e3b] bg-[#dff0df] text-[#1f4d24]'
-                  : 'border-[#a98144] bg-[#f7e7c1] text-[#4a2b10]',
-              ].join(' ')}
-            >
-              {deckCards.length} / {DECK_SIZE}
-            </span>
+            {t('Golden')}
+          </label>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[16px] font-semibold">
+            <input
+              type="checkbox"
+              data-testid="filter-owned-only"
+              checked={ownedOnly}
+              onChange={(e) => {
+                matchAudio.playUiClick();
+                setOwnedOnly(e.target.checked);
+              }}
+              className="h-5 w-5 accent-[#d99f32]"
+            />
+            {t('Owned')}
+          </label>
+        </div>
+      </section>
+
+      <aside className="pk-wood mx-auto flex w-full max-w-[420px] shrink-0 flex-col gap-2.5 p-3 lg:min-h-0 lg:w-[296px]">
+        <div data-testid="saved-decks-list" className="pk-scroll flex max-h-[92px] shrink-0 flex-col gap-1.5 p-0.5">
+          <button
+            type="button"
+            data-testid="new-deck-button"
+            onClick={handleStartNewDeck}
+            className="pk-btn pk-btn--stone pk-btn--small shrink-0"
+          >{t('+ New Deck')}</button>
+          {savedDecks.map((saved) => (
+            <div key={saved.id} className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`load-deck-${saved.id}`}
+                aria-pressed={saved.id === activeDeckId}
+                onClick={() => handleLoadSavedDeck(saved)}
+                className="pk-tab !min-h-9 min-w-0 flex-1 truncate !py-1 text-left"
+              >
+                {saved.name}
+              </button>
+              <button
+                type="button"
+                data-testid={`delete-deck-${saved.id}`}
+                aria-label={t('Delete {0}', saved.name)}
+                onClick={() => void handleDeleteDeck(saved.id)}
+                className="h-9 w-9 shrink-0 cursor-pointer font-[family-name:var(--pk-display)] text-[21px] text-[#ff9a86] hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <input
+          type="text"
+          aria-label={t('Deck name')}
+          data-testid="deck-name-input"
+          value={deckName}
+          maxLength={48}
+          onChange={(e) => setDeckName(e.target.value)}
+          placeholder={t('Deck name')}
+          className="pk-input shrink-0 text-center"
+        />
+
+        {error && (
+          <div role="alert" data-testid="deck-error" className="pk-message pk-message--error shrink-0">
+            {error}
           </div>
-
-          {/* Visual Mana Curve Bar Chart (0–7+ Mana) */}
-          <div
-            data-testid="mana-curve-chart"
-            className="rounded-xl border border-[#b89458] bg-[#f7ecd2] px-3 py-2"
-          >
-            <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#6e4b23]">
-              <span>Mana Curve</span>
-              <span>0 – 7+</span>
-            </div>
-            <div className="grid h-16 grid-cols-8 items-end gap-1.5">
-              {manaCurve.map((count, idx) => {
-                const heightPct = count > 0 ? Math.max(18, Math.round((count / maxManaBucket) * 100)) : 6;
-                return (
-                  <div
-                    key={idx}
-                    data-testid={`mana-curve-bar-${idx}`}
-                    className="flex h-full flex-col items-center justify-end"
-                  >
-                    <span className="text-[9px] font-bold text-[#4a2b10]">{count}</span>
-                    <div
-                      className="w-full rounded-t border border-[#8c5d19] bg-gradient-to-t from-[#9c6518] to-[#e3b04b] transition-all duration-200"
-                      style={{ height: `${heightPct}%` }}
-                    />
-                    <span className="mt-0.5 text-[9px] font-extrabold text-[#5e3e1c]">
-                      {idx === 7 ? '7+' : idx}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+        )}
+        {statusToast && (
+          <div role="status" data-testid="deck-status-toast" className="pk-message pk-message--good shrink-0 !py-1.5">
+            {statusToast}
           </div>
+        )}
 
-          {/* Inline Error or Status Toast */}
-          {error && (
-            <div
-              role="alert"
-              data-testid="deck-error"
-              className="pkst-wax-error rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
-            >
-              {error}
-            </div>
-          )}
-          {statusToast && (
-            <div
-              role="status"
-              data-testid="deck-status-toast"
-              className="rounded-lg border border-[#346e3b] bg-[#e4f2e2] px-2.5 py-1.5 text-[11px] font-bold text-[#1f4d24]"
-            >
-              {statusToast}
-            </div>
-          )}
-
-          {/* Deck Card List */}
-          <div
-            data-testid="deck-list"
-            className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-[#c4a168] bg-[#faf2de] p-2"
-          >
-            {groupedDeckList.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[#6e4b23]">
-                Click owned cards on the left or press <strong>Auto-Build Starter Deck</strong>.
-              </p>
-            ) : (
-              groupedDeckList.map((entry) => (
-                <button
-                  key={`${entry.cardId}-${entry.finish}`}
-                  type="button"
-                  data-testid={`remove-deck-card-${entry.cardId}-${entry.finish}`}
-                  onClick={() => handleRemoveDeckCard(entry.cardId, entry.finish)}
-                  title="Click to remove one copy"
-                  className={[
-                    'flex w-full cursor-pointer items-center justify-between rounded-lg border px-2 py-1 text-left text-xs transition hover:brightness-95',
-                    entry.finish === 'golden'
-                      ? 'border-[#c99538] bg-gradient-to-r from-[#faeab8] to-[#f4d782] text-[#3b2109]'
-                      : 'border-[#c4a168] bg-[#f5e7c6] text-[#2b1a0e]',
-                  ].join(' ')}
+        <div data-testid="deck-list" className="pk-socket pk-scroll flex h-[340px] flex-col gap-1.5 p-2 lg:h-auto lg:flex-1">
+          {groupedDeckList.length === 0 ? (
+            <p className="m-auto px-3 text-center text-[18px] font-semibold text-[#dcc299]">{t('Click cards in the book to add them, or let us build a deck for you.')}</p>
+          ) : (
+            groupedDeckList.map((entry) => (
+              <button
+                key={`${entry.cardId}-${entry.finish}`}
+                type="button"
+                data-testid={`remove-deck-card-${entry.cardId}-${entry.finish}`}
+                onClick={() => handleRemoveDeckCard(entry.cardId, entry.finish)}
+                title={t('Click to remove one copy')}
+                className="pk-deck-row shrink-0"
+              >
+                {entry.card && (
+                  <img
+                    src={
+                      entry.card.kind === 'Minion'
+                        ? getAssetsByDexId(entry.card.dexId).officialArtworkRegular
+                        : moveArtwork(entry.card.cardId)
+                    }
+                    alt=""
+                    className="absolute right-6 top-1/2 h-[86px] -translate-y-1/2 object-contain [mask-image:linear-gradient(90deg,transparent,#000_55%)]"
+                  />
+                )}
+                <span className="pk-mana-hex relative ml-1 h-[31px] w-[28px] text-[17px]">{entry.card?.cost ?? '?'}</span>
+                <span
+                  className={`pk-title relative min-w-0 flex-1 truncate px-2 text-[16px] ${entry.finish === 'golden' ? '!text-[#ffdd72]' : ''}`}
                 >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#1d4e89] bg-[#2a6db5] font-mono text-[10px] font-black text-white">
-                      {entry.card?.cost ?? '?'}
-                    </span>
-                    <span className="truncate font-bold">
-                      {entry.card?.name ?? entry.cardId}
-                    </span>
-                    {entry.finish === 'golden' && (
-                      <span className="text-[10px] font-black text-[#8f5606]">★</span>
-                    )}
-                  </span>
-                  <span className="ml-2 shrink-0 rounded bg-[#4a2b14] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#fae4a7]">
-                    x{entry.count}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
+                  {entry.card?.name ?? entry.cardId}
+                </span>
+                {entry.finish === 'golden' && <GameIcon name="star" className="relative mr-1 h-4 w-4 text-[#ffdd72]" />}
+                <span className="pk-gold-text relative flex h-full w-8 shrink-0 items-center justify-center bg-[#1c0f06]/80 text-[17px]">
+                  {entry.count}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
 
-          {/* Bottom Deck Actions */}
-          <div className="flex flex-col gap-2 pt-1">
-            <button
-              type="button"
-              data-testid="auto-starter-button"
-              disabled={isAutoBuilding || isLoading}
-              onClick={() => void handleAutoStarter()}
-              className="pkst-secondary-button w-full cursor-pointer rounded-xl px-3 py-2 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isAutoBuilding ? 'Forging Starter Deck...' : 'Auto-Build Starter Deck'}
-            </button>
-            <button
-              type="button"
-              data-testid="save-deck-button"
-              disabled={!canSave}
-              onClick={() => void handleSaveDeck()}
-              className="pkst-bronze-button w-full cursor-pointer rounded-xl px-3 py-2 text-sm font-extrabold"
-            >
-              {isSaving
-                ? 'Validating & Saving...'
-                : activeDeckId !== null
-                  ? 'Update Saved Deck (30/30)'
-                  : 'Save Deck (30/30)'}
-            </button>
+        <div className="flex shrink-0 items-end gap-3">
+          <div data-testid="mana-curve-chart" className="grid h-[54px] flex-1 grid-cols-8 items-end gap-1" aria-label={t('Mana curve')}>
+            {manaCurve.map((count, idx) => (
+              <div
+                key={idx}
+                data-testid={`mana-curve-bar-${idx}`}
+                title={t('{0} cards at {1} mana', count, idx === 7 ? '7+' : idx)}
+                className="flex h-full flex-col items-center justify-end"
+              >
+                <div
+                  className="w-full rounded-t-[3px] bg-gradient-to-t from-[#12468f] to-[#6cc4ff]"
+                  style={{ height: `${count > 0 ? Math.max(12, (count / maxManaBucket) * 64) : 4}%` }}
+                />
+                <span className="font-[family-name:var(--pk-display)] text-[13px] leading-[17px] text-[#dcc299]">
+                  {idx === 7 ? '7+' : idx}
+                </span>
+              </div>
+            ))}
           </div>
-        </aside>
-      </div>
+          <span
+            data-testid="deck-card-count"
+            className={`pk-title text-[24px] ${deckCards.length === DECK_SIZE ? '!text-[#8ff06a]' : ''}`}
+          >
+            {deckCards.length} / {DECK_SIZE}
+          </span>
+        </div>
+
+        {!isLoading && usableCount < DECK_SIZE && (
+          <p data-testid="usable-card-hint" className="shrink-0 px-2 text-center text-[15px] font-semibold text-[#ffe6b4]">
+            {t('You own {0} of the 30 cards a deck needs. Neutral cards count too; open more packs.', usableCount)}
+          </p>
+        )}
+        <div className="flex shrink-0 gap-3 p-1">
+          <button
+            type="button"
+            data-testid="auto-starter-button"
+            disabled={isAutoBuilding || isLoading}
+            onClick={() => void handleAutoStarter()}
+            className="pk-btn pk-btn--stone flex-1 !px-2"
+          >
+            {isAutoBuilding ? t('Building...') : t('Auto-Build')}
+          </button>
+          <button
+            type="button"
+            data-testid="save-deck-button"
+            disabled={!canSave}
+            onClick={() => void handleSaveDeck()}
+            className="pk-btn flex-1 !px-2"
+          >
+            {isSaving ? t('Saving...') : t('Save Deck')}
+          </button>
+        </div>
+      </aside>
     </div>
   );
 };

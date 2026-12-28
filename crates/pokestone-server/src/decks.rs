@@ -7,6 +7,7 @@
 //!   quantities inside an authoritative DB transaction.
 //! - Users can only view, modify, delete, or enter matches with their own decks.
 
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -16,16 +17,20 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use pokestone_core::{validate_deck, CardFinish, DeckEntry, DeckError, HeroClass};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use pokestone_core::{validate_deck, CardDatabase, CardFinish, DeckEntry, DeckError, HeroClass};
+use crate::db::{DbError, DbQuery, OptionalExt};
+use crate::db_params;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::Db;
-use crate::economy::{ensure_daily_quests, list_active_quests, QuestSummary};
+use crate::economy::{
+    ensure_challenge_quests, ensure_daily_quests, list_active_challenge_quests, list_active_quests,
+    QuestSummary,
+};
 use crate::gacha::{
-    build_legal_starter_deck, hero_class_to_starter_slug, load_owned_collection,
-    starter_class_to_hero_class,
+    build_legal_starter_deck, hero_class_to_starter_slug, list_class_pack_tickets,
+    load_owned_collection, starter_class_to_hero_class,
 };
 use crate::AppState;
 
@@ -102,15 +107,68 @@ pub struct CollectionCardItem {
     pub golden_count: usize,
 }
 
+/// Single Pokédex completion milestone tier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PokedexMilestoneStatus {
+    pub id: String,
+    pub threshold: usize,
+    pub reward_gold: i64,
+    pub reward_dust: i64,
+    pub claimed: bool,
+    pub claimable: bool,
+}
+
+/// Pokédex collection progress summary attached to `GET /api/collection`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PokedexSummary {
+    pub unique_owned: usize,
+    pub shiny_unique_owned: usize,
+    pub total_collectible: usize,
+    pub milestones: Vec<PokedexMilestoneStatus>,
+}
+
+/// Request payload for `POST /api/pokedex/claim`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClaimPokedexMilestoneRequest {
+    pub milestone_id: String,
+}
+
+/// Response payload for `POST /api/pokedex/claim`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimPokedexMilestoneResponse {
+    pub milestone_id: String,
+    pub reward_gold: i64,
+    pub reward_dust: i64,
+    pub gold_balance: i64,
+    pub dust_balance: i64,
+    pub pokedex: PokedexSummary,
+}
+
+const POKEDEX_MILESTONES: &[(&str, usize, i64, i64)] = &[
+    ("dex_30", 30, 150, 100),
+    ("dex_70", 70, 250, 200),
+    ("dex_120", 120, 400, 350),
+    ("dex_170", 170, 600, 500),
+    ("dex_210", 210, 1000, 1200),
+];
+
 /// Response payload for `GET /api/collection`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectionResponse {
     pub cards: Vec<CollectionCardItem>,
     pub gold: i64,
+    #[serde(default)]
+    pub dust: i64,
     pub welcome_packs_remaining: i64,
     pub pity_counter: i64,
     pub starter_class: String,
+    #[serde(default)]
+    pub class_pack_tickets: HashMap<String, i64>,
     pub quests: Vec<QuestSummary>,
+    #[serde(default)]
+    pub challenge_quests: Vec<QuestSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pokedex: Option<PokedexSummary>,
 }
 
 /// Request payload for `POST /api/decks` and `PUT /api/decks/{id}`.
@@ -266,7 +324,7 @@ impl IntoResponse for DeckApiError {
                 Json(DeckErrorBody {
                     error: "InsufficientCollection".to_string(),
                     message:
-                        "Owned collection does not have 30 legal cards for this hero class yet."
+                        "You need 30 cards for a deck. Class and Neutral cards both count, so open more packs."
                             .to_string(),
                     detail: None,
                 }),
@@ -363,28 +421,24 @@ const fn hero_class_display_name(class: HeroClass) -> &'static str {
     }
 }
 
-fn load_collection_items(
-    conn: &Connection,
+fn load_collection_items<C: DbQuery>(
+    conn: &C,
     account_id: i64,
-) -> Result<Vec<CollectionCardItem>, rusqlite::Error> {
-    let mut stmt = conn.prepare(
+) -> Result<Vec<CollectionCardItem>, DbError> {
+    conn.query_map(
         "SELECT card_id, normal_count, golden_count
          FROM collection
          WHERE account_id = ?1 AND (normal_count > 0 OR golden_count > 0)
          ORDER BY card_id ASC;",
-    )?;
-    let rows = stmt.query_map(params![account_id], |row| {
-        Ok(CollectionCardItem {
-            card_id: row.get(0)?,
-            normal_count: row.get::<_, i64>(1)?.max(0) as usize,
-            golden_count: row.get::<_, i64>(2)?.max(0) as usize,
-        })
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
-    Ok(out)
+        db_params![account_id],
+        |row| {
+            Ok(CollectionCardItem {
+                card_id: row.get(0)?,
+                normal_count: row.get::<i64>(1)?.max(0) as usize,
+                golden_count: row.get::<i64>(2)?.max(0) as usize,
+            })
+        },
+    )
 }
 
 fn parse_deck_row(
@@ -424,7 +478,7 @@ pub async fn load_and_validate_deck(
                     "SELECT account_id, name, hero_class, cards_json
                      FROM decks
                      WHERE id = ?1;",
-                    params![deck_id],
+                    db_params![deck_id],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
@@ -467,6 +521,139 @@ pub async fn load_and_validate_deck(
     outcome
 }
 
+/// Computes live Pokédex progress and milestone eligibility for `account_id`.
+pub fn compute_pokedex_summary<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+    cards: &[CollectionCardItem],
+) -> Result<PokedexSummary, DbError> {
+    let collectible_ids: HashSet<&str> = CardDatabase::standard_core()
+        .collectible_cards()
+        .map(|c| c.def.id.as_str())
+        .collect();
+    let total_collectible = collectible_ids.len();
+
+    let mut unique_owned = 0usize;
+    let mut shiny_unique_owned = 0usize;
+    for item in cards {
+        if !collectible_ids.contains(item.card_id.as_str()) {
+            continue;
+        }
+        if item.normal_count + item.golden_count > 0 {
+            unique_owned += 1;
+        }
+        if item.golden_count > 0 {
+            shiny_unique_owned += 1;
+        }
+    }
+
+    let claimed_set: HashSet<String> = conn
+        .query_map(
+            "SELECT milestone_id FROM pokedex_claims WHERE account_id = ?1;",
+            db_params![account_id],
+            |row| row.get::<String>(0),
+        )?
+        .into_iter()
+        .collect();
+
+    let milestones = POKEDEX_MILESTONES
+        .iter()
+        .map(|(id, threshold, reward_gold, reward_dust)| {
+            let claimed = claimed_set.contains(*id);
+            PokedexMilestoneStatus {
+                id: (*id).to_string(),
+                threshold: *threshold,
+                reward_gold: *reward_gold,
+                reward_dust: *reward_dust,
+                claimed,
+                claimable: !claimed && unique_owned >= *threshold,
+            }
+        })
+        .collect();
+
+    Ok(PokedexSummary {
+        unique_owned,
+        shiny_unique_owned,
+        total_collectible,
+        milestones,
+    })
+}
+
+/// `POST /api/pokedex/claim` (authenticated): claims an unlocked Pokédex milestone reward.
+pub async fn claim_pokedex_milestone_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<ClaimPokedexMilestoneRequest>,
+) -> Result<Json<ClaimPokedexMilestoneResponse>, DeckApiError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let milestone = POKEDEX_MILESTONES
+        .iter()
+        .find(|(id, _, _, _)| *id == payload.milestone_id.trim())
+        .copied()
+        .ok_or_else(|| {
+            DeckApiError::InvalidRequestBody("Unknown Pokédex milestone.".to_string())
+        })?;
+    let account_id = account.id;
+    let now = unix_now_secs();
+
+    let res: Result<Result<ClaimPokedexMilestoneResponse, DeckApiError>, _> = state
+        .db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+            let cards = load_collection_items(&tx, account_id)?;
+            let summary = compute_pokedex_summary(&tx, account_id, &cards)?;
+            if summary.unique_owned < milestone.1 {
+                return Ok(Err(DeckApiError::InvalidRequestBody(
+                    "Pokédex milestone threshold not reached yet.".to_string(),
+                )));
+            }
+            let already_claimed: bool = tx
+                .query_row(
+                    "SELECT 1 FROM pokedex_claims WHERE account_id = ?1 AND milestone_id = ?2;",
+                    db_params![account_id, milestone.0],
+                    |_| Ok(true),
+                )
+                .optional()?
+                .unwrap_or(false);
+            if already_claimed {
+                return Ok(Err(DeckApiError::InvalidRequestBody(
+                    "Pokédex milestone already claimed.".to_string(),
+                )));
+            }
+
+            tx.execute(
+                "INSERT INTO pokedex_claims (account_id, milestone_id, claimed_at)
+                 VALUES (?1, ?2, ?3);",
+                db_params![account_id, milestone.0, now],
+            )?;
+            tx.execute(
+                "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
+                db_params![milestone.2, milestone.3, account_id],
+            )?;
+            let (gold_balance, dust_balance): (i64, i64) = tx.query_row(
+                "SELECT gold, dust FROM accounts WHERE id = ?1;",
+                db_params![account_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let pokedex = compute_pokedex_summary(&tx, account_id, &cards)?;
+            tx.commit()?;
+            Ok(Ok(ClaimPokedexMilestoneResponse {
+                milestone_id: milestone.0.to_string(),
+                reward_gold: milestone.2,
+                reward_dust: milestone.3,
+                gold_balance,
+                dust_balance,
+                pokedex,
+            }))
+        })
+        .await;
+
+    match res {
+        Ok(inner) => Ok(Json(inner?)),
+        Err(_) => Err(DeckApiError::Internal),
+    }
+}
+
 /// `GET /api/collection` (authenticated)
 pub async fn collection_handler(
     State(state): State<AppState>,
@@ -479,32 +666,49 @@ pub async fn collection_handler(
     let response = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
             ensure_daily_quests(&tx, account_id, now)?;
+            ensure_challenge_quests(&tx, account_id, now)?;
 
-            let (gold, welcome_packs_remaining, pity_counter, starter_class): (
+            let (gold, dust, welcome_packs_remaining, pity_counter, starter_class): (
+                i64,
                 i64,
                 i64,
                 i64,
                 String,
             ) = tx.query_row(
-                "SELECT gold, welcome_packs_remaining, pity_counter, starter_class
+                "SELECT gold, dust, welcome_packs_remaining, pity_counter, starter_class
                  FROM accounts
                  WHERE id = ?1;",
-                params![account_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                db_params![account_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )?;
             let cards = load_collection_items(&tx, account_id)?;
             let quests = list_active_quests(&tx, account_id)?;
+            let challenge_quests = list_active_challenge_quests(&tx, account_id)?;
+            let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
+            let pokedex = compute_pokedex_summary(&tx, account_id, &cards)?;
             tx.commit()?;
 
             Ok(CollectionResponse {
                 cards,
                 gold,
+                dust,
                 welcome_packs_remaining,
                 pity_counter,
                 starter_class,
+                class_pack_tickets,
                 quests,
+                challenge_quests,
+                pokedex: Some(pokedex),
             })
         })
         .await
@@ -524,27 +728,23 @@ pub async fn list_decks_handler(
     let raw_rows = state
         .db
         .call(move |conn| {
-            let mut stmt = conn.prepare(
+            conn.query_map(
                 "SELECT id, name, hero_class, cards_json, created_at, updated_at
                  FROM decks
                  WHERE account_id = ?1
                  ORDER BY updated_at DESC, id DESC;",
-            )?;
-            let rows = stmt.query_map(params![account_id], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, i64>(5)?,
-                ))
-            })?;
-            let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
-            }
-            Ok(out)
+                db_params![account_id],
+                |row| {
+                    Ok((
+                        row.get::<i64>(0)?,
+                        row.get::<String>(1)?,
+                        row.get::<String>(2)?,
+                        row.get::<String>(3)?,
+                        row.get::<i64>(4)?,
+                        row.get::<i64>(5)?,
+                    ))
+                },
+            )
         })
         .await
         .map_err(|_| DeckApiError::Internal)?;
@@ -581,7 +781,7 @@ pub async fn get_deck_handler(
                     "SELECT account_id, name, hero_class, cards_json, created_at, updated_at
                      FROM decks
                      WHERE id = ?1;",
-                    params![deck_id],
+                    db_params![deck_id],
                     |r| {
                         Ok((
                             r.get(0)?,
@@ -637,19 +837,20 @@ pub async fn create_deck_handler(
     let outcome = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
             let owned = load_owned_collection(&tx, account_id)?;
             if let Err(err) = validate_deck(hero_class, &deck_entries, &owned) {
                 tx.commit()?;
                 return Ok(Err(DeckApiError::Validation(err)));
             }
 
-            tx.execute(
+            let deck_id: i64 = tx.query_row(
                 "INSERT INTO decks (account_id, name, hero_class, cards_json, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5);",
-                params![account_id, name, hero_class_slug, cards_json, now],
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                 RETURNING id;",
+                db_params![account_id, name, hero_class_slug, cards_json, now],
+                |r| r.get(0),
             )?;
-            let deck_id = tx.last_insert_rowid();
             tx.commit()?;
 
             Ok(Ok(DeckResponse {
@@ -689,12 +890,12 @@ pub async fn update_deck_handler(
     let outcome = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
 
             let existing: Option<(i64, i64)> = tx
                 .query_row(
                     "SELECT account_id, created_at FROM decks WHERE id = ?1;",
-                    params![deck_id],
+                    db_params![deck_id],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
@@ -718,7 +919,7 @@ pub async fn update_deck_handler(
                 "UPDATE decks
                  SET name = ?1, hero_class = ?2, cards_json = ?3, updated_at = ?4
                  WHERE id = ?5 AND account_id = ?6;",
-                params![name, hero_class_slug, cards_json, now, deck_id, account_id],
+                db_params![name, hero_class_slug, cards_json, now, deck_id, account_id],
             )?;
             tx.commit()?;
 
@@ -749,12 +950,12 @@ pub async fn delete_deck_handler(
     let outcome = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
 
             let owner_id: Option<i64> = tx
                 .query_row(
                     "SELECT account_id FROM decks WHERE id = ?1;",
-                    params![deck_id],
+                    db_params![deck_id],
                     |row| row.get(0),
                 )
                 .optional()?;
@@ -770,7 +971,7 @@ pub async fn delete_deck_handler(
 
             tx.execute(
                 "DELETE FROM decks WHERE id = ?1 AND account_id = ?2;",
-                params![deck_id, account_id],
+                db_params![deck_id, account_id],
             )?;
             tx.commit()?;
 
@@ -820,7 +1021,7 @@ pub async fn auto_starter_deck_handler(
     let outcome = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
             let owned = load_owned_collection(&tx, account_id)?;
 
             let Some(deck_entries) = build_legal_starter_deck(hero_class, &owned) else {
@@ -840,12 +1041,13 @@ pub async fn auto_starter_deck_handler(
                 Err(_) => return Ok(Err(DeckApiError::Internal)),
             };
 
-            tx.execute(
+            let deck_id: i64 = tx.query_row(
                 "INSERT INTO decks (account_id, name, hero_class, cards_json, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5);",
-                params![account_id, name, hero_class_slug, cards_json, now],
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                 RETURNING id;",
+                db_params![account_id, name, hero_class_slug, cards_json, now],
+                |r| r.get(0),
             )?;
-            let deck_id = tx.last_insert_rowid();
             tx.commit()?;
 
             Ok(Ok(DeckResponse {

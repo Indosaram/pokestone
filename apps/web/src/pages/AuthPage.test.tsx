@@ -44,20 +44,39 @@ describe('AuthPage & authStore', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders all 9 starter Pokemon classes with official artwork, attribution footer, and zero Forgot Key UI', () => {
+  it('walks through Welcome and Trainer selection steps with all 9 starter Pokemon classes, attribution footer, and zero Forgot Key UI', () => {
     render(<AuthPage />);
 
+    // Step 1: Welcome
+    expect(screen.getByTestId('onboarding-welcome')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('onboarding-start-btn'));
+
+    // Step 2: Trainer select
+    expect(screen.getByTestId('onboarding-stepper').getAttribute('data-step')).toBe('starter');
     expect(STARTER_CLASS_OPTIONS).toHaveLength(9);
     for (const option of STARTER_CLASS_OPTIONS) {
       const tile = screen.getByTestId(`starter-class-${option.slug}`);
       expect(tile).toBeTruthy();
       const img = tile.querySelector('img');
-      expect(img?.getAttribute('src')).toBe(option.hero.assets.officialArtworkRegular);
+      expect(img?.getAttribute('src')).toBe(option.hero.trainerPortrait);
     }
 
     // Selecting Fire updates the starter spotlight to Red & Charizard
     fireEvent.click(screen.getByTestId('starter-class-fire'));
     expect(screen.getByTestId('selected-starter-title').textContent).toContain('Red & Charizard');
+
+    // Step 3: Next -> Nickname preserves starter selection, Back returns cleanly
+    fireEvent.click(screen.getByTestId('onboarding-next-btn'));
+    expect(screen.getByTestId('onboarding-stepper').getAttribute('data-step')).toBe('nickname');
+    expect(screen.getByTestId('selected-starter-summary').textContent).toContain('Red & Charizard');
+    fireEvent.change(screen.getByTestId('nickname-input'), { target: { value: 'RedKanto' } });
+
+    fireEvent.click(screen.getByTestId('onboarding-back-btn'));
+    expect(screen.getByTestId('onboarding-stepper').getAttribute('data-step')).toBe('starter');
+    expect(screen.getByTestId('starter-class-fire').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('onboarding-next-btn'));
+    expect((screen.getByTestId('nickname-input') as HTMLInputElement).value).toBe('RedKanto');
 
     // Non-commercial disclaimer & open asset attribution footer
     const footer = screen.getByTestId('auth-disclaimer-footer');
@@ -91,10 +110,12 @@ describe('AuthPage & authStore', () => {
     const onEnterGame = vi.fn();
     render(<AuthPage onEnterGame={onEnterGame} />);
 
+    fireEvent.click(screen.getByTestId('onboarding-start-btn'));
+    fireEvent.click(screen.getByTestId('starter-class-fire'));
+    fireEvent.click(screen.getByTestId('onboarding-next-btn'));
     fireEvent.change(screen.getByTestId('nickname-input'), {
       target: { value: 'RedKanto' },
     });
-    fireEvent.click(screen.getByTestId('starter-class-fire'));
     fireEvent.click(screen.getByTestId('register-submit'));
 
     // One-time secret key panel appears

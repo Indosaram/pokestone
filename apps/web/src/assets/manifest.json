@@ -237,8 +237,8 @@
     {
       "cardId": "esper_03",
       "dexId": 96,
-      "name": "Drowzee",
-      "primaryType": "Psychic",
+      "name": "Ice Beam",
+      "primaryType": "Ice",
       "heroClass": "Esper",
       "rarity": "Common",
       "assets": {
@@ -273,7 +273,7 @@
     {
       "cardId": "esper_05",
       "dexId": 177,
-      "name": "Natu",
+      "name": "Calm Mind",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Common",
@@ -309,7 +309,7 @@
     {
       "cardId": "esper_07",
       "dexId": 122,
-      "name": "Mr. Mime",
+      "name": "Reflect",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Rare",
@@ -327,8 +327,8 @@
     {
       "cardId": "esper_08",
       "dexId": 178,
-      "name": "Xatu",
-      "primaryType": "Psychic",
+      "name": "Focus Blast",
+      "primaryType": "Fighting",
       "heroClass": "Esper",
       "rarity": "Rare",
       "assets": {
@@ -363,7 +363,7 @@
     {
       "cardId": "esper_10",
       "dexId": 281,
-      "name": "Kirlia",
+      "name": "Hypnosis",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Rare",
@@ -399,7 +399,7 @@
     {
       "cardId": "esper_12",
       "dexId": 282,
-      "name": "Gardevoir",
+      "name": "Psystrike",
       "primaryType": "Psychic",
       "heroClass": "Esper",
       "rarity": "Epic",
@@ -525,7 +525,7 @@
     {
       "cardId": "steel_rock_04",
       "dexId": 304,
-      "name": "Aron",
+      "name": "Rock Throw",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Common",
@@ -543,7 +543,7 @@
     {
       "cardId": "steel_rock_05",
       "dexId": 305,
-      "name": "Lairon",
+      "name": "Iron Blade",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Common",
@@ -561,7 +561,7 @@
     {
       "cardId": "steel_rock_06",
       "dexId": 374,
-      "name": "Beldum",
+      "name": "Harden",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Common",
@@ -580,7 +580,7 @@
       "cardId": "steel_rock_07",
       "dexId": 76,
       "name": "Golem",
-      "primaryType": "Rock",
+      "primaryType": "Ground",
       "heroClass": "SteelRock",
       "rarity": "Rare",
       "assets": {
@@ -615,7 +615,7 @@
     {
       "cardId": "steel_rock_09",
       "dexId": 375,
-      "name": "Metang",
+      "name": "Meteor Hammer",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Rare",
@@ -669,7 +669,7 @@
     {
       "cardId": "steel_rock_12",
       "dexId": 306,
-      "name": "Aggron",
+      "name": "Heavy Slam",
       "primaryType": "Steel",
       "heroClass": "SteelRock",
       "rarity": "Epic",
@@ -777,7 +777,7 @@
     {
       "cardId": "fire_03",
       "dexId": 37,
-      "name": "Vulpix",
+      "name": "Ember",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Common",
@@ -831,7 +831,7 @@
     {
       "cardId": "fire_06",
       "dexId": 155,
-      "name": "Cyndaquil",
+      "name": "Flamethrower",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Common",
@@ -849,7 +849,7 @@
     {
       "cardId": "fire_07",
       "dexId": 38,
-      "name": "Ninetales",
+      "name": "Fire Spin",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Rare",
@@ -903,7 +903,7 @@
     {
       "cardId": "fire_10",
       "dexId": 136,
-      "name": "Flareon",
+      "name": "Flame Fang",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Rare",
@@ -939,7 +939,7 @@
     {
       "cardId": "fire_12",
       "dexId": 157,
-      "name": "Typhlosion",
+      "name": "Heat Wave",
       "primaryType": "Fire",
       "heroClass": "Fire",
       "rarity": "Epic",
@@ -958,7 +958,7 @@
       "cardId": "fire_13",
       "dexId": 257,
       "name": "Blaziken",
-      "primaryType": "Fire",
+      "primaryType": "Fighting",
       "heroClass": "Fire",
       "rarity": "Epic",
       "assets": {
@@ -1029,7 +1029,7 @@
     {
       "cardId": "electric_02",
       "dexId": 100,
-      "name": "Voltorb",
+      "name": "Charge",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Common",
@@ -1065,7 +1065,7 @@
     {
       "cardId": "electric_04",
       "dexId": 180,
-      "name": "Flaaffy",
+      "name": "Helping Hand",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Common",
@@ -1119,7 +1119,7 @@
     {
       "cardId": "electric_07",
       "dexId": 26,
-      "name": "Raichu",
+      "name": "Volt Blade",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
@@ -1137,7 +1137,7 @@
     {
       "cardId": "electric_08",
       "dexId": 82,
-      "name": "Magneton",
+      "name": "Magnetic Flux",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
@@ -1155,7 +1155,7 @@
     {
       "cardId": "electric_09",
       "dexId": 101,
-      "name": "Electrode",
+      "name": "Volt Switch",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Rare",
@@ -1209,7 +1209,7 @@
     {
       "cardId": "electric_12",
       "dexId": 181,
-      "name": "Ampharos",
+      "name": "Electric Terrain",
       "primaryType": "Electric",
       "heroClass": "Electric",
       "rarity": "Epic",
@@ -1246,7 +1246,7 @@
       "cardId": "electric_14",
       "dexId": 145,
       "name": "Zapdos",
-      "primaryType": "Electric",
+      "primaryType": "Flying",
       "heroClass": "Electric",
       "rarity": "Legendary",
       "assets": {
@@ -1299,7 +1299,7 @@
     {
       "cardId": "fairy_02",
       "dexId": 39,
-      "name": "Jigglypuff",
+      "name": "Baby-Doll Eyes",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Common",
@@ -1335,7 +1335,7 @@
     {
       "cardId": "fairy_04",
       "dexId": 174,
-      "name": "Igglybuff",
+      "name": "Sweet Kiss",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Common",
@@ -1389,7 +1389,7 @@
     {
       "cardId": "fairy_07",
       "dexId": 36,
-      "name": "Clefable",
+      "name": "Moonblast",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Rare",
@@ -1443,7 +1443,7 @@
     {
       "cardId": "fairy_10",
       "dexId": 210,
-      "name": "Granbull",
+      "name": "Dazzling Gleam",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Rare",
@@ -1479,7 +1479,7 @@
     {
       "cardId": "fairy_12",
       "dexId": 671,
-      "name": "Florges",
+      "name": "Floral Healing",
       "primaryType": "Fairy",
       "heroClass": "Fairy",
       "rarity": "Epic",
@@ -1498,7 +1498,7 @@
       "cardId": "fairy_13",
       "dexId": 778,
       "name": "Mimikyu",
-      "primaryType": "Fairy",
+      "primaryType": "Ghost",
       "heroClass": "Fairy",
       "rarity": "Epic",
       "assets": {
@@ -1551,7 +1551,7 @@
     {
       "cardId": "dark_poison_01",
       "dexId": 23,
-      "name": "Ekans",
+      "name": "Poison Sting",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Common",
@@ -1605,7 +1605,7 @@
     {
       "cardId": "dark_poison_04",
       "dexId": 109,
-      "name": "Koffing",
+      "name": "Smog",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Common",
@@ -1695,7 +1695,7 @@
     {
       "cardId": "dark_poison_09",
       "dexId": 110,
-      "name": "Weezing",
+      "name": "Sludge Bomb",
       "primaryType": "Poison",
       "heroClass": "DarkPoison",
       "rarity": "Rare",
@@ -1713,7 +1713,7 @@
     {
       "cardId": "dark_poison_10",
       "dexId": 197,
-      "name": "Umbreon",
+      "name": "Night Blade",
       "primaryType": "Dark",
       "heroClass": "DarkPoison",
       "rarity": "Rare",
@@ -1911,7 +1911,7 @@
     {
       "cardId": "water_06",
       "dexId": 158,
-      "name": "Totodile",
+      "name": "Water Gun",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Common",
@@ -1929,7 +1929,7 @@
     {
       "cardId": "water_07",
       "dexId": 55,
-      "name": "Golduck",
+      "name": "Surf",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Rare",
@@ -1966,7 +1966,7 @@
       "cardId": "water_09",
       "dexId": 131,
       "name": "Lapras",
-      "primaryType": "Water",
+      "primaryType": "Ice",
       "heroClass": "Water",
       "rarity": "Rare",
       "assets": {
@@ -1983,7 +1983,7 @@
     {
       "cardId": "water_10",
       "dexId": 134,
-      "name": "Vaporeon",
+      "name": "Life Dew",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Rare",
@@ -2019,7 +2019,7 @@
     {
       "cardId": "water_12",
       "dexId": 160,
-      "name": "Feraligatr",
+      "name": "Hydro Hammer",
       "primaryType": "Water",
       "heroClass": "Water",
       "rarity": "Epic",
@@ -2127,7 +2127,7 @@
     {
       "cardId": "ghost_03",
       "dexId": 200,
-      "name": "Misdreavus",
+      "name": "Astonish",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Common",
@@ -2181,8 +2181,8 @@
     {
       "cardId": "ghost_06",
       "dexId": 607,
-      "name": "Litwick",
-      "primaryType": "Ghost",
+      "name": "Will-O-Wisp",
+      "primaryType": "Fire",
       "heroClass": "Ghost",
       "rarity": "Common",
       "assets": {
@@ -2253,7 +2253,7 @@
     {
       "cardId": "ghost_10",
       "dexId": 608,
-      "name": "Lampent",
+      "name": "Curse",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Rare",
@@ -2271,7 +2271,7 @@
     {
       "cardId": "ghost_11",
       "dexId": 429,
-      "name": "Mismagius",
+      "name": "Destiny Bond",
       "primaryType": "Ghost",
       "heroClass": "Ghost",
       "rarity": "Epic",
@@ -2361,7 +2361,7 @@
     {
       "cardId": "grass_01",
       "dexId": 1,
-      "name": "Bulbasaur",
+      "name": "Growth",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
@@ -2379,7 +2379,7 @@
     {
       "cardId": "grass_02",
       "dexId": 2,
-      "name": "Ivysaur",
+      "name": "Ingrain",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
@@ -2415,7 +2415,7 @@
     {
       "cardId": "grass_04",
       "dexId": 44,
-      "name": "Gloom",
+      "name": "Razor Leaf",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Common",
@@ -2469,8 +2469,8 @@
     {
       "cardId": "grass_07",
       "dexId": 45,
-      "name": "Vileplume",
-      "primaryType": "Grass",
+      "name": "Earth Power",
+      "primaryType": "Ground",
       "heroClass": "Grass",
       "rarity": "Rare",
       "assets": {
@@ -2577,7 +2577,7 @@
     {
       "cardId": "grass_13",
       "dexId": 470,
-      "name": "Leafeon",
+      "name": "Grassy Terrain",
       "primaryType": "Grass",
       "heroClass": "Grass",
       "rarity": "Epic",
@@ -3977,6 +3977,150 @@
         "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/493.gif",
         "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/493.gif"
       }
+    },
+    {
+      "cardId": "neutral_76",
+      "dexId": 213,
+      "name": "Resist Berry",
+      "primaryType": "Normal",
+      "heroClass": "Neutral",
+      "rarity": "Common",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/213.glb",
+        "localGlbShiny": "/assets/models/shiny/213.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/213.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/213.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/213.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/213.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/213.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/213.gif"
+      }
+    },
+    {
+      "cardId": "neutral_77",
+      "dexId": 202,
+      "name": "Weakness Policy",
+      "primaryType": "Psychic",
+      "heroClass": "Neutral",
+      "rarity": "Rare",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/202.glb",
+        "localGlbShiny": "/assets/models/shiny/202.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/202.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/202.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/202.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/202.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/202.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/202.gif"
+      }
+    },
+    {
+      "cardId": "neutral_78",
+      "dexId": 184,
+      "name": "Soak",
+      "primaryType": "Water",
+      "heroClass": "Neutral",
+      "rarity": "Common",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/184.glb",
+        "localGlbShiny": "/assets/models/shiny/184.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/184.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/184.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/184.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/184.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/184.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/184.gif"
+      }
+    },
+    {
+      "cardId": "neutral_79",
+      "dexId": 233,
+      "name": "Conversion",
+      "primaryType": "Normal",
+      "heroClass": "Neutral",
+      "rarity": "Rare",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/233.glb",
+        "localGlbShiny": "/assets/models/shiny/233.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/233.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/233.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/233.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/233.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/233.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/233.gif"
+      }
+    },
+    {
+      "cardId": "neutral_80",
+      "dexId": 226,
+      "name": "Wide Guard",
+      "primaryType": "Water",
+      "heroClass": "Neutral",
+      "rarity": "Common",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/226.glb",
+        "localGlbShiny": "/assets/models/shiny/226.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/226.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/226.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/226.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/226.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/226.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/226.gif"
+      }
+    },
+    {
+      "cardId": "neutral_81",
+      "dexId": 687,
+      "name": "Inverse Room",
+      "primaryType": "Psychic",
+      "heroClass": "Neutral",
+      "rarity": "Epic",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/687.glb",
+        "localGlbShiny": "/assets/models/shiny/687.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/687.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/687.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/687.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/687.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/687.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/687.gif"
+      }
+    },
+    {
+      "cardId": "neutral_82",
+      "dexId": 464,
+      "name": "Rhyperior",
+      "primaryType": "Ground",
+      "heroClass": "Neutral",
+      "rarity": "Epic",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/464.glb",
+        "localGlbShiny": "/assets/models/shiny/464.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/464.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/464.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/464.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/464.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/464.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/464.gif"
+      }
+    },
+    {
+      "cardId": "neutral_83",
+      "dexId": 442,
+      "name": "Spiritomb",
+      "primaryType": "Ghost",
+      "heroClass": "Neutral",
+      "rarity": "Rare",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/442.glb",
+        "localGlbShiny": "/assets/models/shiny/442.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/442.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/442.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/442.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/442.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/442.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/442.gif"
+      }
     }
   ],
   "tokens": [
@@ -3996,6 +4140,24 @@
         "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/172.png",
         "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/172.gif",
         "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/172.gif"
+      }
+    },
+    {
+      "tokenId": "token_water_totem",
+      "dexId": 183,
+      "name": "Marill Totem",
+      "primaryType": "Water",
+      "heroClass": "Water",
+      "role": "Water Hero Power Totem (1/1)",
+      "assets": {
+        "localGlbRegular": "/assets/models/regular/183.glb",
+        "localGlbShiny": "/assets/models/shiny/183.glb",
+        "remoteGlbRegular": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/regular/183.glb",
+        "remoteGlbShiny": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt/shiny/183.glb",
+        "officialArtworkRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/183.png",
+        "officialArtworkShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/183.png",
+        "showdownGifRegular": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/183.gif",
+        "showdownGifShiny": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/183.gif"
       }
     },
     {

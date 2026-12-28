@@ -20,7 +20,8 @@ use pokestone_server::{
     gacha::{OpenPackResponse, WELCOME_PACKS_INITIAL},
     AppConfig,
 };
-use rusqlite::params;
+use pokestone_server::db::DbQuery;
+use pokestone_server::db_params;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -116,7 +117,7 @@ async fn seed_collection(db: &Db, account_id: i64, entries: Vec<(String, i64, i6
                     normal_count = excluded.normal_count,
                     golden_count = excluded.golden_count,
                     updated_at = excluded.updated_at;",
-                params![account_id, card_id, normal_count, golden_count],
+                db_params![account_id, card_id, normal_count, golden_count],
             )?;
         }
         Ok(())
@@ -993,7 +994,7 @@ async fn load_and_validate_deck_revalidates_live_ownership_for_match_entry() {
     db.call(move |conn| {
         conn.execute(
             "UPDATE collection SET golden_count = 0 WHERE account_id = ?1 AND card_id = ?2;",
-            params![alice_id, revoked_id],
+            db_params![alice_id, revoked_id],
         )?;
         Ok(())
     })

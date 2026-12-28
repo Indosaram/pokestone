@@ -38,24 +38,15 @@ bun run --cwd apps/web build
 bun run --cwd apps/web test
 ```
 
-## Deploy to Google Cloud Run (Always Free Tier)
+## Deploy to Render (Free) + Neon (PostgreSQL)
 
-`Dockerfile` bundles both the built Vite web client (`apps/web/dist`) and the `pokestone-server` release binary into a single container, with optional [Litestream](https://litestream.io/) SQLite replication to Google Cloud Storage.
+`Dockerfile` bundles both the built Vite web client (`apps/web/dist`) and the `pokestone-server` release binary into a single container. When `DATABASE_URL` is set, the server connects to PostgreSQL (Neon) over TLS and applies the schema automatically; when unset (local development / tests), it uses local SQLite WAL (`POKESTONE_DB_PATH`).
 
-```bash
-# 1. Authenticate & select your GCP project
-gcloud auth login
-gcloud config set project YOUR_GCP_PROJECT_ID
-
-# 2. Deploy (ephemeral SQLite, scales to zero in us-west1)
-./scripts/deploy-cloudrun.sh pokestone us-west1
-
-# 2b. Optional: Deploy with persistent SQLite synced to an Always Free GCS bucket (us-west1, 5GB free)
-gcloud storage buckets create gs://YOUR_BUCKET_NAME --location=us-west1
-./scripts/deploy-cloudrun.sh pokestone us-west1 YOUR_BUCKET_NAME
-```
+1. Push this repository to GitHub and create a new **Blueprint** (or **Web Service** with Docker runtime) in Render using [render.yaml](render.yaml) (`region: singapore`, `plan: free`, `healthCheckPath: /health`).
+2. Set the `DATABASE_URL` secret environment variable in Render to your Neon PostgreSQL connection URI (Singapore `aws-ap-southeast-1`).
 
 Notes:
-- `--max-instances 1` is required so all players share the same in-memory Room Code lobby & WebSocket match actors.
-- `--timeout 3600` keeps WebSocket matches alive up to 60 minutes.
-- Local Docker is not required; `gcloud run deploy --source .` builds the image remotely on Cloud Build.
+- Single instance on Render keeps all in-memory Room Code lobbies & WebSocket match actors in one process.
+- Static assets are served with gzip/brotli compression and `Cache-Control` headers to minimize outbound bandwidth.
+- Render Free services spin down after 15 minutes with no HTTP or WebSocket traffic and wake on the next request; persistent accounts, collections, decks, and progression live in Neon PostgreSQL.
+- A deploy or sleep ends in-progress matches, because match state lives in memory.

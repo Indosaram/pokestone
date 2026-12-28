@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchAudioEngine, type AudioContextLike } from '../../audio/matchAudio';
 import { MatchClient, type ActiveMatchState, type GameAction } from '../../state/matchClient';
@@ -154,6 +154,15 @@ function createMockMatch(overrides: Partial<ActiveMatchState> = {}): ActiveMatch
         can_apply_type_effectiveness: true,
       },
       {
+        action: {
+          ActivateTypeGuard: {
+            player: 'P1',
+            target: { Minion: 201 },
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
         action: { EndTurn: { player: 'P1' } },
         can_apply_type_effectiveness: false,
       },
@@ -187,7 +196,7 @@ function createMockClient() {
 }
 
 describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
-  it('renders Mulligan overlay, toggles replace markers, and submits Mulligan indices', () => {
+  it('renders Mulligan overlay, toggles replace markers, and submits Mulligan indices', async () => {
     const { client, sent } = createMockClient();
     const match = createMockMatch();
     match.state.phase = 'Mulligan';
@@ -207,7 +216,7 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     expect(screen.getByTestId('mulligan-card-2')).toHaveAttribute('data-marked-replace', 'true');
 
     fireEvent.click(screen.getByTestId('mulligan-confirm-button'));
-    expect(sent).toHaveLength(1);
+    await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
       Mulligan: {
         player: 'P1',
@@ -231,10 +240,12 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     expect(toggle).toHaveAttribute('data-charges', '2');
     expect(toggle).toHaveAttribute('data-active', 'false');
 
-    // Arm Type Burst -> should show live x2 Super Effective damage preview on Grass enemy
+    // Arm Type Burst -> shows live x2 Super Effective preview on Grass enemy MINION,
+    // and NEVER shows a type multiplier badge on the typeless enemy Hero.
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('data-active', 'true');
     expect(screen.getByTestId('damage-preview-badge')).toHaveAttribute('data-multiplier', 'x2');
+    expect(screen.queryByTestId('hero-damage-preview-badge')).not.toBeInTheDocument();
 
     // Use Fire Hero Power with Type Burst armed -> apply_type_effectiveness: true
     fireEvent.click(screen.getByTestId('hero-power-button'));
@@ -255,6 +266,34 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     expect(depletedToggle).toBeDisabled();
     expect(depletedToggle).toHaveAttribute('data-charges', '0');
     expect(depletedToggle).toHaveAttribute('data-active', 'false');
+  });
+
+  it('activates Type Guard on a friendly minion and renders Inverse Room banner with flipped preview', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    match.state.inverse_type_turns = 1;
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    // Inverse Room banner is visible and flips Fire -> Grass preview to x0.5!
+    expect(screen.getByTestId('inverse-room-banner')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('type-burst-toggle'));
+    expect(screen.getByTestId('damage-preview-badge')).toHaveAttribute('data-multiplier', 'x0.5');
+
+    // Click Type Guard button -> click friendly minion 201 -> sends ActivateTypeGuard
+    const guardBtn = screen.getByTestId('type-guard-toggle');
+    expect(guardBtn).not.toBeDisabled();
+    fireEvent.click(guardBtn);
+    expect(guardBtn).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByTestId('minion-token-201'));
+    expect(sent).toContainEqual({
+      ActivateTypeGuard: {
+        player: 'P1',
+        target: { Minion: 201 },
+      },
+    });
   });
 
   it('renders Discover 3-card picker and dispatches ChooseDiscover on click', () => {
@@ -380,5 +419,70 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     engine.setMuted(false);
     expect(engine.playSummonThud()).toBe(true);
     expect(startSpy).toHaveBeenCalled();
+  });
+
+  it('applies equipped yourCardBack and opponentCardBack to decks and opponent hand backs', () => {
+    const client = new MatchClient({ syncEconomy: false });
+    const match = createMockMatch({
+      yourCardBack: 'master_ball',
+      opponentCardBack: 'indigo_gold',
+    });
+
+    render(
+      <MatchPage
+        match={match}
+        client={client}
+        audio={new MatchAudioEngine({ factory: () => null })}
+      />,
+    );
+
+    const playerDeck = screen
+      .getByTestId('player-deck-counter')
+      .querySelector('.pkst-deck');
+    expect(playerDeck).toHaveAttribute('data-card-back', 'master_ball');
+
+    const oppDeck = screen
+      .getByTestId('opponent-deck-counter')
+      .querySelector('.pkst-deck');
+    expect(oppDeck).toHaveAttribute('data-card-back', 'indigo_gold');
+
+    const oppHandBacks = screen
+      .getByTestId('opponent-hand-backs')
+      .querySelectorAll('.pkst-card-back');
+    expect(oppHandBacks.length).toBe(4);
+    for (const back of oppHandBacks) {
+      expect(back).toHaveAttribute('data-card-back', 'indigo_gold');
+    }
+  });
+
+  it('renders active passives HUD chips for stacked player relics and opponent boss gimmicks', () => {
+    const client = new MatchClient({ syncEconomy: false });
+    const match = createMockMatch();
+    match.state.players[0].active_passives = [
+      { kind: 'end_of_turn_hero_heal', amount: 2 },
+      { kind: 'end_of_turn_hero_heal', amount: 2 },
+      { kind: 'first_card_cost_reduction', amount: 1 },
+      { kind: 'golden_card_stat_bonus', attack: 1, health: 1 },
+    ];
+    match.state.players[1].active_passives = [
+      { kind: 'permanent_inverse_room' },
+      { kind: 'starting_max_hp', amount: 12 },
+    ];
+
+    render(
+      <MatchPage
+        match={match}
+        client={client}
+        audio={new MatchAudioEngine({ factory: () => null })}
+      />,
+    );
+
+    const playerHud = screen.getByTestId('player-passives-hud');
+    expect(playerHud.textContent).toContain('×2');
+    expect(playerHud.textContent).toContain('-1');
+    expect(playerHud.textContent).toContain('+1/+1');
+
+    const oppHud = screen.getByTestId('opponent-passives-hud');
+    expect(oppHud.textContent).toContain('+12');
   });
 });

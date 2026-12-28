@@ -191,6 +191,7 @@ async fn room_code_create_join_starts_match_and_progresses_turns() {
         ServerMessage::RoomCreated {
             room_code,
             board_theme,
+            ..
         } => {
             assert_eq!(room_code.len(), 6);
             assert!(room_code
@@ -937,5 +938,82 @@ async fn ai_match_rearms_turn_timer_and_tracks_afk_after_ai_turn() {
             assert!(!auto_conceded);
         }
         other => panic!("expected TurnTimedOut on human's second turn in AI match, got {other:?}"),
+    }
+}
+
+/// An opponent who never answers the mulligan cannot hold the match: the timer keeps both hands.
+#[tokio::test]
+async fn unanswered_mulligan_keeps_the_hand_and_starts_the_match() {
+    let srv = spawn_test_server(MatchConfig {
+        turn_duration: Duration::from_millis(220),
+        rope_warning_before_end: Duration::from_millis(80),
+        ..MatchConfig::default()
+    })
+    .await;
+    let (reg, deck) = create_player_with_starter_deck(&srv.app, "Brock", "steel_rock").await;
+    let mut ws = ws_connect_and_auth(srv.addr, &reg.session_token).await;
+
+    ws_send_json(&mut ws, json!({ "type": "start_ai_match", "deck_id": deck.id })).await;
+    let opening_hand = match ws_recv_msg(&mut ws).await {
+        ServerMessage::MatchStarted { state, .. } => state.viewer_state().hand.clone(),
+        other => panic!("expected MatchStarted, got {other:?}"),
+    };
+
+    loop {
+        match ws_recv_msg(&mut ws).await {
+            ServerMessage::MatchUpdate { state, .. } if state.phase == GamePhase::Main => {
+                assert!(state.viewer_state().mulligan_done);
+                assert!(state.viewer_state().hand.starts_with(&opening_hand));
+                break;
+            }
+            ServerMessage::MatchUpdate { .. } => {}
+            other => panic!("expected the mulligan to time out, got {other:?}"),
+        }
+    }
+}
+
+/// Starting a new match gives up the old one, so its opponent is not left waiting.
+#[tokio::test]
+async fn starting_another_match_concedes_the_previous_one() {
+    let srv = spawn_test_server(MatchConfig::default()).await;
+    let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Brock", "steel_rock").await;
+    let (p2_reg, p2_deck) = create_player_with_starter_deck(&srv.app, "Erika", "grass").await;
+    let mut ws1 = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
+    let mut ws2 = ws_connect_and_auth(srv.addr, &p2_reg.session_token).await;
+
+    ws_send_json(&mut ws1, json!({ "type": "create_room", "deck_id": p1_deck.id })).await;
+    let room_code = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::RoomCreated { room_code, .. } => room_code,
+        other => panic!("expected RoomCreated, got {other:?}"),
+    };
+    ws_send_json(
+        &mut ws2,
+        json!({ "type": "join_room", "room_code": room_code, "deck_id": p2_deck.id }),
+    )
+    .await;
+    let first_match = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::MatchStarted { match_id, .. } => match_id,
+        other => panic!("expected MatchStarted, got {other:?}"),
+    };
+    let _ = ws_recv_msg(&mut ws2).await;
+
+    ws_send_json(&mut ws1, json!({ "type": "start_ai_match", "deck_id": p1_deck.id })).await;
+    match ws_recv_msg(&mut ws1).await {
+        ServerMessage::MatchStarted { match_id, .. } => assert_ne!(match_id, first_match),
+        other => panic!("expected the AI match to start, got {other:?}"),
+    }
+
+    loop {
+        match ws_recv_msg(&mut ws2).await {
+            ServerMessage::MatchEnded {
+                match_id, winner, ..
+            } => {
+                assert_eq!(match_id, first_match);
+                assert_eq!(winner, Some(PlayerId::P2));
+                break;
+            }
+            ServerMessage::MatchUpdate { .. } => {}
+            other => panic!("expected the first match to end, got {other:?}"),
+        }
     }
 }

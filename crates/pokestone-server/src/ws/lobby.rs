@@ -1,23 +1,79 @@
 //! WebSocket lobby manager supporting Room Code PvP, FIFO Quick Match, AI Match hosting,
 //! active-match reconnect routing, and per-match `tokio` actor lifecycle.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use pokestone_core::{CardDatabase, CardFinish, GameAction, HeroClass, DECK_SIZE};
+use pokestone_core::{
+    CardDatabase, CardFinish, DeckEntry, GameAction, HeroClass, MatchModifiers, PassiveEffect,
+    DECK_SIZE,
+};
 use rand::{rngs::OsRng, Rng, RngCore};
 use tokio::sync::mpsc;
 
+use crate::arena::load_arena_run_for_match;
 use crate::auth::AccountSummary;
-use crate::decks::{deck_error_code, load_and_validate_deck, parse_hero_class, DeckApiError, ValidatedDeck};
+use crate::decks::{
+    deck_error_code, load_and_validate_deck, parse_hero_class, DeckApiError, ValidatedDeck,
+};
 use crate::economy::MatchMode;
-use crate::ws::match_actor::{spawn_match_actor, HumanSeat, MatchCommand, MatchSeat};
+use crate::league::{
+    boss_match_modifiers, build_boss_deck, find_boss, is_boss_unlocked, LeagueDifficulty,
+};
+use crate::ranked::LobbyPresenceResponse;
+use crate::tower::{build_tower_floor_encounter, load_run_for_match, relics_to_passives};
+use crate::ws::match_actor::{
+    spawn_match_actor, HumanSeat, MatchCommand, MatchMetaContext, MatchSeat,
+};
 use crate::ws::protocol::ServerMessage;
 use crate::AppState;
 
 const ROOM_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_CODE_LEN: usize = 6;
+
+/// Converts Special Rule Room mutator slugs into symmetric `PassiveEffect`s for both players.
+pub fn room_mutators_to_passives(mutators: &[String]) -> Vec<PassiveEffect> {
+    let mut out = Vec::new();
+    for raw in mutators {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "inverse_room" => out.push(PassiveEffect::PermanentInverseRoom),
+            "turbo_mana" => out.push(PassiveEffect::StartingExtraMana { extra: 2 }),
+            "unlimited_burst" => out.push(PassiveEffect::StartingTypeBurstCharges { extra: 8 }),
+            "rare_candy_party" => out.push(PassiveEffect::EvolveBonus {
+                cost_reduction: 1,
+                bonus_attack: 2,
+                bonus_health: 2,
+            }),
+            "choice_band_brawl" => out.push(PassiveEffect::FriendlyMinionAttackBonus { amount: 2 }),
+            "master_ball_chaos" => {
+                out.push(PassiveEffect::StartingBonusLegendary { cost_reduction: 3 })
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn sanitize_room_mutators(raw: Vec<String>) -> Vec<String> {
+    const ALLOWED: &[&str] = &[
+        "inverse_room",
+        "turbo_mana",
+        "unlimited_burst",
+        "rare_candy_party",
+        "choice_band_brawl",
+        "master_ball_chaos",
+    ];
+    let mut unique = Vec::new();
+    for m in raw {
+        let slug = m.trim().to_ascii_lowercase();
+        if ALLOWED.contains(&slug.as_str()) && !unique.contains(&slug) {
+            unique.push(slug);
+        }
+    }
+    unique
+}
 
 #[derive(Debug)]
 struct WaitingRoom {
@@ -27,6 +83,7 @@ struct WaitingRoom {
     host_deck: ValidatedDeck,
     host_tx: mpsc::UnboundedSender<ServerMessage>,
     board_theme: String,
+    mutators: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -37,14 +94,20 @@ struct QueuedPlayer {
     deck: ValidatedDeck,
     tx: mpsc::UnboundedSender<ServerMessage>,
     board_theme: String,
+    ranked_rp: i64,
+    queued_at: Instant,
+    arena_run_id: Option<i64>,
 }
 
 #[derive(Default)]
 struct LobbyInner {
     rooms: HashMap<String, WaitingRoom>,
     quick_match_queue: VecDeque<QueuedPlayer>,
+    ranked_match_queue: VecDeque<QueuedPlayer>,
+    arena_match_queue: VecDeque<QueuedPlayer>,
     active_matches: HashMap<String, mpsc::UnboundedSender<MatchCommand>>,
     account_matches: HashMap<i64, String>,
+    online_conns: HashMap<u64, i64>,
 }
 
 /// Thread-safe shared lobby & matchmaking state.
@@ -61,6 +124,25 @@ impl Lobby {
 
     pub fn alloc_conn_id(&self) -> u64 {
         self.next_conn_id.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Registers an authenticated WebSocket connection for live lobby presence counts.
+    pub fn register_connection(&self, conn_id: u64, account_id: i64) {
+        let mut inner = self.lock_inner();
+        inner.online_conns.insert(conn_id, account_id);
+    }
+
+    /// Returns live online trainers, queue sizes, and active match count.
+    pub fn presence(&self) -> LobbyPresenceResponse {
+        let inner = self.lock_inner();
+        let unique_online: HashSet<i64> = inner.online_conns.values().copied().collect();
+        LobbyPresenceResponse {
+            online_trainers: unique_online.len(),
+            ranked_queue_size: inner.ranked_match_queue.len(),
+            quick_queue_size: inner.quick_match_queue.len(),
+            arena_queue_size: inner.arena_match_queue.len(),
+            active_matches: inner.active_matches.len(),
+        }
     }
 
     /// Returns the active `match_id` for `account_id`, if any.
@@ -86,8 +168,11 @@ impl Lobby {
     pub fn handle_disconnect(&self, conn_id: u64, account_id: i64) {
         let active_match_tx = {
             let mut inner = self.lock_inner();
+            inner.online_conns.remove(&conn_id);
             inner.rooms.retain(|_, room| room.host_conn_id != conn_id);
             inner.quick_match_queue.retain(|q| q.conn_id != conn_id);
+            inner.ranked_match_queue.retain(|q| q.conn_id != conn_id);
+            inner.arena_match_queue.retain(|q| q.conn_id != conn_id);
             inner
                 .account_matches
                 .get(&account_id)
@@ -144,7 +229,8 @@ impl Lobby {
         true
     }
 
-    /// Handles `create_room { deck_id, board_theme }`.
+    /// Handles `create_room { deck_id, board_theme, mutators }`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_room(
         &self,
         state: &AppState,
@@ -152,6 +238,7 @@ impl Lobby {
         account: &AccountSummary,
         deck_id: i64,
         board_theme: Option<String>,
+        mutators: Vec<String>,
         tx: &mpsc::UnboundedSender<ServerMessage>,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
@@ -163,6 +250,7 @@ impl Lobby {
         };
 
         let theme = normalize_board_theme(board_theme);
+        let clean_mutators = sanitize_room_mutators(mutators);
         let room_code = {
             let mut inner = self.lock_inner();
             // Remove any prior room hosted by this same connection.
@@ -182,6 +270,7 @@ impl Lobby {
                     host_deck: deck,
                     host_tx: tx.clone(),
                     board_theme: theme.clone(),
+                    mutators: clean_mutators.clone(),
                 },
             );
             code
@@ -190,6 +279,7 @@ impl Lobby {
         let _ = tx.send(ServerMessage::RoomCreated {
             room_code,
             board_theme: theme,
+            mutators: clean_mutators,
         });
     }
 
@@ -299,7 +389,21 @@ impl Lobby {
             tx: tx.clone(),
         });
 
-        if let Err(err) = self.launch_match(state, MatchMode::Pvp, room.board_theme, p1, p2) {
+        let shared_passives = room_mutators_to_passives(&room.mutators);
+        let modifiers = MatchModifiers {
+            p1: shared_passives.clone(),
+            p2: shared_passives,
+        };
+
+        if let Err(err) = self.launch_match_with_meta(
+            state,
+            MatchMode::Pvp,
+            room.board_theme,
+            p1,
+            p2,
+            modifiers,
+            MatchMetaContext::Standard,
+        ) {
             let _ = room
                 .host_tx
                 .send(ServerMessage::error("match_init_failed", err.clone()));
@@ -355,6 +459,9 @@ impl Lobby {
                     deck,
                     tx: tx.clone(),
                     board_theme: theme,
+                    ranked_rp: account.ranked_rp,
+                    queued_at: Instant::now(),
+                    arena_run_id: None,
                 });
                 let position = inner.quick_match_queue.len();
                 let _ = tx.send(ServerMessage::QueueJoined { position });
@@ -392,15 +499,511 @@ impl Lobby {
         }
     }
 
-    /// Handles `cancel_queue`.
+    /// Handles `cancel_queue` for Quick Match, Ranked, and Arena queues.
     pub fn cancel_queue(&self, account_id: i64, tx: &mpsc::UnboundedSender<ServerMessage>) {
         {
             let mut inner = self.lock_inner();
             inner
                 .quick_match_queue
                 .retain(|q| q.account_id != account_id);
+            inner
+                .ranked_match_queue
+                .retain(|q| q.account_id != account_id);
+            inner
+                .arena_match_queue
+                .retain(|q| q.account_id != account_id);
         }
         let _ = tx.send(ServerMessage::QueueCanceled);
+    }
+
+    /// Handles `queue_ranked_match { deck_id, board_theme }` using RP-range expanding matchmaking:
+    /// prefers opponents within ±150 RP (0–15s), expanding to ±350 RP (15–30s) and any RP (30s+).
+    pub async fn queue_ranked_match(
+        &self,
+        state: &AppState,
+        conn_id: u64,
+        account: &AccountSummary,
+        deck_id: i64,
+        board_theme: Option<String>,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) {
+        let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
+            Ok(d) => d,
+            Err(err) => {
+                let _ = tx.send(deck_err_to_ws(err));
+                return;
+            }
+        };
+        let theme = normalize_board_theme(board_theme);
+        let my_rp = account.ranked_rp;
+        let now = Instant::now();
+
+        let paired_opponent = {
+            let mut inner = self.lock_inner();
+            inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
+            if inner
+                .ranked_match_queue
+                .iter()
+                .any(|q| q.account_id == account.id)
+            {
+                let _ = tx.send(ServerMessage::error(
+                    "already_queued",
+                    "You are already in the Ranked PvP queue.",
+                ));
+                return;
+            }
+            inner
+                .quick_match_queue
+                .retain(|q| q.account_id != account.id);
+            inner
+                .arena_match_queue
+                .retain(|q| q.account_id != account.id);
+            inner.rooms.retain(|_, r| r.host_account_id != account.id);
+
+            let best_idx = inner
+                .ranked_match_queue
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, q)| {
+                    let diff = (q.ranked_rp - my_rp).abs();
+                    let waited_secs = now.saturating_duration_since(q.queued_at).as_secs();
+                    let allowed_gap = if waited_secs >= 30 {
+                        i64::MAX
+                    } else if waited_secs >= 15 {
+                        350
+                    } else {
+                        150
+                    };
+                    if diff <= allowed_gap {
+                        Some((idx, diff))
+                    } else {
+                        None
+                    }
+                })
+                .min_by_key(|&(_, diff)| diff)
+                .map(|(idx, _)| idx);
+
+            if let Some(idx) = best_idx {
+                inner.ranked_match_queue.remove(idx)
+            } else {
+                inner.ranked_match_queue.push_back(QueuedPlayer {
+                    conn_id,
+                    account_id: account.id,
+                    nickname: account.nickname.clone(),
+                    deck: deck.clone(),
+                    tx: tx.clone(),
+                    board_theme: theme.clone(),
+                    ranked_rp: my_rp,
+                    queued_at: now,
+                    arena_run_id: None,
+                });
+                let position = inner.ranked_match_queue.len();
+                let _ = tx.send(ServerMessage::QueueJoined { position });
+                None
+            }
+        };
+
+        if let Some(opp) = paired_opponent {
+            let chosen_theme = if opp.board_theme != "random" {
+                opp.board_theme
+            } else {
+                theme
+            };
+            let p1 = MatchSeat::Human(HumanSeat {
+                conn_id: opp.conn_id,
+                account_id: opp.account_id,
+                nickname: opp.nickname,
+                deck: opp.deck,
+                tx: opp.tx.clone(),
+            });
+            let p2 = MatchSeat::Human(HumanSeat {
+                conn_id,
+                account_id: account.id,
+                nickname: account.nickname.clone(),
+                deck,
+                tx: tx.clone(),
+            });
+            if let Err(err) = self.launch_match_with_meta(
+                state,
+                MatchMode::Ranked,
+                chosen_theme,
+                p1,
+                p2,
+                MatchModifiers::default(),
+                MatchMetaContext::Ranked,
+            ) {
+                let _ = opp.tx.send(ServerMessage::error("match_init_failed", err.clone()));
+                let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            }
+        }
+    }
+
+    /// Handles `start_league_match { deck_id, boss_id, difficulty }`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_league_match(
+        &self,
+        state: &AppState,
+        conn_id: u64,
+        account: &AccountSummary,
+        deck_id: i64,
+        boss_id: &str,
+        difficulty: LeagueDifficulty,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) {
+        let Some(boss) = find_boss(boss_id) else {
+            let _ = tx.send(ServerMessage::error(
+                "boss_not_found",
+                "Unknown Pokemon League boss.",
+            ));
+            return;
+        };
+
+        let unlocked = is_boss_unlocked(&state.db, account.id, boss.id, difficulty)
+            .await
+            .unwrap_or(false);
+        if !unlocked {
+            let _ = tx.send(ServerMessage::error(
+                "boss_locked",
+                "This Pokemon League challenger is still locked.",
+            ));
+            return;
+        }
+
+        let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
+            Ok(d) => d,
+            Err(err) => {
+                let _ = tx.send(deck_err_to_ws(err));
+                return;
+            }
+        };
+
+        let meta_context = MatchMetaContext::League {
+            boss_id: boss.id.to_string(),
+            difficulty,
+            player_class_slug: deck.hero_class_slug.clone(),
+            deck_name: deck.name.clone(),
+            deck_cards: deck.cards.clone(),
+        };
+        let boss_deck = build_boss_deck(boss, difficulty);
+        let modifiers = boss_match_modifiers(boss, difficulty);
+        let boss_label = if difficulty == LeagueDifficulty::Elite {
+            format!("Elite {}", boss.trainer_name)
+        } else {
+            boss.trainer_name.to_string()
+        };
+
+        let p1 = MatchSeat::Human(HumanSeat {
+            conn_id,
+            account_id: account.id,
+            nickname: account.nickname.clone(),
+            deck,
+            tx: tx.clone(),
+        });
+        let p2 = MatchSeat::Ai {
+            nickname: boss_label,
+            hero_class: boss.hero_class,
+            deck: boss_deck,
+        };
+
+        if let Err(err) = self.launch_match_with_meta(
+            state,
+            MatchMode::League,
+            boss.board_theme.to_string(),
+            p1,
+            p2,
+            modifiers,
+            meta_context,
+        ) {
+            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+        }
+    }
+
+    /// Handles `start_tower_match { run_id }` using the active Battle Tower run's deck & relics.
+    pub async fn start_tower_match(
+        &self,
+        state: &AppState,
+        conn_id: u64,
+        account: &AccountSummary,
+        run_id: i64,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) {
+        let loaded = match load_run_for_match(&state.db, account.id, run_id).await {
+            Ok(Ok(pair)) => pair,
+            Ok(Err(_)) => {
+                let _ = tx.send(ServerMessage::error(
+                    "tower_run_unavailable",
+                    "Battle Tower run is not ready for battle (finish your draft or start a new run).",
+                ));
+                return;
+            }
+            Err(_) => {
+                let _ = tx.send(ServerMessage::error(
+                    "internal_error",
+                    "Could not load Battle Tower run.",
+                ));
+                return;
+            }
+        };
+
+        let (run, seed) = loaded;
+        let Some(hero_class) = parse_hero_class(&run.hero_class) else {
+            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Tower hero class."));
+            return;
+        };
+
+        let shiny_set: HashSet<usize> = run.shiny_indices.iter().copied().collect();
+        let player_deck = ValidatedDeck {
+            id: -run.id,
+            account_id: account.id,
+            name: format!("Battle Tower F{}", run.floor),
+            hero_class,
+            hero_class_slug: run.hero_class.clone(),
+            cards: run
+                .deck
+                .iter()
+                .enumerate()
+                .map(|(idx, cid)| {
+                    if shiny_set.contains(&idx) {
+                        DeckEntry::golden(cid.clone())
+                    } else {
+                        DeckEntry::normal(cid.clone())
+                    }
+                })
+                .collect(),
+        };
+
+        let encounter = build_tower_floor_encounter(seed, run.floor);
+        let mut p1_passives = relics_to_passives(&run.relics);
+        if !shiny_set.is_empty() {
+            p1_passives.push(PassiveEffect::GoldenCardStatBonus {
+                attack: 1,
+                health: 1,
+            });
+        }
+        let modifiers = MatchModifiers {
+            p1: p1_passives,
+            p2: encounter.ai_passives,
+        };
+
+        let p1 = MatchSeat::Human(HumanSeat {
+            conn_id,
+            account_id: account.id,
+            nickname: account.nickname.clone(),
+            deck: player_deck,
+            tx: tx.clone(),
+        });
+        let p2 = MatchSeat::Ai {
+            nickname: encounter.opponent_name,
+            hero_class: encounter.hero_class,
+            deck: encounter.deck,
+        };
+
+        if let Err(err) = self.launch_match_with_meta(
+            state,
+            MatchMode::Tower,
+            encounter.board_theme,
+            p1,
+            p2,
+            modifiers,
+            MatchMetaContext::Tower {
+                run_id: run.id,
+                floor: run.floor,
+            },
+        ) {
+            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+        }
+    }
+
+    /// Handles `start_arena_ai_match { run_id }` using a completed 30-card Draft Arena deck.
+    pub async fn start_arena_ai_match(
+        &self,
+        state: &AppState,
+        conn_id: u64,
+        account: &AccountSummary,
+        run_id: i64,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) {
+        let run = match load_arena_run_for_match(&state.db, account.id, run_id).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => {
+                let _ = tx.send(ServerMessage::error(
+                    "arena_run_unavailable",
+                    "Draft Arena run is not ready for battle.",
+                ));
+                return;
+            }
+            Err(_) => {
+                let _ = tx.send(ServerMessage::error(
+                    "internal_error",
+                    "Could not load Draft Arena run.",
+                ));
+                return;
+            }
+        };
+        let Some(hero_class) = parse_hero_class(&run.hero_class) else {
+            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."));
+            return;
+        };
+
+        let player_deck = ValidatedDeck {
+            id: -100_000 - run.id,
+            account_id: account.id,
+            name: format!("Draft Arena ({}W-{}L)", run.wins, run.losses),
+            hero_class,
+            hero_class_slug: run.hero_class.clone(),
+            cards: run
+                .deck
+                .iter()
+                .map(|cid| DeckEntry::normal(cid.clone()))
+                .collect(),
+        };
+
+        let opp_idx = ((run.id as usize).wrapping_add(run.wins as usize * 3 + run.losses as usize)) % 9;
+        let ai_class = HeroClass::ALL[opp_idx];
+        let ai_deck = build_legal_ai_deck(ai_class);
+
+        let p1 = MatchSeat::Human(HumanSeat {
+            conn_id,
+            account_id: account.id,
+            nickname: account.nickname.clone(),
+            deck: player_deck,
+            tx: tx.clone(),
+        });
+        let p2 = MatchSeat::Ai {
+            nickname: format!("Arena Challenger ({ai_class:?})"),
+            hero_class: ai_class,
+            deck: ai_deck,
+        };
+
+        if let Err(err) = self.launch_match_with_meta(
+            state,
+            MatchMode::Arena,
+            "random".to_string(),
+            p1,
+            p2,
+            MatchModifiers::default(),
+            MatchMetaContext::Arena {
+                p1_run_id: run.id,
+                p2_run_id: None,
+            },
+        ) {
+            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+        }
+    }
+
+    /// Handles `queue_arena_match { run_id }` pairing two drafted 30-card Arena decks online.
+    pub async fn queue_arena_match(
+        &self,
+        state: &AppState,
+        conn_id: u64,
+        account: &AccountSummary,
+        run_id: i64,
+        tx: &mpsc::UnboundedSender<ServerMessage>,
+    ) {
+        let run = match load_arena_run_for_match(&state.db, account.id, run_id).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => {
+                let _ = tx.send(ServerMessage::error(
+                    "arena_run_unavailable",
+                    "Draft Arena run is not ready for battle.",
+                ));
+                return;
+            }
+            Err(_) => {
+                let _ = tx.send(ServerMessage::error(
+                    "internal_error",
+                    "Could not load Draft Arena run.",
+                ));
+                return;
+            }
+        };
+        let Some(hero_class) = parse_hero_class(&run.hero_class) else {
+            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."));
+            return;
+        };
+
+        let deck = ValidatedDeck {
+            id: -100_000 - run.id,
+            account_id: account.id,
+            name: format!("Draft Arena ({}W-{}L)", run.wins, run.losses),
+            hero_class,
+            hero_class_slug: run.hero_class.clone(),
+            cards: run
+                .deck
+                .iter()
+                .map(|cid| DeckEntry::normal(cid.clone()))
+                .collect(),
+        };
+
+        let paired_opponent = {
+            let mut inner = self.lock_inner();
+            inner.arena_match_queue.retain(|q| !q.tx.is_closed());
+            if inner
+                .arena_match_queue
+                .iter()
+                .any(|q| q.account_id == account.id)
+            {
+                let _ = tx.send(ServerMessage::error(
+                    "already_queued",
+                    "You are already in the Draft Arena queue.",
+                ));
+                return;
+            }
+            inner.quick_match_queue.retain(|q| q.account_id != account.id);
+            inner.ranked_match_queue.retain(|q| q.account_id != account.id);
+            inner.rooms.retain(|_, r| r.host_account_id != account.id);
+
+            if let Some(opp) = inner.arena_match_queue.pop_front() {
+                Some(opp)
+            } else {
+                inner.arena_match_queue.push_back(QueuedPlayer {
+                    conn_id,
+                    account_id: account.id,
+                    nickname: account.nickname.clone(),
+                    deck: deck.clone(),
+                    tx: tx.clone(),
+                    board_theme: "random".to_string(),
+                    ranked_rp: account.ranked_rp,
+                    queued_at: Instant::now(),
+                    arena_run_id: Some(run.id),
+                });
+                let position = inner.arena_match_queue.len();
+                let _ = tx.send(ServerMessage::QueueJoined { position });
+                None
+            }
+        };
+
+        if let Some(opp) = paired_opponent {
+            let p1 = MatchSeat::Human(HumanSeat {
+                conn_id: opp.conn_id,
+                account_id: opp.account_id,
+                nickname: opp.nickname,
+                deck: opp.deck,
+                tx: opp.tx.clone(),
+            });
+            let p2 = MatchSeat::Human(HumanSeat {
+                conn_id,
+                account_id: account.id,
+                nickname: account.nickname.clone(),
+                deck,
+                tx: tx.clone(),
+            });
+            if let Err(err) = self.launch_match_with_meta(
+                state,
+                MatchMode::Arena,
+                "random".to_string(),
+                p1,
+                p2,
+                MatchModifiers::default(),
+                MatchMetaContext::Arena {
+                    p1_run_id: opp.arena_run_id.unwrap_or(0),
+                    p2_run_id: Some(run.id),
+                },
+            ) {
+                let _ = opp.tx.send(ServerMessage::error("match_init_failed", err.clone()));
+                let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            }
+        }
     }
 
     /// Handles `start_ai_match { deck_id, board_theme, ai_class }`.
@@ -498,6 +1101,28 @@ impl Lobby {
         p1: MatchSeat,
         p2: MatchSeat,
     ) -> Result<String, String> {
+        self.launch_match_with_meta(
+            state,
+            mode,
+            board_theme,
+            p1,
+            p2,
+            MatchModifiers::default(),
+            MatchMetaContext::Standard,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn launch_match_with_meta(
+        &self,
+        state: &AppState,
+        mode: MatchMode,
+        board_theme: String,
+        p1: MatchSeat,
+        p2: MatchSeat,
+        modifiers: MatchModifiers,
+        meta_context: MatchMetaContext,
+    ) -> Result<String, String> {
         let match_id = generate_match_id();
         let seed = OsRng.next_u64();
 
@@ -511,6 +1136,8 @@ impl Lobby {
             board_theme,
             p1,
             p2,
+            modifiers,
+            meta_context,
             state.config.match_config,
             state.db.clone(),
             self.clone(),
@@ -518,11 +1145,16 @@ impl Lobby {
 
         let mut inner = self.lock_inner();
         inner.active_matches.insert(match_id.clone(), cmd_tx);
-        if let Some(id) = p1_acct {
-            inner.account_matches.insert(id, match_id.clone());
-        }
-        if let Some(id) = p2_acct {
-            inner.account_matches.insert(id, match_id.clone());
+        for account_id in [p1_acct, p2_acct].into_iter().flatten() {
+            // One seat per account: other waiting spots close, and an earlier match is given up.
+            inner.rooms.retain(|_, r| r.host_account_id != account_id);
+            inner.quick_match_queue.retain(|q| q.account_id != account_id);
+            inner.ranked_match_queue.retain(|q| q.account_id != account_id);
+            inner.arena_match_queue.retain(|q| q.account_id != account_id);
+            let previous = inner.account_matches.insert(account_id, match_id.clone());
+            if let Some(actor) = previous.and_then(|mid| inner.active_matches.get(&mid).cloned()) {
+                let _ = actor.send(MatchCommand::Abandoned { account_id });
+            }
         }
         Ok(match_id)
     }

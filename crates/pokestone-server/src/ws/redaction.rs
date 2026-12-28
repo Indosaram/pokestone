@@ -15,8 +15,8 @@
 
 use pokestone_core::{
     CardDatabase, CardInstance, CardKind, EntityId, GameAction, GameEngine, GameEvent, GamePhase,
-    GameState, HeroClass, HeroState, MinionInstance, PendingDiscover, PlayerId, PokemonType,
-    SecretInstance, ValidAction,
+    GameState, HeroClass, HeroState, MinionInstance, PassiveEffect, PendingDiscover, PlayerId,
+    PokemonType, SecretInstance, ValidAction,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,9 @@ pub struct RedactedPlayerState {
     pub fatigue_counter: u32,
     pub cards_played_this_turn: u32,
     pub mulligan_done: bool,
+    /// Publicly visible active Gym gimmicks or Battle Tower held-item relics.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_passives: Vec<PassiveEffect>,
 }
 
 /// Strictly redacted `GameState` projected for a single viewer seat.
@@ -77,6 +80,9 @@ pub struct RedactedGameState {
     /// Exposed ONLY when `pending_discover.player == viewer`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_discover: Option<PendingDiscover>,
+    /// Remaining turns during which type effectiveness matchups are inverted (`Inverse Room`).
+    #[serde(default)]
+    pub inverse_type_turns: u8,
 }
 
 impl RedactedGameState {
@@ -124,6 +130,7 @@ pub fn redact_state_for(state: &GameState, viewer_seat: PlayerId) -> RedactedGam
         opponent_deck_count,
         opponent_secret_count,
         pending_discover,
+        inverse_type_turns: state.inverse_type_turns,
     }
 }
 
@@ -167,6 +174,7 @@ fn redact_player(
         fatigue_counter: player.fatigue_counter,
         cards_played_this_turn: player.cards_played_this_turn,
         mulligan_done: player.mulligan_done,
+        active_passives: player.active_passives.clone(),
     }
 }
 
@@ -240,8 +248,10 @@ fn valid_action_player(action: &GameAction) -> PlayerId {
     match action {
         GameAction::Mulligan { player, .. }
         | GameAction::PlayCard { player, .. }
+        | GameAction::Evolve { player, .. }
         | GameAction::Attack { player, .. }
         | GameAction::UseHeroPower { player, .. }
+        | GameAction::ActivateTypeGuard { player, .. }
         | GameAction::ChooseDiscover { player, .. }
         | GameAction::EndTurn { player }
         | GameAction::Concede { player } => *player,

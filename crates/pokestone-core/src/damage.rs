@@ -10,8 +10,11 @@
 //! - Divine Shield absorbs any damage `>= 1` cleanly (0 HP loss, 0 actual damage dealt),
 //!   preventing Lifesteal, Poisonous, Freeze, and Stealth-break on the absorbed hit.
 
+use crate::cards::CardDatabase;
 use crate::events::GameEvent;
-use crate::type_chart::{apply_type_damage, Effectiveness};
+use crate::mechanics::CardAura;
+use crate::modifiers::{passive_bonus_heal, passive_focus_sash_armor};
+use crate::type_chart::{apply_type_damage_with_inversion, effective_matchup, Effectiveness};
 use crate::types::{
     EngineError, GameState, Keyword, PlayerId, PokemonType, TargetRef,
 };
@@ -83,9 +86,10 @@ pub fn consume_type_burst_charge(
     player: PlayerId,
 ) -> Result<u8, EngineError> {
     ensure_type_burst_available(state, player)?;
-    let hero = &mut state.player_mut(player).hero;
-    hero.type_burst_charges -= 1;
-    Ok(hero.type_burst_charges)
+    let p = state.player_mut(player);
+    p.hero.type_burst_charges -= 1;
+    p.battle_stats.type_bursts_used = p.battle_stats.type_bursts_used.saturating_add(1);
+    Ok(p.hero.type_burst_charges)
 }
 
 /// Computes raw damage for a hit using the canonical formula:
@@ -100,12 +104,207 @@ pub const fn calculate_damage(
     apply_type_effectiveness: bool,
 ) -> (i32, Option<Effectiveness>) {
     if apply_type_effectiveness {
-        let (dmg, eff) = apply_type_damage(base_damage, spell_damage, attack_type, defender_type);
+        let (dmg, eff) = apply_type_damage_with_inversion(
+            base_damage,
+            spell_damage,
+            attack_type,
+            defender_type,
+            false,
+        );
         (dmg, Some(eff))
     } else {
         let total = base_damage.saturating_add(spell_damage);
         let dmg = if total < 0 { 0 } else { total };
         (dmg, None)
+    }
+}
+
+/// Returns true if `owner` has a non-silenced board minion with `NegateFriendlyWeakness` aura.
+pub fn board_negates_weakness(state: &GameState, owner: PlayerId) -> bool {
+    let db = CardDatabase::standard_core();
+    state.player(owner).board.iter().any(|m| {
+        !m.silenced
+            && m.health > 0
+            && db
+                .get(&m.card_id)
+                .is_some_and(|entry| entry.aura == Some(CardAura::NegateFriendlyWeakness))
+    })
+}
+
+/// Outcome of computing typed damage against a hero or minion before applying HP/Divine Shield.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedTypedDamage {
+    pub raw_damage: i32,
+    pub effectiveness: Option<Effectiveness>,
+    pub defender_type: Option<PokemonType>,
+    pub defender_owner: Option<PlayerId>,
+    pub guard_triggered: bool,
+    pub burst_canceled_by_guard: bool,
+    pub guard_effectiveness: Option<Effectiveness>,
+}
+
+/// Resolves damage against `target` with full Pokestone rules:
+/// - **Heroes are strictly typeless defensively** (always neutral `x1`, no type multiplier).
+/// - **Minions** respect `Inverse Room` (`state.inverse_type_turns > 0`),
+///   `CardAura::NegateFriendlyWeakness` (Solid Rock / Filter), and `MinionInstance.type_guard`.
+pub fn resolve_damage_for_target(
+    state: &GameState,
+    attacker_owner: Option<PlayerId>,
+    target: TargetRef,
+    base_damage: i32,
+    spell_damage: i32,
+    attack_type: PokemonType,
+    apply_type_burst: bool,
+    cancel_super_effective: bool,
+) -> ResolvedTypedDamage {
+    let total = base_damage.saturating_add(spell_damage).max(0);
+
+    match target {
+        TargetRef::Hero(pid) => ResolvedTypedDamage {
+            raw_damage: total,
+            effectiveness: None,
+            defender_type: None,
+            defender_owner: Some(pid),
+            guard_triggered: false,
+            burst_canceled_by_guard: false,
+            guard_effectiveness: None,
+        },
+        TargetRef::Minion(eid) => {
+            let found = [PlayerId::P1, PlayerId::P2].into_iter().find_map(|pid| {
+                state
+                    .player(pid)
+                    .board
+                    .iter()
+                    .find(|m| m.entity_id == eid)
+                    .map(|m| (pid, m.pokemon_type, m.type_guard))
+            });
+            let Some((def_owner, def_type, type_guard)) = found else {
+                return ResolvedTypedDamage {
+                    raw_damage: total,
+                    effectiveness: None,
+                    defender_type: None,
+                    defender_owner: None,
+                    guard_triggered: false,
+                    burst_canceled_by_guard: false,
+                    guard_effectiveness: None,
+                };
+            };
+
+            let inverted = state.inverse_type_turns > 0;
+            let raw_eff = effective_matchup(attack_type, def_type, inverted);
+            let is_enemy_hit = attacker_owner.is_some_and(|o| o != def_owner);
+            let weakness_blocked =
+                cancel_super_effective || (is_enemy_hit && board_negates_weakness(state, def_owner));
+
+            if total <= 0 {
+                return ResolvedTypedDamage {
+                    raw_damage: 0,
+                    effectiveness: if apply_type_burst { Some(raw_eff) } else { None },
+                    defender_type: Some(def_type),
+                    defender_owner: Some(def_owner),
+                    guard_triggered: false,
+                    burst_canceled_by_guard: false,
+                    guard_effectiveness: None,
+                };
+            }
+
+            // Defensive Type Guard activates on enemy hits:
+            // - Cancels enemy Super Effective burst to x1 Neutral.
+            // - Activates x0 Immune and x0.5 Resistance.
+            // - Reduces Neutral (or un-bursted Super Effective) hits by 1 (min 1).
+            if is_enemy_hit && type_guard {
+                if apply_type_burst && raw_eff == Effectiveness::SuperEffective {
+                    return ResolvedTypedDamage {
+                        raw_damage: total,
+                        effectiveness: Some(Effectiveness::Neutral),
+                        defender_type: Some(def_type),
+                        defender_owner: Some(def_owner),
+                        guard_triggered: true,
+                        burst_canceled_by_guard: true,
+                        guard_effectiveness: Some(Effectiveness::Neutral),
+                    };
+                }
+                match raw_eff {
+                    Effectiveness::Immune => {
+                        return ResolvedTypedDamage {
+                            raw_damage: 0,
+                            effectiveness: Some(Effectiveness::Immune),
+                            defender_type: Some(def_type),
+                            defender_owner: Some(def_owner),
+                            guard_triggered: true,
+                            burst_canceled_by_guard: false,
+                            guard_effectiveness: Some(Effectiveness::Immune),
+                        };
+                    }
+                    Effectiveness::NotVeryEffective => {
+                        return ResolvedTypedDamage {
+                            raw_damage: (total / 2).max(1),
+                            effectiveness: Some(Effectiveness::NotVeryEffective),
+                            defender_type: Some(def_type),
+                            defender_owner: Some(def_owner),
+                            guard_triggered: true,
+                            burst_canceled_by_guard: false,
+                            guard_effectiveness: Some(Effectiveness::NotVeryEffective),
+                        };
+                    }
+                    Effectiveness::Neutral | Effectiveness::SuperEffective => {
+                        return ResolvedTypedDamage {
+                            raw_damage: (total - 1).max(1),
+                            effectiveness: if apply_type_burst {
+                                Some(Effectiveness::Neutral)
+                            } else {
+                                None
+                            },
+                            defender_type: Some(def_type),
+                            defender_owner: Some(def_owner),
+                            guard_triggered: true,
+                            burst_canceled_by_guard: false,
+                            guard_effectiveness: Some(Effectiveness::Neutral),
+                        };
+                    }
+                }
+            }
+
+            if apply_type_burst {
+                if raw_eff == Effectiveness::SuperEffective && weakness_blocked {
+                    return ResolvedTypedDamage {
+                        raw_damage: total,
+                        effectiveness: Some(Effectiveness::Neutral),
+                        defender_type: Some(def_type),
+                        defender_owner: Some(def_owner),
+                        guard_triggered: false,
+                        burst_canceled_by_guard: false,
+                        guard_effectiveness: None,
+                    };
+                }
+                let (dmg, eff) = apply_type_damage_with_inversion(
+                    base_damage,
+                    spell_damage,
+                    attack_type,
+                    def_type,
+                    inverted,
+                );
+                return ResolvedTypedDamage {
+                    raw_damage: dmg,
+                    effectiveness: Some(eff),
+                    defender_type: Some(def_type),
+                    defender_owner: Some(def_owner),
+                    guard_triggered: false,
+                    burst_canceled_by_guard: false,
+                    guard_effectiveness: None,
+                };
+            }
+
+            ResolvedTypedDamage {
+                raw_damage: total,
+                effectiveness: None,
+                defender_type: Some(def_type),
+                defender_owner: Some(def_owner),
+                guard_triggered: false,
+                burst_canceled_by_guard: false,
+                guard_effectiveness: None,
+            }
+        }
     }
 }
 
@@ -157,16 +356,33 @@ pub fn apply_damage(
 
     match target {
         TargetRef::Hero(pid) => {
-            let hero = &mut state.player_mut(pid).hero;
-            let armor_absorbed = (hero.armor as i32).min(raw_damage);
-            hero.armor -= armor_absorbed as u32;
+            let p = state.player_mut(pid);
+            let armor_absorbed = (p.hero.armor as i32).min(raw_damage);
+            p.hero.armor -= armor_absorbed as u32;
             let remaining = raw_damage - armor_absorbed;
-            hero.hp -= remaining;
+            p.hero.hp -= remaining;
+            if p.hero.hp <= 0 && !p.focus_sash_used {
+                if let Some(armor_gain) = passive_focus_sash_armor(&p.active_passives) {
+                    p.hero.hp = 1;
+                    p.hero.armor = p.hero.armor.saturating_add(armor_gain);
+                    p.focus_sash_used = true;
+                }
+            }
             outcome.actual_damage = raw_damage;
 
             if modifiers.freeze {
-                hero.frozen = true;
+                p.hero.frozen = true;
                 outcome.target_frozen = true;
+            }
+
+            if let Some(attacker_owner) =
+                modifiers.source_owner.or_else(|| infer_source_owner(state, source))
+            {
+                if attacker_owner != pid {
+                    let stats = &mut state.player_mut(attacker_owner).battle_stats;
+                    stats.damage_dealt_to_hero =
+                        stats.damage_dealt_to_hero.saturating_add(outcome.actual_damage);
+                }
             }
 
             state.event_queue.push(GameEvent::DamageDealt {
@@ -262,8 +478,8 @@ pub fn apply_damage(
 /// Applies damage to multiple targets (e.g. AoE spells).
 ///
 /// When `type_burst_charges_remaining` is `Some(charges_remaining)`, the caller has
-/// already consumed **1** Type Effectiveness charge for the entire AoE action, and
-/// each struck target receives its own per-target multiplier against its primary type.
+/// already consumed **1** Type Energy charge for the entire AoE action, and each
+/// struck **minion** receives its own per-target multiplier (while heroes always take x1).
 #[allow(clippy::too_many_arguments)]
 pub fn apply_aoe_damage(
     state: &mut GameState,
@@ -280,16 +496,39 @@ pub fn apply_aoe_damage(
     let mut outcomes = Vec::with_capacity(targets.len());
 
     for &target in targets {
-        let def_type = target_pokemon_type(state, target).unwrap_or(PokemonType::Normal);
-        let (raw_dmg, eff) = calculate_damage(
+        let resolved = resolve_damage_for_target(
+            state,
+            Some(acting_player),
+            target,
             base_damage,
             spell_damage,
             attack_type,
-            def_type,
             apply_type_eff,
+            false,
         );
 
-        if let (Some(charges_remaining), Some(eff_val)) = (type_burst_charges_remaining, eff) {
+        if resolved.guard_triggered {
+            if let (Some(owner), Some(def_type), Some(eff_val)) = (
+                resolved.defender_owner,
+                resolved.defender_type,
+                resolved.guard_effectiveness,
+            ) {
+                state.event_queue.push(GameEvent::TypeGuardTriggered {
+                    owner,
+                    target,
+                    attack_type,
+                    defender_type: def_type,
+                    effectiveness: eff_val,
+                    burst_canceled: resolved.burst_canceled_by_guard,
+                });
+            }
+        }
+
+        if let (Some(charges_remaining), Some(eff_val), Some(def_type)) = (
+            type_burst_charges_remaining,
+            resolved.effectiveness,
+            resolved.defender_type,
+        ) {
             state.event_queue.push(GameEvent::TypeBurstActivated {
                 player: acting_player,
                 charges_remaining,
@@ -299,7 +538,14 @@ pub fn apply_aoe_damage(
             });
         }
 
-        let outcome = apply_damage(state, source, target, raw_dmg, eff, modifiers);
+        let outcome = apply_damage(
+            state,
+            source,
+            target,
+            resolved.raw_damage,
+            resolved.effectiveness,
+            modifiers,
+        );
         outcomes.push(outcome);
     }
 
@@ -317,6 +563,11 @@ pub fn apply_healing(
     if amount <= 0 {
         return 0;
     }
+
+    let bonus = infer_source_owner(state, source)
+        .map(|owner| passive_bonus_heal(&state.player(owner).active_passives))
+        .unwrap_or(0);
+    let amount = amount.saturating_add(bonus);
 
     match target {
         TargetRef::Hero(pid) => {

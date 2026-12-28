@@ -148,6 +148,12 @@ describe('MinionToken, HandArc & TargetingArrow', () => {
     expect(badge.textContent).toContain('12 DMG');
   });
 
+  it('renders Type Guard barrier on a guarded minion', () => {
+    render(<MinionToken minion={makeMinion({ typeGuard: true })} />);
+    expect(screen.getByTestId('type-guard-barrier')).toBeTruthy();
+    expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-type-guard')).toBe('true');
+  });
+
   it('renders fanned HandArc and curved SVG TargetingArrow overlay', () => {
     const entries: HandCardEntry[] = [
       { instanceId: 'h1', card: makeCard({ cardId: 'c1', name: 'Charmander', dexId: 4 }), playable: true },
@@ -172,6 +178,26 @@ describe('MinionToken, HandArc & TargetingArrow', () => {
     expect(screen.getByTestId('hand-slot-h2')).toBeTruthy();
     expect(screen.getByTestId('targeting-arrow-overlay')).toBeTruthy();
     expect(screen.getByTestId('targeting-arrow-preview').textContent).toContain('12 DMG');
+  });
+});
+
+describe('HandArc enlargement', () => {
+  it('enlarges the card under the pointer, but not once a card is chosen', () => {
+    const entries: HandCardEntry[] = [
+      { instanceId: 'h1', card: makeCard({ cardId: 'c1' }), playable: true },
+      { instanceId: 'h2', card: makeCard({ cardId: 'c2' }), playable: true },
+    ];
+    const { rerender } = render(<HandArc cards={entries} />);
+    const slot = screen.getByTestId('hand-slot-h1');
+    const resting = slot.style.zIndex;
+    fireEvent.mouseEnter(screen.getByTestId('card-view-c1'));
+    const enlarged = slot.style.transform;
+    expect(slot.style.zIndex).not.toBe(resting);
+
+    rerender(<HandArc cards={entries} selectedInstanceId="h1" />);
+    expect(slot.style.transform).not.toBe(enlarged);
+    rerender(<HandArc cards={entries} selectedInstanceId="h2" />);
+    expect(slot.style.zIndex).toBe(resting);
   });
 });
 
@@ -296,5 +322,17 @@ describe('typeEffectiveness — 18-Type Matrix & Exact Damage Math', () => {
     expect(immune.effectiveness).toBe('Immune');
     expect(immune.multiplierLabel).toBe('x0');
     expect(immune.finalDamage).toBe(0);
+
+    // Inverse Room flips x2 -> x0.5, x0.5 -> x2, and x0 Immune -> x2
+    expect(calculateTypeDamage(4, 'Fire', 'Grass', 0, { inverted: true }).finalDamage).toBe(2);
+    expect(calculateTypeDamage(4, 'Grass', 'Fire', 0, { inverted: true }).finalDamage).toBe(8);
+    expect(calculateTypeDamage(3, 'Psychic', 'Dark', 0, { inverted: true }).finalDamage).toBe(6);
+
+    // Type Guard cancels SuperEffective burst to x1, keeps Resist/Immune, and reduces Neutral by 1 (min 1)
+    expect(calculateTypeDamage(5, 'Fire', 'Grass', 0, { targetGuarded: true }).finalDamage).toBe(5);
+    expect(calculateTypeDamage(4, 'Fire', 'Normal', 0, { targetGuarded: true }).finalDamage).toBe(3);
+
+    // Solid Rock aura negates SuperEffective bonus to x1
+    expect(calculateTypeDamage(5, 'Fire', 'Grass', 0, { weaknessNegated: true }).finalDamage).toBe(5);
   });
 });

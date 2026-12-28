@@ -620,29 +620,25 @@ export const MockupPage: React.FC = () => {
   return (
     <main
       data-testid="mockup-page"
-      className="hs-tavern-table min-h-screen w-full px-3 py-1.5 flex flex-col items-center justify-center text-[#f7ebd4]"
+      className="pk-hall !items-center justify-center px-3 py-1.5"
     >
-      <div className="w-full max-w-[1152px] flex flex-col gap-1.5">
+      <div className="w-full max-w-[1120px] flex flex-col gap-2">
         {/* Compact Carved-Wood Tabletop Command Bar */}
         <header
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-1.5 shadow-lg"
-          style={{
-            background: 'linear-gradient(180deg, #4b3320 0%, #332114 100%)',
-            borderColor: '#c9a055',
-          }}
+          className="flex flex-wrap items-center justify-between gap-2 px-1"
         >
           <div className="flex items-center gap-2.5">
             <span
               data-testid="non-commercial-badge"
-              className="rounded-full border border-[#deb662] bg-[#593c23] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#fff2cc]"
+              className="text-[14px] text-[#ffe6b4]"
             >
               Non-Commercial Fan-Game
             </span>
             <div className="flex items-baseline gap-2">
-              <h1 className="font-serif text-sm font-extrabold tracking-wide text-[#fff4d4]">
+              <h1 className="pk-title text-[20px]">
                 Pokestone
               </h1>
-              <span className="text-[11px] text-[#e5cfa8]/80">
+              <span className="text-[14px] text-[#ffe6b4]">
                 {activeTheme.name} · {activeTheme.trainerName}
               </span>
             </div>
@@ -651,7 +647,7 @@ export const MockupPage: React.FC = () => {
           {/* 9-Board Switcher Pills */}
           <nav
             aria-label="Battlefield themes"
-            className="flex flex-wrap items-center gap-1"
+            className="pk-socket flex flex-wrap items-center gap-0.5 p-1"
           >
             {BOARD_THEMES.map((board) => {
               const selected = board.id === themeId;
@@ -665,12 +661,7 @@ export const MockupPage: React.FC = () => {
                     setThemeId(board.id);
                     setStatusMessage(`Switched battlefield to ${board.name} (${board.region}).`);
                   }}
-                  className="rounded-md border px-2 py-0.5 text-[11px] font-semibold transition hover:brightness-110"
-                  style={{
-                    backgroundColor: selected ? board.palette.inlayAccent : '#402c1d',
-                    borderColor: selected ? '#f5d47a' : '#80603e',
-                    color: selected ? '#fff9eb' : '#e6d5b8',
-                  }}
+                  className="pk-tab !px-2.5 !text-[14px]"
                 >
                   {board.index}. {board.name.split(' ')[0]}
                 </button>
@@ -684,7 +675,7 @@ export const MockupPage: React.FC = () => {
               type="button"
               data-testid="open-pack-modal-btn"
               onClick={() => setPackModalOpen(true)}
-              className="rounded-lg border-2 border-[#f5d47a] bg-gradient-to-b from-[#b87b1e] to-[#7c4a0d] px-3 py-1 font-serif text-xs font-extrabold text-[#fff8e2] shadow transition hover:brightness-110"
+              className="pk-btn pk-btn--small"
             >
               Open 5-Card Pack{packsOpenedCount > 0 ? ` (${packsOpenedCount})` : ''}
             </button>
@@ -692,7 +683,7 @@ export const MockupPage: React.FC = () => {
               type="button"
               data-testid="reset-mockup-btn"
               onClick={handleResetDemo}
-              className="rounded-lg border border-[#b89252] bg-[#4a3320] px-2.5 py-1 text-xs font-semibold text-[#f3e3c3] transition hover:brightness-110"
+              className="pk-btn pk-btn--stone pk-btn--small"
             >
               Reset
             </button>
@@ -721,7 +712,7 @@ export const MockupPage: React.FC = () => {
             <div className="mt-4 flex items-center justify-center">
               <div
                 data-testid="enemy-board-row"
-                className="pointer-events-auto flex scale-[0.88] origin-top items-center justify-center gap-5 rounded-2xl border border-[#c9a055]/45 bg-[#2a1b10]/35 px-5 py-1 backdrop-blur-[1px]"
+                className="pointer-events-auto flex scale-[0.88] origin-top items-center justify-center gap-5 rounded-2xl px-5 py-1"
               >
                 {enemyMinions.length === 0 ? (
                   <span className="px-4 py-6 font-serif text-xs text-[#f5e3be]">
@@ -894,12 +885,12 @@ export const MockupPage: React.FC = () => {
               {/* Carved Mana Crystal Plaque */}
               <div
                 data-testid="mana-tray"
-                className="flex items-center gap-2 rounded-xl border-2 border-[#c9a055] bg-[#362313]/92 px-3 py-1.5 shadow-lg"
+                className="flex items-center gap-2 rounded-full bg-[#1c0f06] px-3 py-1.5 shadow-[0_0_0_3px_#b98a3a]"
               >
-                <span className="font-serif text-[11px] font-bold uppercase tracking-wider text-[#f3dfb6]">
+                <span className="pk-title text-[16px]">
                   Mana
                 </span>
-                <span className="rounded bg-[#1a3e6e] px-2 py-0.5 font-mono text-xs font-extrabold text-[#e7f5ff] border border-[#74c0fc]/70">
+                <span className="pk-title text-[18px]">
                   {mana} / 10
                 </span>
               </div>
@@ -908,12 +899,12 @@ export const MockupPage: React.FC = () => {
             {/* Left-Side Tactile Parchment Status Ribbon */}
             <aside
               data-testid="mockup-status-bar"
-              className="pointer-events-auto absolute left-3.5 top-1/2 z-20 max-w-[205px] -translate-y-1/2 rounded-xl border-2 border-[#c9a055] bg-[#f4e6ca]/94 px-3 py-2 text-[#2f1e10] shadow-lg"
+              className="pointer-events-auto absolute left-3.5 top-1/2 z-20 max-w-[205px] -translate-y-1/2 pk-paper px-3 py-2"
             >
-              <div className="font-serif text-[10px] font-extrabold uppercase tracking-wider text-[#7a4b15]">
+              <div className="font-[family-name:var(--pk-display)] text-[16px]">
                 Tabletop Log
               </div>
-              <p className="mt-0.5 text-[11px] leading-snug font-medium">
+              <p className="mt-0.5 text-[14px] leading-snug">
                 {statusMessage}
               </p>
             </aside>
@@ -956,7 +947,7 @@ export const MockupPage: React.FC = () => {
               data-testid="close-pack-modal-btn"
               onClick={() => setPackModalOpen(false)}
               aria-label="Close Pack Opener"
-              className="absolute -right-2 -top-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f2cf78] bg-[#4a2b14] font-serif text-sm font-bold text-[#fff4d4] shadow-lg transition hover:brightness-115"
+              className="absolute -right-2 -top-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#f2cf78] bg-[#4a2b14] text-[17px] text-[#fff4d4] shadow-lg transition hover:brightness-115"
             >
               ✕
             </button>

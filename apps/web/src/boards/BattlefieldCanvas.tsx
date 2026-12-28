@@ -6,7 +6,8 @@ import {
   type SlotOccupant,
   type ToyTriggerEvent,
 } from './boardManager';
-import { getBoardTheme, type BoardThemeConfig, type BoardThemeId } from './boardThemes';
+import type { FxEngine } from '../fx/fxEngine';
+import { getBoardArtUrl, getBoardTheme, type BoardThemeConfig, type BoardThemeId } from './boardThemes';
 
 export interface BattlefieldCanvasProps {
   themeId: BoardThemeId;
@@ -16,6 +17,8 @@ export interface BattlefieldCanvasProps {
   onTogglePerfHud?: () => void;
   onToyTriggered?: (event: ToyTriggerEvent) => void;
   onPerfUpdate?: (metrics: BoardPerfMetrics) => void;
+  /** Lays the canvas above the table pieces so its effects light them, and hands out the engine. */
+  onFxReady?: (fx: FxEngine) => void;
   className?: string;
 }
 
@@ -43,7 +46,7 @@ function TabletopFallback2D({
       className="relative h-full w-full overflow-hidden select-none bg-[#172838]"
     >
       <img
-        src="/boards/hearthstone-board.jpg"
+        src={getBoardArtUrl(theme.id)}
         alt={`${theme.name} 2D tabletop battlefield`}
         draggable={false}
         className="h-full w-full object-cover"
@@ -124,6 +127,7 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
   onTogglePerfHud,
   onToyTriggered,
   onPerfUpdate,
+  onFxReady,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -172,18 +176,19 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const rect = container.getBoundingClientRect();
-    const width = Math.max(320, Math.round(rect.width || 1280));
-    const height = Math.max(180, Math.round(rect.height || 720));
+    const width = Math.max(320, container.clientWidth || 1280);
+    const height = Math.max(180, container.clientHeight || 720);
 
     const manager = new BoardManager({
       canvas,
       initialThemeId: themeId,
       width,
       height,
+      effectsOnly: onFxReady !== undefined,
       onToyTriggered: handleToyEvent,
     });
     managerRef.current = manager;
+    if (manager.renderer) onFxReady?.(manager.fx);
 
     if (!manager.renderer) {
       setIsFallback2D(true);
@@ -206,11 +211,10 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
     };
 
     const handleContextRestored = () => {
-      const currentRect = container.getBoundingClientRect();
       const restored = manager.attachRenderer(
         canvas,
-        Math.max(320, Math.round(currentRect.width || 1280)),
-        Math.max(180, Math.round(currentRect.height || 720)),
+        Math.max(320, container.clientWidth || 1280),
+        Math.max(180, container.clientHeight || 720),
       );
       if (restored) {
         setIsFallback2D(false);
@@ -246,9 +250,8 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
     startLoop();
 
     const handleResize = () => {
-      const nextRect = container.getBoundingClientRect();
-      if (nextRect.width > 0 && nextRect.height > 0) {
-        manager.resize(Math.round(nextRect.width), Math.round(nextRect.height));
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        manager.resize(container.clientWidth, container.clientHeight);
       }
     };
 
@@ -316,10 +319,9 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
     const manager = managerRef.current;
     const canvas = canvasRef.current;
     if (!manager || !canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return;
+    const ndcX = (event.nativeEvent.offsetX / canvas.clientWidth) * 2 - 1;
+    const ndcY = -(event.nativeEvent.offsetY / canvas.clientHeight) * 2 + 1;
     manager.handlePointerClick(ndcX, ndcY);
   }, []);
 
@@ -367,7 +369,7 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
       style={{
         borderColor: hideChrome ? undefined : theme.palette.trimMetal,
         backgroundColor: '#142230',
-        backgroundImage: "url('/boards/hearthstone-board.jpg')",
+        backgroundImage: `url('${getBoardArtUrl(theme.id)}')`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
@@ -377,7 +379,7 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
         ref={canvasRef}
         data-testid="battlefield-webgl-canvas"
         onClick={handleCanvasClick}
-        className={`block h-full w-full cursor-pointer ${isFallback2D ? 'hidden' : ''}`}
+        className={`block h-full w-full ${onFxReady ? 'pointer-events-none absolute inset-0 z-[45]' : 'cursor-pointer'} ${isFallback2D ? 'hidden' : ''}`}
       />
 
       {/* Tactile 2D tabletop fallback when webglcontextlost or WebGL2 unavailable */}

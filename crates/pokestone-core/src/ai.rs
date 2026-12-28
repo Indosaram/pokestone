@@ -13,14 +13,16 @@
 
 use std::collections::HashSet;
 
-use crate::cards::CardEffect;
-use crate::damage::{calculate_damage, target_pokemon_type};
+use crate::cards::{CardDatabase, CardEffect, SecretTrigger};
+use crate::damage::{board_negates_weakness, resolve_damage_for_target, target_pokemon_type};
 use crate::engine::{GameEngine, HERO_POWER_COST, THE_COIN_CARD_ID};
 use crate::keywords::{board_has_active_taunt, has_active_taunt, total_spell_damage};
-use crate::type_chart::{effectiveness, Effectiveness};
+use crate::mechanics::TriggerEvent;
+use crate::type_chart::{effective_matchup, Effectiveness};
 use crate::types::{
-    CardDef, CardKind, GameAction, GamePhase, HeroClass, Keyword, MinionInstance,
-    PlayerId, PokemonType, TargetRef, ValidAction, MAX_BOARD_SIZE, MAX_HAND_SIZE,
+    CardDef, CardKind, EntityId, GameAction, GamePhase, HeroClass, Keyword, MinionInstance,
+    PlayerId, PokemonType, TargetRef, ValidAction, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE,
+    MAX_HAND_SIZE,
 };
 
 /// Chooses a deterministic mulligan action for `player_id` strictly from
@@ -56,23 +58,18 @@ pub fn choose_mulligan(engine: &GameEngine, player_id: PlayerId) -> GameAction {
         let is_minion = def.map(|d| d.kind == CardKind::Minion).unwrap_or(true);
         let is_reactive_spell = def
             .map(|d| {
+                if d.kind == CardKind::Secret {
+                    return true;
+                }
                 d.kind == CardKind::Spell
-                    && matches!(
-                        engine.card_effect(&d.id),
-                        Some(
-                            CardEffect::DestroyTargetMinion
-                                | CardEffect::SilenceTarget
-                                | CardEffect::RestoreHealth { .. }
-                                | CardEffect::RestoreAllFriendly { .. }
-                                | CardEffect::BuffMinion { .. }
-                                | CardEffect::BuffAllFriendly { .. }
-                        )
-                    )
+                    && engine
+                        .card_effect(&d.id)
+                        .is_some_and(|eff| is_reactive_mulligan_effect(&eff))
             })
             .unwrap_or(false);
 
         let keep = if card.cost <= 2 {
-            !is_reactive_spell || card.cost <= 1
+            !is_reactive_spell
         } else if card.cost == 3 {
             if is_reactive_spell {
                 false
@@ -108,6 +105,23 @@ pub fn choose_mulligan(engine: &GameEngine, player_id: PlayerId) -> GameAction {
     }
 
     valid_actions[0].action.clone()
+}
+
+fn is_reactive_mulligan_effect(effect: &CardEffect) -> bool {
+    match effect {
+        CardEffect::DestroyTargetMinion
+        | CardEffect::SilenceTarget
+        | CardEffect::RestoreHealth { .. }
+        | CardEffect::RestoreHeroHealth { .. }
+        | CardEffect::RestoreAllFriendly { .. }
+        | CardEffect::BuffMinion { .. }
+        | CardEffect::BuffAllFriendly { .. }
+        | CardEffect::ChangeMinionType { .. }
+        | CardEffect::GrantAllFriendlyTypeGuard
+        | CardEffect::ActivateInverseRoom { .. } => true,
+        CardEffect::Compound(list) => list.iter().any(is_reactive_mulligan_effect),
+        _ => false,
+    }
 }
 
 /// Chooses the best deterministic tactical action for `player_id` strictly from
@@ -182,6 +196,16 @@ fn with_type_effectiveness(action: &GameAction, enabled: bool) -> GameAction {
             choose_one_index,
             apply_type_effectiveness: enabled,
         },
+        GameAction::Evolve { player, hand_index, onto, target, choose_one_index, .. } => {
+            GameAction::Evolve {
+                player,
+                hand_index,
+                onto,
+                target,
+                choose_one_index,
+                apply_type_effectiveness: enabled,
+            }
+        }
         GameAction::Attack {
             player,
             attacker,
@@ -302,6 +326,7 @@ fn choose_discover_action(
                         CardEffect::DealDamage { amount, .. }
                         | CardEffect::DealDamageToEnemyHero { amount } => amount as f64 * 1.1,
                         CardEffect::RestoreHealth { amount }
+                        | CardEffect::RestoreHeroHealth { amount }
                         | CardEffect::RestoreAllFriendly { amount } => {
                             if low_hp { amount as f64 * 1.5 } else { 0.5 }
                         }
@@ -369,24 +394,31 @@ fn collect_ready_attackers(engine: &GameEngine, player_id: PlayerId) -> Vec<Read
     }
 
     if !me.hero.frozen {
-        if let Some(w) = &me.hero.weapon {
-            let max_atk: u8 = if w.keywords.contains(&Keyword::Windfury) {
-                2
-            } else {
-                1
-            };
-            if w.attack > 0 && w.durability > 0 && me.hero.attacks_this_turn < max_atk {
-                let rem = (max_atk - me.hero.attacks_this_turn).min(w.durability as u8);
-                attackers.push(ReadyAttacker {
-                    target_ref: TargetRef::Hero(player_id),
-                    attack: w.attack,
-                    remaining_attacks: rem,
-                    pokemon_type: w.pokemon_type,
-                    rush_only: false,
-                    poisonous: w.keywords.contains(&Keyword::Poisonous),
-                    is_hero: true,
-                });
+        let (w_atk, atk_type, max_atk, dur_limit, poisonous) = match &me.hero.weapon {
+            Some(w) if w.durability > 0 => {
+                let m = if w.keywords.contains(&Keyword::Windfury) { 2 } else { 1 };
+                (
+                    w.attack.max(0),
+                    w.pokemon_type,
+                    m,
+                    w.durability as u8,
+                    w.keywords.contains(&Keyword::Poisonous),
+                )
             }
+            _ => (0, me.hero.primary_type, 1, 1, false),
+        };
+        let total_atk = w_atk + me.hero.temp_attack.max(0);
+        if total_atk > 0 && me.hero.attacks_this_turn < max_atk {
+            let rem = (max_atk - me.hero.attacks_this_turn).min(dur_limit);
+            attackers.push(ReadyAttacker {
+                target_ref: TargetRef::Hero(player_id),
+                attack: total_atk,
+                remaining_attacks: rem,
+                pokemon_type: atk_type,
+                rush_only: false,
+                poisonous,
+                is_hero: true,
+            });
         }
     }
 
@@ -394,16 +426,15 @@ fn collect_ready_attackers(engine: &GameEngine, player_id: PlayerId) -> Vec<Read
 }
 
 /// Computes exact direct damage an action deals to `TargetRef::Hero(opponent)`.
+/// Heroes are defensively typeless (always x1), so Type Burst does not multiply face damage.
 fn direct_hero_damage(
     engine: &GameEngine,
     player_id: PlayerId,
     action: &GameAction,
-    apply_type_eff: bool,
+    _apply_type_eff: bool,
 ) -> i32 {
     let me = engine.state.player(player_id);
     let opp_id = player_id.opponent();
-    let opp = engine.state.player(opp_id);
-    let opp_type = opp.hero.primary_type;
 
     match action {
         GameAction::Attack {
@@ -412,25 +443,26 @@ fn direct_hero_damage(
             if *defender != TargetRef::Hero(opp_id) {
                 return 0;
             }
-            let (base, atk_type) = match attacker {
-                TargetRef::Minion(eid) => match me.board.iter().find(|m| m.entity_id == *eid) {
-                    Some(m) => (m.attack.max(0), m.pokemon_type),
-                    None => return 0,
-                },
-                TargetRef::Hero(_) => match &me.hero.weapon {
-                    Some(w) => (w.attack.max(0), w.pokemon_type),
-                    None => return 0,
-                },
-            };
-            calculate_damage(base, 0, atk_type, opp_type, apply_type_eff).0
+            match attacker {
+                TargetRef::Minion(eid) => me
+                    .board
+                    .iter()
+                    .find(|m| m.entity_id == *eid)
+                    .map_or(0, |m| m.attack.max(0)),
+                TargetRef::Hero(_) => {
+                    let w_atk = me
+                        .hero
+                        .weapon
+                        .as_ref()
+                        .filter(|w| w.durability > 0)
+                        .map_or(0, |w| w.attack.max(0));
+                    w_atk + me.hero.temp_attack.max(0)
+                }
+            }
         }
         GameAction::UseHeroPower { target, .. } => match me.hero.class {
-            HeroClass::Fire => {
-                calculate_damage(2, 0, me.hero.primary_type, opp_type, apply_type_eff).0
-            }
-            HeroClass::Esper if *target == Some(TargetRef::Hero(opp_id)) => {
-                calculate_damage(1, 0, me.hero.primary_type, opp_type, apply_type_eff).0
-            }
+            HeroClass::Fire => 2,
+            HeroClass::Esper if *target == Some(TargetRef::Hero(opp_id)) => 1,
             _ => 0,
         },
         GameAction::PlayCard {
@@ -464,19 +496,12 @@ fn direct_hero_damage(
                     &effect,
                     *target,
                     opp_id,
-                    def.pokemon_type,
-                    opp_type,
                     spell_dmg,
-                    apply_type_eff,
                     me.cards_played_this_turn > 0,
                     choose_one_index.unwrap_or(0),
                 )
             } else if is_spell && *target == Some(TargetRef::Hero(opp_id)) {
-                if let Some(base) = def.attack {
-                    calculate_damage(base, spell_dmg, def.pokemon_type, opp_type, apply_type_eff).0
-                } else {
-                    0
-                }
+                def.attack.map_or(0, |base| (base + spell_dmg).max(0))
             } else {
                 0
             }
@@ -485,43 +510,34 @@ fn direct_hero_damage(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn effect_hero_damage(
     effect: &CardEffect,
     target: Option<TargetRef>,
     opp_id: PlayerId,
-    atk_type: PokemonType,
-    opp_type: PokemonType,
     spell_dmg: i32,
-    apply_type_eff: bool,
     combo_active: bool,
     choose_one_idx: usize,
 ) -> i32 {
     match effect {
         CardEffect::DealDamage { amount, .. } => {
             if target.is_none() || target == Some(TargetRef::Hero(opp_id)) {
-                calculate_damage(*amount, spell_dmg, atk_type, opp_type, apply_type_eff).0
+                (*amount + spell_dmg).max(0)
             } else {
                 0
             }
         }
-        CardEffect::DealDamageToEnemyHero { amount } => {
-            calculate_damage(*amount, spell_dmg, atk_type, opp_type, apply_type_eff).0
-        }
+        CardEffect::DealDamageToEnemyHero { amount } => (*amount + spell_dmg).max(0),
         CardEffect::DealDamageAoe {
             amount,
             include_hero: true,
             ..
-        } => calculate_damage(*amount, spell_dmg, atk_type, opp_type, apply_type_eff).0,
+        } => (*amount + spell_dmg).max(0),
         CardEffect::Combo { base, bonus } => {
             let mut dmg = effect_hero_damage(
                 base,
                 target,
                 opp_id,
-                atk_type,
-                opp_type,
                 spell_dmg,
-                apply_type_eff,
                 combo_active,
                 choose_one_idx,
             );
@@ -530,10 +546,7 @@ fn effect_hero_damage(
                     bonus,
                     target,
                     opp_id,
-                    atk_type,
-                    opp_type,
                     spell_dmg,
-                    apply_type_eff,
                     combo_active,
                     choose_one_idx,
                 );
@@ -550,10 +563,7 @@ fn effect_hero_damage(
                 chosen,
                 target,
                 opp_id,
-                atk_type,
-                opp_type,
                 spell_dmg,
-                apply_type_eff,
                 combo_active,
                 choose_one_idx,
             )
@@ -565,10 +575,7 @@ fn effect_hero_damage(
                     e,
                     target,
                     opp_id,
-                    atk_type,
-                    opp_type,
                     spell_dmg,
-                    apply_type_eff,
                     combo_active,
                     choose_one_idx,
                 )
@@ -578,32 +585,24 @@ fn effect_hero_damage(
     }
 }
 
-/// Computes maximum face damage achievable from ready non-rush attackers plus remaining
-/// `charges` of 2x Type Effectiveness, optionally skipping one attacker (e.g. used on Taunt).
+/// Computes maximum face damage achievable from ready non-rush attackers.
+/// Heroes are defensively typeless (x1), so burst bonus on face is always 0.
 fn max_board_face_damage(
     attackers: &[ReadyAttacker],
-    opp_hero_type: PokemonType,
-    charges: usize,
+    _opp_hero_type: PokemonType,
+    _charges: usize,
     skip_attacker: Option<TargetRef>,
 ) -> (i32, i32) {
     let mut normal_dmg = 0;
-    let mut burst_bonuses = Vec::new();
 
     for a in attackers {
         if a.rush_only || Some(a.target_ref) == skip_attacker {
             continue;
         }
         normal_dmg += a.attack * a.remaining_attacks as i32;
-        if effectiveness(a.pokemon_type, opp_hero_type) == Effectiveness::SuperEffective {
-            for _ in 0..a.remaining_attacks {
-                burst_bonuses.push(a.attack);
-            }
-        }
     }
 
-    burst_bonuses.sort_unstable_by(|a, b| b.cmp(a));
-    let burst_bonus: i32 = burst_bonuses.into_iter().take(charges).sum();
-    (normal_dmg, burst_bonus)
+    (normal_dmg, 0)
 }
 
 /// Computes maximum immediate face damage from currently affordable hand/hero-power actions
@@ -615,8 +614,6 @@ fn hand_and_hp_face_potential(
     extra_mana_reserved: u8,
 ) -> (i32, Vec<(i32, GameAction, bool)>) {
     let me = engine.state.player(player_id);
-    let opp_id = player_id.opponent();
-    let opp_type = engine.state.player(opp_id).hero.primary_type;
     let mut avail_mana = me.mana.saturating_sub(extra_mana_reserved);
     let mut items: Vec<(u8, i32, i32, GameAction, bool)> = Vec::new();
     let mut seen_hand: HashSet<usize> = HashSet::new();
@@ -635,15 +632,9 @@ fn hand_and_hp_face_potential(
                     continue;
                 }
                 let base_dmg = direct_hero_damage(engine, player_id, &va.action, false);
-                let burst_dmg = if va.can_apply_type_effectiveness {
-                    direct_hero_damage(engine, player_id, &va.action, true)
-                } else {
-                    base_dmg
-                };
 
                 // Also count Charge minions played from hand (if board has space).
                 let mut charge_dmg = 0;
-                let mut charge_burst_bonus = 0;
                 if let Some(def) = engine.card_def(&card.card_id) {
                     if def.kind == CardKind::Minion
                         && me.board.len() < MAX_BOARD_SIZE
@@ -656,24 +647,12 @@ fn hand_and_hp_face_potential(
                             1
                         };
                         charge_dmg = atk * mult;
-                        if effectiveness(def.pokemon_type, opp_type)
-                            == Effectiveness::SuperEffective
-                        {
-                            charge_burst_bonus = atk;
-                        }
                     }
                 }
 
                 let total_base = base_dmg + charge_dmg;
-                let total_bonus = (burst_dmg - base_dmg).max(0) + charge_burst_bonus;
                 if total_base > 0 {
-                    items.push((
-                        card.cost,
-                        total_base,
-                        total_bonus,
-                        va.action.clone(),
-                        va.can_apply_type_effectiveness && burst_dmg > base_dmg,
-                    ));
+                    items.push((card.cost, total_base, 0, va.action.clone(), false));
                 }
             }
             GameAction::UseHeroPower { .. } => {
@@ -683,18 +662,7 @@ fn hand_and_hp_face_potential(
                 let base_dmg = direct_hero_damage(engine, player_id, &va.action, false);
                 if base_dmg > 0 {
                     seen_hp = true;
-                    let burst_dmg = if va.can_apply_type_effectiveness {
-                        direct_hero_damage(engine, player_id, &va.action, true)
-                    } else {
-                        base_dmg
-                    };
-                    items.push((
-                        HERO_POWER_COST,
-                        base_dmg,
-                        (burst_dmg - base_dmg).max(0),
-                        va.action.clone(),
-                        va.can_apply_type_effectiveness && burst_dmg > base_dmg,
-                    ));
+                    items.push((HERO_POWER_COST, base_dmg, 0, va.action.clone(), false));
                 }
             }
             _ => {}
@@ -765,52 +733,9 @@ fn find_lethal_action(
         let (board_normal, _) = max_board_face_damage(&attackers, opp.hero.primary_type, 0, None);
         let (hand_normal, hand_actions) = hand_and_hp_face_potential(engine, player_id, candidates, 0);
 
-        // Combine all SuperEffective burst bonuses from board + affordable hand/HP.
-        let mut all_bonuses: Vec<i32> = Vec::new();
-        for a in &attackers {
-            if !a.rush_only
-                && effectiveness(a.pokemon_type, opp.hero.primary_type)
-                    == Effectiveness::SuperEffective
-            {
-                for _ in 0..a.remaining_attacks {
-                    all_bonuses.push(a.attack);
-                }
-            }
-        }
-        for (bonus, _, _) in &hand_actions {
-            if *bonus > 0 {
-                all_bonuses.push(*bonus);
-            }
-        }
-        all_bonuses.sort_unstable_by(|a, b| b.cmp(a));
-        let max_burst_bonus: i32 = all_bonuses.into_iter().take(charges).sum();
-
         let total_normal = board_normal + hand_normal;
-        if total_normal + max_burst_bonus >= enemy_ehp {
-            let needs_burst = total_normal < enemy_ehp;
-
-            // If Type Burst is required for lethal, pick the highest-bonus SuperEffective face action now.
-            if needs_burst && charges > 0 {
-                let mut best_burst: Option<(i32, GameAction)> = None;
-                for va in candidates {
-                    if !va.can_apply_type_effectiveness {
-                        continue;
-                    }
-                    let normal_d = direct_hero_damage(engine, player_id, &va.action, false);
-                    let burst_d = direct_hero_damage(engine, player_id, &va.action, true);
-                    let bonus = burst_d - normal_d;
-                    if bonus > 0
-                        && best_burst.as_ref().map(|(b, _)| bonus > *b).unwrap_or(true)
-                    {
-                        best_burst = Some((bonus, with_type_effectiveness(&va.action, true)));
-                    }
-                }
-                if let Some((_, act)) = best_burst {
-                    return Some(act);
-                }
-            }
-
-            // Otherwise execute the highest-damage direct face action (attack, spell, or hero power).
+        if total_normal >= enemy_ehp {
+            // Execute the highest-damage direct face action (attack, spell, or hero power).
             let mut best_face: Option<(i32, GameAction)> = None;
             for va in candidates {
                 let dmg = direct_hero_damage(engine, player_id, &va.action, false);
@@ -909,14 +834,39 @@ fn find_lethal_action(
                 continue;
             }
 
-            let kills_normal = !taunt.divine_shield && (a.attack >= taunt.health || a.poisonous);
+            let inverted = engine.state.inverse_type_turns > 0;
+            let normal_resolved = resolve_damage_for_target(
+                &engine.state,
+                Some(player_id),
+                taunt_ref,
+                a.attack,
+                0,
+                a.pokemon_type,
+                false,
+                false,
+            );
+            let burst_resolved = resolve_damage_for_target(
+                &engine.state,
+                Some(player_id),
+                taunt_ref,
+                a.attack,
+                0,
+                a.pokemon_type,
+                true,
+                false,
+            );
+            let kills_normal = !taunt.divine_shield
+                && (normal_resolved.raw_damage >= taunt.health
+                    || (a.poisonous && normal_resolved.raw_damage >= 1));
             let kills_burst = !kills_normal
                 && charges > 0
                 && va.can_apply_type_effectiveness
                 && !taunt.divine_shield
-                && effectiveness(a.pokemon_type, taunt.pokemon_type)
+                && !taunt.type_guard
+                && !board_negates_weakness(&engine.state, opp_id)
+                && effective_matchup(a.pokemon_type, taunt.pokemon_type, inverted)
                     == Effectiveness::SuperEffective
-                && a.attack * 2 >= taunt.health;
+                && burst_resolved.raw_damage >= taunt.health;
 
             if !kills_normal && !kills_burst {
                 continue;
@@ -972,6 +922,7 @@ fn find_lethal_action(
 fn minion_threat_value(m: &MinionInstance) -> f64 {
     let mut v = m.attack.max(0) as f64 * 2.1 + m.health.max(0) as f64 * 1.3 + 1.5;
     if !m.silenced {
+        v += ability_value(&m.card_id);
         if has_active_taunt(m) {
             v += 2.5;
         }
@@ -995,7 +946,7 @@ fn minion_threat_value(m: &MinionInstance) -> f64 {
 }
 
 /// Evaluates whether activating `apply_type_effectiveness: true` on `action` is strictly
-/// worthwhile (returns `None` if it is not Super Effective or wastes a charge).
+/// worthwhile (minion targets only; returns `None` if guarded, aura-blocked, or not Super Effective).
 fn score_type_burst_variant(
     engine: &GameEngine,
     player_id: PlayerId,
@@ -1007,80 +958,72 @@ fn score_type_burst_variant(
     }
     let opp_id = player_id.opponent();
     let opp = engine.state.player(opp_id);
+    if board_negates_weakness(&engine.state, opp_id) {
+        return None;
+    }
     let charges = me.hero.type_burst_charges;
+    let inverted = engine.state.inverse_type_turns > 0;
 
     match action {
         GameAction::Attack {
             attacker, defender, ..
         } => {
+            let TargetRef::Minion(def_eid) = *defender else {
+                return None;
+            };
             let (atk, atk_type, atk_poisonous) = match attacker {
                 TargetRef::Minion(eid) => {
                     let m = me.board.iter().find(|m| m.entity_id == *eid)?;
                     (m.attack, m.pokemon_type, !m.silenced && m.has_keyword(Keyword::Poisonous))
                 }
                 TargetRef::Hero(_) => {
-                    let w = me.hero.weapon.as_ref()?;
-                    (w.attack, w.pokemon_type, w.keywords.contains(&Keyword::Poisonous))
+                    let (w_atk, t, pois) = match me.hero.weapon.as_ref().filter(|w| w.durability > 0)
+                    {
+                        Some(w) => (w.attack, w.pokemon_type, w.keywords.contains(&Keyword::Poisonous)),
+                        None => (0, me.hero.primary_type, false),
+                    };
+                    (w_atk + me.hero.temp_attack.max(0), t, pois)
                 }
             };
-            let def_type = target_pokemon_type(&engine.state, *defender)?;
-            if effectiveness(atk_type, def_type) != Effectiveness::SuperEffective {
+            let def = opp.board.iter().find(|m| m.entity_id == def_eid)?;
+            if def.type_guard || def.divine_shield || atk >= def.health || atk_poisonous {
                 return None;
             }
-
-            match defender {
-                TargetRef::Minion(def_eid) => {
-                    let def = opp.board.iter().find(|m| m.entity_id == *def_eid)?;
-                    // Never waste Type Burst on Divine Shield or when normal attack already kills!
-                    if def.divine_shield || atk >= def.health || atk_poisonous {
-                        return None;
-                    }
-                    // Only worth it if x2 actually secures a kill on a high-value minion or Taunt.
-                    if atk * 2 < def.health {
-                        return None;
-                    }
-                    let is_big_taunt = has_active_taunt(def) && def.health >= 4;
-                    let is_high_threat = minion_threat_value(def) >= 12.0;
-                    if !is_big_taunt && !is_high_threat {
-                        return None;
-                    }
-                    let charge_cost = if charges >= 2 { 4.5 } else { 7.5 };
-                    let score = score_action(engine, player_id, action, true) - charge_cost;
-                    Some(score)
-                }
-                TargetRef::Hero(h_pid) if *h_pid == opp_id => {
-                    // For non-lethal face damage, only spend Type Burst on huge burst (>= 5 base atk)
-                    // when enemy is pressured or we have 2 charges.
-                    let opp_ehp = opp.hero.hp + opp.hero.armor as i32;
-                    if atk >= 5 && (charges >= 2 || opp_ehp <= 16) {
-                        let charge_cost = if charges >= 2 { 5.0 } else { 8.0 };
-                        Some(score_action(engine, player_id, action, true) - charge_cost)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
+            if effective_matchup(atk_type, def.pokemon_type, inverted)
+                != Effectiveness::SuperEffective
+            {
+                return None;
             }
+            if atk * 2 < def.health {
+                return None;
+            }
+            let is_big_taunt = has_active_taunt(def) && def.health >= 4;
+            let is_high_threat = minion_threat_value(def) >= 12.0;
+            if !is_big_taunt && !is_high_threat {
+                return None;
+            }
+            let charge_cost = if charges >= 2 { 4.5 } else { 7.5 };
+            let score = score_action(engine, player_id, action, true) - charge_cost;
+            Some(score)
         }
         GameAction::UseHeroPower { target, .. } => {
-            let tgt = match me.hero.class {
-                HeroClass::Fire => TargetRef::Hero(opp_id),
-                HeroClass::Esper => (*target)?,
-                _ => return None,
-            };
-            let def_type = target_pokemon_type(&engine.state, tgt)?;
-            if effectiveness(me.hero.primary_type, def_type) != Effectiveness::SuperEffective {
+            if me.hero.class != HeroClass::Esper {
                 return None;
             }
-            // Only use Type Burst on a 1-2 dmg hero power when it kills a dangerous 2-HP minion
-            // (Esper) or pushes lethal (already handled in find_lethal_action).
-            if let TargetRef::Minion(def_eid) = tgt {
-                let def = opp.board.iter().find(|m| m.entity_id == def_eid)?;
-                if !def.divine_shield && def.health == 2 && (has_active_taunt(def) || def.attack >= 4)
-                {
-                    let charge_cost = if charges >= 2 { 5.0 } else { 9.0 };
-                    return Some(score_action(engine, player_id, action, true) - charge_cost);
-                }
+            let TargetRef::Minion(def_eid) = (*target)? else {
+                return None;
+            };
+            let def = opp.board.iter().find(|m| m.entity_id == def_eid)?;
+            if def.type_guard
+                || def.divine_shield
+                || effective_matchup(me.hero.primary_type, def.pokemon_type, inverted)
+                    != Effectiveness::SuperEffective
+            {
+                return None;
+            }
+            if def.health == 2 && (has_active_taunt(def) || def.attack >= 4) {
+                let charge_cost = if charges >= 2 { 5.0 } else { 9.0 };
+                return Some(score_action(engine, player_id, action, true) - charge_cost);
             }
             None
         }
@@ -1089,25 +1032,70 @@ fn score_type_burst_variant(
         } => {
             let card = me.hand.get(*hand_index)?;
             let def = engine.card_def(&card.card_id)?;
-            let tgt = target.unwrap_or(TargetRef::Hero(opp_id));
-            let def_type = target_pokemon_type(&engine.state, tgt)?;
-            if effectiveness(def.pokemon_type, def_type) != Effectiveness::SuperEffective {
+            let TargetRef::Minion(def_eid) = (*target)? else {
+                return None;
+            };
+            let enemy_m = opp.board.iter().find(|m| m.entity_id == def_eid)?;
+            if enemy_m.type_guard || enemy_m.divine_shield {
                 return None;
             }
-            if let TargetRef::Minion(def_eid) = tgt {
-                let enemy_m = opp.board.iter().find(|m| m.entity_id == def_eid)?;
-                if enemy_m.divine_shield {
-                    return None;
-                }
-                if has_active_taunt(enemy_m) || minion_threat_value(enemy_m) >= 12.0 {
-                    let charge_cost = if charges >= 2 { 4.5 } else { 8.0 };
-                    return Some(score_action(engine, player_id, action, true) - charge_cost);
-                }
+            let def_type = target_pokemon_type(&engine.state, TargetRef::Minion(def_eid))?;
+            if effective_matchup(def.pokemon_type, def_type, inverted)
+                != Effectiveness::SuperEffective
+            {
+                return None;
+            }
+            if has_active_taunt(enemy_m) || minion_threat_value(enemy_m) >= 12.0 {
+                let charge_cost = if charges >= 2 { 4.5 } else { 8.0 };
+                return Some(score_action(engine, player_id, action, true) - charge_cost);
             }
             None
         }
         _ => None,
     }
+}
+
+/// Evaluates whether spending 1 Type Energy charge on defensive Type Guard is worthwhile.
+fn score_type_guard(engine: &GameEngine, player_id: PlayerId, target: TargetRef) -> f64 {
+    let TargetRef::Minion(eid) = target else {
+        return -100.0;
+    };
+    let me = engine.state.player(player_id);
+    let opp = engine.state.player(player_id.opponent());
+    let Some(m) = me.board.iter().find(|m| m.entity_id == eid) else {
+        return -100.0;
+    };
+    if m.type_guard || me.hero.type_burst_charges == 0 {
+        return -100.0;
+    }
+
+    let val = minion_threat_value(m);
+    if val < 9.0 && !(has_active_taunt(m) && m.health >= 4) {
+        return -5.0;
+    }
+
+    let mut benefit = 0.0;
+    let opp_has_burst = opp.hero.type_burst_charges > 0;
+    let opp_type = opp.hero.primary_type;
+
+    if opp_has_burst && effective_matchup(opp_type, m.pokemon_type, false) == Effectiveness::SuperEffective {
+        benefit += 5.0;
+    }
+    for foe in &opp.board {
+        let eff = effective_matchup(foe.pokemon_type, m.pokemon_type, false);
+        match eff {
+            Effectiveness::Immune => benefit += 6.0,
+            Effectiveness::NotVeryEffective => benefit += 3.5,
+            Effectiveness::SuperEffective if opp_has_burst => benefit += 4.5,
+            _ => benefit += 1.0,
+        }
+    }
+    if has_active_taunt(m) && m.health >= 5 {
+        benefit += 2.5;
+    }
+
+    let charge_cost = if me.hero.type_burst_charges >= 2 { 6.5 } else { 9.5 };
+    benefit - charge_cost
 }
 
 fn score_action(
@@ -1126,17 +1114,52 @@ fn score_action(
             target,
             choose_one_index,
             ..
-        } => score_play_card(
-            engine,
-            player_id,
-            *hand_index,
-            *target,
-            *choose_one_index,
-            apply_type_eff,
-        ),
+        } => {
+            score_play_card(
+                engine,
+                player_id,
+                *hand_index,
+                *target,
+                *choose_one_index,
+                apply_type_eff,
+            ) + answered_ability_value(engine, player_id, *hand_index, None)
+        }
+        GameAction::Evolve { hand_index, onto, target, choose_one_index, .. } => {
+            let me = engine.state.player(player_id);
+            let (Some(card), Some(before)) =
+                (me.hand.get(*hand_index), me.board.iter().find(|m| m.entity_id == *onto))
+            else {
+                return -100.0;
+            };
+            let saved = f64::from(card.cost - engine.evolve_cost(card, before));
+            let healed = f64::from(before.max_health - before.health) * 0.8;
+            let ready = if before.summoning_sick {
+                0.0
+            } else {
+                engine.card_def(&card.card_id).and_then(|def| def.attack).unwrap_or(0) as f64 * 0.8
+            };
+            // The earlier stage leaves the board, but its buffs stay on the new one.
+            let given_up = engine.card_def(&before.card_id).map_or(0.0, |def| {
+                def.attack.unwrap_or(0) as f64 * 1.3 + def.health.unwrap_or(0) as f64 * 1.1
+            });
+            score_play_card(
+                engine,
+                player_id,
+                *hand_index,
+                *target,
+                *choose_one_index,
+                apply_type_eff,
+            ) + 2.4
+                + saved * 1.45
+                + ready
+                + healed
+                - given_up
+                + answered_ability_value(engine, player_id, *hand_index, Some(*onto))
+        }
         GameAction::UseHeroPower { target, .. } => {
             score_hero_power(engine, player_id, *target, apply_type_eff)
         }
+        GameAction::ActivateTypeGuard { target, .. } => score_type_guard(engine, player_id, *target),
         _ => -100.0,
     }
 }
@@ -1159,13 +1182,7 @@ fn score_attack(
             let Some(m) = me.board.iter().find(|m| m.entity_id == atk_eid) else {
                 return -100.0;
             };
-            let (dmg, _) = calculate_damage(
-                m.attack,
-                0,
-                m.pokemon_type,
-                opp.hero.primary_type,
-                apply_type_eff,
-            );
+            let dmg = m.attack.max(0);
             let mut s = dmg as f64 * 1.9 + 1.0;
             if opp_ehp <= 15 {
                 s += dmg as f64 * 0.7;
@@ -1187,13 +1204,17 @@ fn score_attack(
                 return -100.0;
             };
 
-            let (dmg, _) = calculate_damage(
+            let dmg = resolve_damage_for_target(
+                &engine.state,
+                Some(player_id),
+                TargetRef::Minion(def_eid),
                 atk_m.attack,
                 0,
                 atk_m.pokemon_type,
-                def_m.pokemon_type,
                 apply_type_eff,
-            );
+                false,
+            )
+            .raw_damage;
             let atk_poisonous = !atk_m.silenced && atk_m.has_keyword(Keyword::Poisonous);
             let atk_lifesteal = !atk_m.silenced && atk_m.has_keyword(Keyword::Lifesteal);
             let def_poisonous = !def_m.silenced && def_m.has_keyword(Keyword::Poisonous);
@@ -1252,26 +1273,33 @@ fn score_attack(
             score
         }
         (TargetRef::Hero(_), TargetRef::Hero(h_pid)) if h_pid == opp_id => {
-            let Some(w) = &me.hero.weapon else {
-                return -100.0;
+            let (w_atk, lifesteal) = match &me.hero.weapon {
+                Some(w) if w.durability > 0 => (w.attack.max(0), w.keywords.contains(&Keyword::Lifesteal)),
+                _ => (0, false),
             };
-            let (dmg, _) = calculate_damage(
-                w.attack,
-                0,
-                w.pokemon_type,
-                opp.hero.primary_type,
-                apply_type_eff,
-            );
+            let dmg = w_atk + me.hero.temp_attack.max(0);
+            if dmg <= 0 {
+                return -100.0;
+            }
             let mut s = dmg as f64 * 1.6 + 0.8;
-            if w.keywords.contains(&Keyword::Lifesteal) && me.hero.hp < me.hero.max_hp {
+            if lifesteal && me.hero.hp < me.hero.max_hp {
                 s += (me.hero.max_hp - me.hero.hp).min(dmg) as f64 * 0.8;
             }
             s
         }
         (TargetRef::Hero(_), TargetRef::Minion(def_eid)) => {
-            let Some(w) = &me.hero.weapon else {
-                return -100.0;
+            let (w_atk, atk_type, lifesteal) = match &me.hero.weapon {
+                Some(w) if w.durability > 0 => (
+                    w.attack.max(0),
+                    w.pokemon_type,
+                    w.keywords.contains(&Keyword::Lifesteal),
+                ),
+                _ => (0, me.hero.primary_type, false),
             };
+            let total_atk = w_atk + me.hero.temp_attack.max(0);
+            if total_atk <= 0 {
+                return -100.0;
+            }
             let Some(def_m) = opp.board.iter().find(|m| m.entity_id == def_eid) else {
                 return -100.0;
             };
@@ -1279,13 +1307,17 @@ fn score_attack(
             if def_m.attack >= my_ehp {
                 return -500.0;
             }
-            let (dmg, _) = calculate_damage(
-                w.attack,
+            let dmg = resolve_damage_for_target(
+                &engine.state,
+                Some(player_id),
+                TargetRef::Minion(def_eid),
+                total_atk,
                 0,
-                w.pokemon_type,
-                def_m.pokemon_type,
+                atk_type,
                 apply_type_eff,
-            );
+                false,
+            )
+            .raw_damage;
             let kills_def = !def_m.divine_shield && dmg >= def_m.health;
             let mut score = if kills_def {
                 minion_threat_value(def_m) + 2.0
@@ -1297,7 +1329,7 @@ fn score_attack(
             // Account for face damage taken by hero.
             let hp_weight = if my_ehp <= 12 { 1.8 } else { 0.85 };
             score -= def_m.attack as f64 * hp_weight;
-            if w.keywords.contains(&Keyword::Lifesteal) && !def_m.divine_shield && dmg > 0 {
+            if lifesteal && !def_m.divine_shield && dmg > 0 {
                 score += (me.hero.max_hp - me.hero.hp).min(dmg) as f64 * 0.8;
             }
             score
@@ -1306,6 +1338,52 @@ fn score_attack(
     }
 }
 
+/// What an ongoing ability is worth while its minion stays on the board.
+fn ability_value(card_id: &str) -> f64 {
+    let entry = CardDatabase::standard_core().get(card_id);
+    entry.and_then(|entry| entry.trigger.as_ref()).map_or(0.0, |trigger| match trigger.on {
+        TriggerEvent::EndOfYourTurn => 4.0,
+        TriggerEvent::YouCastSpell | TriggerEvent::YouPlay(_) => 3.0,
+        TriggerEvent::ThisTakesDamage | TriggerEvent::FriendlyDies => 2.5,
+        TriggerEvent::YouEvolve => 2.0,
+    })
+}
+
+/// Bonus for playing a card that sets off abilities already on the board or meets its own condition.
+fn answered_ability_value(
+    engine: &GameEngine,
+    player_id: PlayerId,
+    hand_index: usize,
+    onto: Option<EntityId>,
+) -> f64 {
+    let me = engine.state.player(player_id);
+    let Some(def) = me.hand.get(hand_index).and_then(|card| engine.card_def(&card.card_id)) else {
+        return 0.0;
+    };
+    let others = || me.board.iter().filter(|m| Some(m.entity_id) != onto);
+    let answered = others()
+        .filter(|m| !m.silenced)
+        .filter_map(|m| engine.card_trigger(&m.card_id))
+        .filter(|trigger| match trigger.on {
+            TriggerEvent::YouCastSpell => def.kind == CardKind::Spell,
+            TriggerEvent::YouPlay(kind) => {
+                def.kind == CardKind::Minion && def.pokemon_type == kind
+            }
+            TriggerEvent::YouEvolve => onto.is_some(),
+            _ => false,
+        })
+        .count();
+    let synergy = engine.card_synergy(&def.id).map_or(0.0, |synergy| {
+        if others().any(|m| m.pokemon_type == synergy.pokemon_type) {
+            4.0
+        } else {
+            -2.0
+        }
+    });
+    ability_value(&def.id) + answered as f64 * 2.5 + synergy
+}
+
+#[allow(clippy::too_many_arguments)]
 fn score_play_card(
     engine: &GameEngine,
     player_id: PlayerId,
@@ -1427,7 +1505,38 @@ fn score_play_card(
             }
             score
         }
-        CardKind::Secret => 5.0 + mana_fill_bonus - overload_penalty,
+        CardKind::Secret => {
+            if let Some(CardEffect::Secret { trigger, .. }) = &effect {
+                let opp = engine.state.player(player_id.opponent());
+                match trigger {
+                    SecretTrigger::OnIncomingSuperEffective
+                    | SecretTrigger::OnSuperEffectiveDamageTaken => {
+                        if opp.hero.type_burst_charges == 0 {
+                            return -8.0;
+                        }
+                        if me.board.is_empty() {
+                            return -2.0;
+                        }
+                        let vulnerable = me.board.iter().any(|m| {
+                            effective_matchup(opp.hero.primary_type, m.pokemon_type, false)
+                                == Effectiveness::SuperEffective
+                                || opp.board.iter().any(|f| {
+                                    effective_matchup(f.pokemon_type, m.pokemon_type, false)
+                                        == Effectiveness::SuperEffective
+                                })
+                        });
+                        if vulnerable {
+                            5.5 + mana_fill_bonus * 0.5 - overload_penalty
+                        } else {
+                            2.5 + mana_fill_bonus * 0.4 - overload_penalty
+                        }
+                    }
+                    _ => 5.0 + mana_fill_bonus - overload_penalty,
+                }
+            } else {
+                5.0 + mana_fill_bonus - overload_penalty
+            }
+        }
         CardKind::Spell => {
             let eff_score = if let Some(eff) = &effect {
                 score_card_effect(
@@ -1504,14 +1613,7 @@ fn score_card_effect(
             s
         }
         CardEffect::DealDamageToEnemyHero { amount } => {
-            let (dmg, _) = calculate_damage(
-                *amount,
-                spell_dmg,
-                def.pokemon_type,
-                opp.hero.primary_type,
-                apply_type_eff,
-            );
-            dmg as f64 * 1.9
+            (*amount + spell_dmg).max(0) as f64 * 1.9
         }
         CardEffect::DealDamageAoe {
             amount,
@@ -1520,13 +1622,17 @@ fn score_card_effect(
         } => {
             let mut s = 0.0;
             for m in &opp.board {
-                let (dmg, _) = calculate_damage(
+                let dmg = resolve_damage_for_target(
+                    &engine.state,
+                    Some(player_id),
+                    TargetRef::Minion(m.entity_id),
                     *amount,
                     spell_dmg,
                     def.pokemon_type,
-                    m.pokemon_type,
                     apply_type_eff,
-                );
+                    false,
+                )
+                .raw_damage;
                 if m.divine_shield && dmg >= 1 {
                     s += 2.5;
                 } else if dmg >= m.health {
@@ -1539,13 +1645,7 @@ fn score_card_effect(
                 }
             }
             if *include_hero {
-                let (dmg, _) = calculate_damage(
-                    *amount,
-                    spell_dmg,
-                    def.pokemon_type,
-                    opp.hero.primary_type,
-                    apply_type_eff,
-                );
+                let dmg = (*amount + spell_dmg).max(0);
                 s += dmg as f64 * 1.5;
             }
             if opp.board.is_empty() && !*include_hero {
@@ -1559,13 +1659,17 @@ fn score_card_effect(
             }
             let mut net = 0.0;
             for m in &opp.board {
-                let (dmg, _) = calculate_damage(
+                let dmg = resolve_damage_for_target(
+                    &engine.state,
+                    Some(player_id),
+                    TargetRef::Minion(m.entity_id),
                     *amount,
                     spell_dmg,
                     def.pokemon_type,
-                    m.pokemon_type,
                     apply_type_eff,
-                );
+                    false,
+                )
+                .raw_damage;
                 if !m.divine_shield && dmg >= m.health {
                     net += minion_threat_value(m);
                 } else {
@@ -1573,13 +1677,17 @@ fn score_card_effect(
                 }
             }
             for m in &me.board {
-                let (dmg, _) = calculate_damage(
+                let dmg = resolve_damage_for_target(
+                    &engine.state,
+                    Some(player_id),
+                    TargetRef::Minion(m.entity_id),
                     *amount,
                     spell_dmg,
                     def.pokemon_type,
-                    m.pokemon_type,
                     apply_type_eff,
-                );
+                    false,
+                )
+                .raw_damage;
                 if !m.divine_shield && dmg >= m.health {
                     net -= minion_threat_value(m) * 1.1;
                 } else {
@@ -1588,8 +1696,12 @@ fn score_card_effect(
             }
             net
         }
-        CardEffect::RestoreHealth { amount } => {
-            let tgt = target.unwrap_or(TargetRef::Hero(player_id));
+        CardEffect::RestoreHealth { amount } | CardEffect::RestoreHeroHealth { amount } => {
+            let own_hero = TargetRef::Hero(player_id);
+            let tgt = match effect {
+                CardEffect::RestoreHealth { .. } => target.unwrap_or(own_hero),
+                _ => own_hero,
+            };
             match tgt {
                 TargetRef::Hero(pid) if pid == player_id => {
                     let missing = (me.hero.max_hp - me.hero.hp).max(0);
@@ -1815,6 +1927,74 @@ fn score_card_effect(
                 )
             })
             .sum(),
+        CardEffect::ChangeMinionType {
+            new_type,
+            friendly_only,
+        } => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -4.0 } else { 0.0 };
+            };
+            if let Some(enemy_m) = opp.board.iter().find(|m| m.entity_id == eid) {
+                if *friendly_only || enemy_m.pokemon_type == *new_type {
+                    return -4.0;
+                }
+                let helps_burst = me.hero.type_burst_charges > 0
+                    && me.board.iter().any(|a| {
+                        effective_matchup(a.pokemon_type, *new_type, engine.state.inverse_type_turns > 0)
+                            == Effectiveness::SuperEffective
+                    });
+                if helps_burst { 4.5 } else { 1.0 }
+            } else if let Some(ally_m) = me.board.iter().find(|m| m.entity_id == eid) {
+                if ally_m.pokemon_type == *new_type {
+                    0.5
+                } else {
+                    2.5
+                }
+            } else {
+                -6.0
+            }
+        }
+        CardEffect::GrantAllFriendlyTypeGuard => {
+            let unguarded: Vec<&MinionInstance> =
+                me.board.iter().filter(|m| !m.type_guard).collect();
+            if unguarded.is_empty() {
+                if is_spell { -5.0 } else { 0.0 }
+            } else if opp.board.is_empty() && opp.hero.type_burst_charges == 0 {
+                0.5
+            } else {
+                let board_value: f64 = unguarded
+                    .iter()
+                    .map(|m| if m.health >= 4 { 2.2 } else { 1.1 })
+                    .sum();
+                board_value
+            }
+        }
+        CardEffect::ActivateInverseRoom { .. } => {
+            if engine.state.inverse_type_turns > 0 || opp.board.is_empty() {
+                return if is_spell { -3.0 } else { 0.0 };
+            }
+            let enables_super = me.hero.type_burst_charges > 0
+                && me.board.iter().any(|a| {
+                    opp.board.iter().any(|d| {
+                        effective_matchup(a.pokemon_type, d.pokemon_type, true)
+                            == Effectiveness::SuperEffective
+                            && effective_matchup(a.pokemon_type, d.pokemon_type, false)
+                                != Effectiveness::SuperEffective
+                    })
+                });
+            if enables_super { 5.0 } else { 0.5 }
+        }
+        CardEffect::DrainOpponentTypeEnergy { amount } => {
+            if opp.hero.type_burst_charges > 0 {
+                (*amount).min(opp.hero.type_burst_charges) as f64 * 3.5
+            } else {
+                0.5
+            }
+        }
+        CardEffect::GainTypeEnergy { amount } => {
+            let missing = DEFAULT_TYPE_BURST_CHARGES.saturating_sub(me.hero.type_burst_charges);
+            (*amount).min(missing) as f64 * 3.0
+        }
     }
 }
 
@@ -1833,19 +2013,22 @@ fn score_damage_target(
     match target {
         TargetRef::Hero(pid) if pid == player_id => -200.0, // Never damage own hero!
         TargetRef::Hero(pid) if pid == opp_id => {
-            let (dmg, _) = calculate_damage(
-                base_dmg,
-                spell_dmg,
-                atk_type,
-                opp.hero.primary_type,
-                apply_type_eff,
-            );
+            let dmg = (base_dmg + spell_dmg).max(0);
             dmg as f64 * 1.7
         }
         TargetRef::Minion(eid) => {
             if let Some(m) = opp.board.iter().find(|m| m.entity_id == eid) {
-                let (dmg, _) =
-                    calculate_damage(base_dmg, spell_dmg, atk_type, m.pokemon_type, apply_type_eff);
+                let dmg = resolve_damage_for_target(
+                    &engine.state,
+                    Some(player_id),
+                    TargetRef::Minion(eid),
+                    base_dmg,
+                    spell_dmg,
+                    atk_type,
+                    apply_type_eff,
+                    false,
+                )
+                .raw_damage;
                 if m.divine_shield && dmg >= 1 {
                     3.0 - (dmg as f64 * 0.3)
                 } else if dmg >= m.health {
@@ -1880,25 +2063,20 @@ fn score_hero_power(
             };
             match tgt {
                 TargetRef::Hero(pid) if pid == player_id => -200.0,
-                TargetRef::Hero(pid) if pid == opp_id => {
-                    let (dmg, _) = calculate_damage(
-                        1,
-                        0,
-                        me.hero.primary_type,
-                        opp.hero.primary_type,
-                        apply_type_eff,
-                    );
-                    dmg as f64 * 2.2
-                }
+                TargetRef::Hero(pid) if pid == opp_id => 2.2,
                 TargetRef::Minion(eid) => {
                     if let Some(m) = opp.board.iter().find(|m| m.entity_id == eid) {
-                        let (dmg, _) = calculate_damage(
+                        let dmg = resolve_damage_for_target(
+                            &engine.state,
+                            Some(player_id),
+                            TargetRef::Minion(eid),
                             1,
                             0,
                             me.hero.primary_type,
-                            m.pokemon_type,
                             apply_type_eff,
-                        );
+                            false,
+                        )
+                        .raw_damage;
                         if m.divine_shield && dmg >= 1 {
                             6.5
                         } else if dmg >= m.health {
@@ -1913,16 +2091,7 @@ fn score_hero_power(
                 _ => -100.0,
             }
         }
-        HeroClass::Fire => {
-            let (dmg, _) = calculate_damage(
-                2,
-                0,
-                me.hero.primary_type,
-                opp.hero.primary_type,
-                apply_type_eff,
-            );
-            dmg as f64 * 2.3
-        }
+        HeroClass::Fire => 2.0 * 2.3,
         HeroClass::SteelRock => {
             if my_ehp <= 16 {
                 4.2
@@ -1980,6 +2149,12 @@ fn score_hero_power(
                 3.8
             }
         }
-        HeroClass::Grass => 2.8,
+        HeroClass::Grass => {
+            if opp.board.iter().any(|m| m.health == 1 && !m.divine_shield) {
+                4.2
+            } else {
+                3.2
+            }
+        }
     }
 }

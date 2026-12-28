@@ -3,11 +3,27 @@ import type { HeroClass, PokemonType } from '../assets/manifest';
 import type { BoardThemeId } from '../boards/boardThemes';
 import { getApiBase, syncAccountEconomy, type AccountSummary } from './authStore';
 import type { QuestSummary } from './collectionApi';
+import type { LeagueDifficulty, PendingTowerDraft, RankTierInfo } from './metaApi';
+import { serverText } from '../i18n';
 
 export type PlayerId = 'P1' | 'P2';
-export type MatchMode = 'ai' | 'pvp';
+export type MatchMode = 'ai' | 'pvp' | 'league' | 'tower' | 'ranked' | 'arena';
 export type MatchEndReason = 'normal' | 'concede' | 'afk_auto_concede' | 'disconnect_forfeit';
 export type BoardThemeSelection = BoardThemeId | 'random';
+
+export interface PassiveEffect {
+  kind: string;
+  amount?: number;
+  extra?: number;
+  card_id?: string;
+  attack?: number;
+  health?: number;
+  durability?: number;
+  cost_reduction?: number;
+  bonus_attack?: number;
+  bonus_health?: number;
+  armor_gain?: number;
+}
 
 export type TargetRef = { Hero: PlayerId } | { Minion: number };
 
@@ -41,6 +57,7 @@ export interface MinionInstance {
   silenced: boolean;
   summoning_sick: boolean;
   attacks_this_turn: number;
+  type_guard?: boolean;
   summon_seq: number;
 }
 
@@ -64,6 +81,7 @@ export interface HeroState {
   type_burst_charges: number;
   attacks_this_turn: number;
   frozen: boolean;
+  temp_attack?: number;
 }
 
 export interface SecretInstance {
@@ -97,6 +115,7 @@ export interface RedactedPlayerState {
   fatigue_counter: number;
   cards_played_this_turn: number;
   mulligan_done: boolean;
+  active_passives?: PassiveEffect[];
 }
 
 export interface PendingDiscover {
@@ -114,6 +133,7 @@ export interface RedactedGameState {
   opponent_deck_count: number;
   opponent_secret_count: number;
   pending_discover?: PendingDiscover | null;
+  inverse_type_turns?: number;
 }
 
 export type GameAction =
@@ -124,6 +144,16 @@ export type GameAction =
         hand_index: number;
         target: TargetRef | null;
         position: number | null;
+        choose_one_index: number | null;
+        apply_type_effectiveness: boolean;
+      };
+    }
+  | {
+      Evolve: {
+        player: PlayerId;
+        hand_index: number;
+        onto: number;
+        target: TargetRef | null;
         choose_one_index: number | null;
         apply_type_effectiveness: boolean;
       };
@@ -143,6 +173,7 @@ export type GameAction =
         apply_type_effectiveness: boolean;
       };
     }
+  | { ActivateTypeGuard: { player: PlayerId; target: TargetRef } }
   | { ChooseDiscover: { player: PlayerId; choice_index: number } }
   | { EndTurn: { player: PlayerId } }
   | { Concede: { player: PlayerId } };
@@ -161,16 +192,72 @@ export interface MatchEndReward {
   quest_gold: number;
   gold_earned: number;
   new_gold_balance: number;
+  match_dust?: number;
+  quest_dust?: number;
+  dust_earned?: number;
+  new_dust_balance?: number;
   quest_updates: QuestSummary[];
 }
+
+export type MatchMetaOutcome =
+  | {
+      kind: 'league';
+      boss_id: string;
+      boss_name: string;
+      difficulty: LeagueDifficulty;
+      won: boolean;
+      first_clear: boolean;
+      badge_earned?: string | null;
+      hall_of_fame_inducted: boolean;
+      elite_unlocked_now: boolean;
+      bonus_gold: number;
+      bonus_dust: number;
+      class_packs_awarded: number;
+      class_pack_hero: string;
+    }
+  | {
+      kind: 'tower';
+      run_id: number;
+      floor: number;
+      won: boolean;
+      run_finished: boolean;
+      reached_standard_victory: boolean;
+      endless_mode: boolean;
+      run_bonus_gold: number;
+      run_bonus_dust: number;
+      pending_draft?: PendingTowerDraft | null;
+    }
+  | {
+      kind: 'ranked';
+      old_rp: number;
+      new_rp: number;
+      rp_delta: number;
+      tier: RankTierInfo;
+      promoted_tier?: RankTierInfo | null;
+      win_streak: number;
+      promotion_gold: number;
+      promotion_dust: number;
+    }
+  | {
+      kind: 'arena';
+      run_id: number;
+      won: boolean;
+      wins: number;
+      losses: number;
+      run_finished: boolean;
+      bonus_gold: number;
+      bonus_dust: number;
+      class_packs_awarded: number;
+    };
 
 export type ClientMessage =
   | { type: 'auth'; session_token: string }
   | { type: 'reconnect'; match_id?: string | null }
-  | { type: 'create_room'; deck_id: number; board_theme?: string | null }
+  | { type: 'create_room'; deck_id: number; board_theme?: string | null; mutators?: string[] }
   | { type: 'join_room'; room_code: string; deck_id: number }
   | { type: 'cancel_room'; room_code: string }
   | { type: 'queue_quick_match'; deck_id: number; board_theme?: string | null }
+  | { type: 'queue_ranked_match'; deck_id: number; board_theme?: string | null }
   | { type: 'cancel_queue' }
   | {
       type: 'start_ai_match';
@@ -178,6 +265,15 @@ export type ClientMessage =
       board_theme?: string | null;
       ai_class?: string | null;
     }
+  | {
+      type: 'start_league_match';
+      deck_id: number;
+      boss_id: string;
+      difficulty: LeagueDifficulty;
+    }
+  | { type: 'start_tower_match'; run_id: number }
+  | { type: 'queue_arena_match'; run_id: number }
+  | { type: 'start_arena_ai_match'; run_id: number }
   | { type: 'game_action'; match_id: string; action: GameAction }
   | { type: 'ping' };
 
@@ -191,6 +287,7 @@ export type ServerMessage =
       type: 'room_created';
       room_code: string;
       board_theme: string;
+      mutators?: string[];
     }
   | {
       type: 'room_canceled';
@@ -211,6 +308,8 @@ export type ServerMessage =
       board_theme: string;
       opponent_nickname: string;
       opponent_class: string;
+      your_card_back?: string;
+      opponent_card_back?: string;
       state: RedactedGameState;
       valid_actions: ValidAction[];
     }
@@ -231,6 +330,8 @@ export type ServerMessage =
       board_theme: string;
       opponent_nickname: string;
       opponent_class: string;
+      your_card_back?: string;
+      opponent_card_back?: string;
       state: RedactedGameState;
       valid_actions: ValidAction[];
       turn_remaining_ms: number;
@@ -272,6 +373,7 @@ export type ServerMessage =
       turns_played: number;
       duration_secs: number;
       reward?: MatchEndReward | null;
+      meta_outcome?: MatchMetaOutcome | null;
     }
   | {
       type: 'error';
@@ -292,7 +394,7 @@ export type ConnectionStatus =
 
 export type LobbyStatus =
   | { kind: 'idle' }
-  | { kind: 'room_waiting'; roomCode: string; boardTheme: string }
+  | { kind: 'room_waiting'; roomCode: string; boardTheme: string; mutators?: string[] }
   | { kind: 'queueing'; position: number }
   | { kind: 'in_match'; matchId: string };
 
@@ -324,6 +426,7 @@ export interface MatchEndState {
   turnsPlayed: number;
   durationSecs: number;
   reward: MatchEndReward | null;
+  metaOutcome?: MatchMetaOutcome | null;
 }
 
 export interface ActiveMatchState {
@@ -333,6 +436,8 @@ export interface ActiveMatchState {
   boardTheme: string;
   opponentNickname: string;
   opponentClass: string;
+  yourCardBack?: string;
+  opponentCardBack?: string;
   state: RedactedGameState;
   validActions: ValidAction[];
   lastEvents: GameEvent[];
@@ -388,8 +493,10 @@ export interface MatchClientOptions {
 
 export type ValidTargetSource =
   | { kind: 'play_card'; handIndex: number; chooseOneIndex?: number }
+  | { kind: 'evolve'; handIndex: number; onto: number }
   | { kind: 'attack'; attacker: TargetRef }
-  | { kind: 'hero_power' };
+  | { kind: 'hero_power' }
+  | { kind: 'type_guard' };
 
 export const DEFAULT_BASE_BACKOFF_MS = 500;
 export const DEFAULT_MAX_BACKOFF_MS = 8_000;
@@ -417,8 +524,19 @@ function targetKey(target: TargetRef): string {
 
 export function canPlayCard(validActions: readonly ValidAction[], handIndex: number): boolean {
   return validActions.some(
-    (va) => 'PlayCard' in va.action && va.action.PlayCard.hand_index === handIndex,
+    (va) =>
+      ('PlayCard' in va.action && va.action.PlayCard.hand_index === handIndex) ||
+      ('Evolve' in va.action && va.action.Evolve.hand_index === handIndex),
   );
+}
+
+/** Entity ids of the friendly minions this hand card can evolve. */
+export function evolveBasesFor(validActions: readonly ValidAction[], handIndex: number): number[] {
+  const bases = new Set<number>();
+  for (const { action } of validActions) {
+    if ('Evolve' in action && action.Evolve.hand_index === handIndex) bases.add(action.Evolve.onto);
+  }
+  return [...bases];
 }
 
 export function canAttackWith(validActions: readonly ValidAction[], attacker: TargetRef): boolean {
@@ -429,6 +547,10 @@ export function canAttackWith(validActions: readonly ValidAction[], attacker: Ta
 
 export function canUseHeroPower(validActions: readonly ValidAction[]): boolean {
   return validActions.some((va) => 'UseHeroPower' in va.action);
+}
+
+export function canActivateTypeGuard(validActions: readonly ValidAction[]): boolean {
+  return validActions.some((va) => 'ActivateTypeGuard' in va.action);
 }
 
 export function canEndTurn(validActions: readonly ValidAction[]): boolean {
@@ -462,6 +584,11 @@ export function validTargetsFor(
         continue;
       }
       pushUnique(payload.target);
+    } else if (source.kind === 'evolve' && 'Evolve' in va.action) {
+      const payload = va.action.Evolve;
+      if (payload.hand_index === source.handIndex && payload.onto === source.onto) {
+        pushUnique(payload.target);
+      }
     } else if (source.kind === 'attack' && 'Attack' in va.action) {
       const payload = va.action.Attack;
       if (targetsEqual(payload.attacker, source.attacker)) {
@@ -469,6 +596,8 @@ export function validTargetsFor(
       }
     } else if (source.kind === 'hero_power' && 'UseHeroPower' in va.action) {
       pushUnique(va.action.UseHeroPower.target);
+    } else if (source.kind === 'type_guard' && 'ActivateTypeGuard' in va.action) {
+      pushUnique(va.action.ActivateTypeGuard.target);
     }
   }
 
@@ -654,11 +783,16 @@ export class MatchClient {
     }
   }
 
-  createRoom(deckId: number, boardTheme: BoardThemeSelection | null = 'random'): boolean {
+  createRoom(
+    deckId: number,
+    boardTheme: BoardThemeSelection | null = 'random',
+    mutators: string[] = [],
+  ): boolean {
     return this.sendOrQueue({
       type: 'create_room',
       deck_id: deckId,
       board_theme: boardTheme ?? 'random',
+      ...(mutators.length > 0 ? { mutators } : {}),
     });
   }
 
@@ -696,6 +830,17 @@ export class MatchClient {
     return this.sendOrQueue({ type: 'cancel_queue' });
   }
 
+  queueRankedMatch(
+    deckId: number,
+    boardTheme: BoardThemeSelection | null = 'random',
+  ): boolean {
+    return this.sendOrQueue({
+      type: 'queue_ranked_match',
+      deck_id: deckId,
+      board_theme: boardTheme ?? 'random',
+    });
+  }
+
   startAiMatch(
     deckId: number,
     boardTheme: BoardThemeSelection | null = 'random',
@@ -706,6 +851,40 @@ export class MatchClient {
       deck_id: deckId,
       board_theme: boardTheme ?? 'random',
       ...(aiClass ? { ai_class: aiClass } : {}),
+    });
+  }
+
+  startLeagueMatch(
+    deckId: number,
+    bossId: string,
+    difficulty: LeagueDifficulty = 'normal',
+  ): boolean {
+    return this.sendOrQueue({
+      type: 'start_league_match',
+      deck_id: deckId,
+      boss_id: bossId,
+      difficulty,
+    });
+  }
+
+  startTowerMatch(runId: number): boolean {
+    return this.sendOrQueue({
+      type: 'start_tower_match',
+      run_id: runId,
+    });
+  }
+
+  queueArenaMatch(runId: number): boolean {
+    return this.sendOrQueue({
+      type: 'queue_arena_match',
+      run_id: runId,
+    });
+  }
+
+  startArenaAiMatch(runId: number): boolean {
+    return this.sendOrQueue({
+      type: 'start_arena_ai_match',
+      run_id: runId,
     });
   }
 
@@ -722,7 +901,7 @@ export class MatchClient {
       this.setSnapshot({
         lastError: {
           code: 'no_active_match',
-          message: 'No active match to send an action to.',
+          message: serverText('No active match to send an action to.'),
           timestamp: this.options.now(),
         },
       });
@@ -757,7 +936,7 @@ export class MatchClient {
         connectionStatus: 'disconnected',
         lastError: {
           code: 'ws_unavailable',
-          message: 'WebSocket is not available in this environment.',
+          message: serverText('WebSocket is not available in this environment.'),
           timestamp: this.options.now(),
         },
       });
@@ -786,7 +965,7 @@ export class MatchClient {
         this.setSnapshot({
           lastError: {
             code: 'invalid_server_frame',
-            message: 'Received malformed JSON frame from Pokestone server.',
+            message: serverText('Received malformed JSON frame from Pokestone server.'),
             timestamp: this.options.now(),
           },
         });
@@ -824,7 +1003,7 @@ export class MatchClient {
         nextRetryInMs: null,
         lastError: {
           code: 'reconnect_timeout',
-          message: 'Lost connection to the Pokestone League server beyond the 60s reconnect window.',
+          message: serverText('Lost connection to the Pokestone League server beyond the 60s reconnect window.'),
           timestamp: now,
         },
       });
@@ -940,8 +1119,13 @@ export class MatchClient {
         if (this.options.syncEconomy && msg.account) {
           syncAccountEconomy({
             gold: msg.account.gold,
+            ...(typeof msg.account.dust === 'number' ? { dust: msg.account.dust } : {}),
             welcome_packs_remaining: msg.account.welcome_packs_remaining,
             pity_counter: msg.account.pity_counter,
+            ...(msg.account.equipped_title ? { equipped_title: msg.account.equipped_title } : {}),
+            ...(msg.account.equipped_card_back
+              ? { equipped_card_back: msg.account.equipped_card_back }
+              : {}),
           });
         }
         const activeMatchId = msg.active_match_id ?? null;
@@ -964,6 +1148,7 @@ export class MatchClient {
             kind: 'room_waiting',
             roomCode: msg.room_code,
             boardTheme: msg.board_theme,
+            ...(msg.mutators && msg.mutators.length > 0 ? { mutators: msg.mutators } : {}),
           },
           lastError: null,
         });
@@ -1003,8 +1188,10 @@ export class MatchClient {
           mode: msg.mode,
           yourPlayerId: msg.your_player_id,
           boardTheme: msg.board_theme,
-          opponentNickname: msg.opponent_nickname,
+          opponentNickname: serverText(msg.opponent_nickname),
           opponentClass: msg.opponent_class,
+          ...(msg.your_card_back ? { yourCardBack: msg.your_card_back } : {}),
+          ...(msg.opponent_card_back ? { opponentCardBack: msg.opponent_card_back } : {}),
           state: normalizeRedactedState(msg.state),
           validActions: msg.valid_actions,
           lastEvents: [],
@@ -1026,13 +1213,14 @@ export class MatchClient {
       }
 
       case 'match_reconnected': {
+        // `rope_remaining_ms` counts down to the warning. The rope burns only once it reaches zero.
         const rope: RopeState | null =
-          typeof msg.rope_remaining_ms === 'number'
+          msg.rope_remaining_ms === 0 && typeof msg.turn_remaining_ms === 'number'
             ? {
                 player: msg.state.active_player,
                 turnNumber: msg.state.turn_number,
-                remainingMs: msg.rope_remaining_ms,
-                secondsRemaining: Math.ceil(msg.rope_remaining_ms / 1000),
+                remainingMs: msg.turn_remaining_ms,
+                secondsRemaining: Math.ceil(msg.turn_remaining_ms / 1000),
                 receivedAt: now,
               }
             : null;
@@ -1045,8 +1233,10 @@ export class MatchClient {
           mode: msg.mode,
           yourPlayerId: msg.your_player_id,
           boardTheme: msg.board_theme,
-          opponentNickname: msg.opponent_nickname,
+          opponentNickname: serverText(msg.opponent_nickname),
           opponentClass: msg.opponent_class,
+          ...(msg.your_card_back ? { yourCardBack: msg.your_card_back } : {}),
+          ...(msg.opponent_card_back ? { opponentCardBack: msg.opponent_card_back } : {}),
           state: normalizeRedactedState(msg.state),
           validActions: msg.valid_actions,
           lastEvents: [],
@@ -1168,7 +1358,15 @@ export class MatchClient {
 
       case 'match_ended': {
         if (this.options.syncEconomy && msg.reward) {
-          syncAccountEconomy({ gold: msg.reward.new_gold_balance });
+          syncAccountEconomy({
+            gold: msg.reward.new_gold_balance,
+            ...(typeof msg.reward.new_dust_balance === 'number'
+              ? { dust: msg.reward.new_dust_balance }
+              : {}),
+            ...(msg.meta_outcome?.kind === 'ranked'
+              ? { ranked_rp: msg.meta_outcome.new_rp }
+              : {}),
+          });
         }
         const current = this.snapshot.activeMatch;
         if (!current || current.matchId !== msg.match_id) {
@@ -1191,6 +1389,7 @@ export class MatchClient {
               turnsPlayed: msg.turns_played,
               durationSecs: msg.duration_secs,
               reward: msg.reward ?? null,
+              metaOutcome: msg.meta_outcome ?? null,
             },
             lastUpdatedAt: now,
           },
@@ -1204,7 +1403,7 @@ export class MatchClient {
           ...(isFatalAuth ? { connectionStatus: 'auth_failed' as const } : {}),
           lastError: {
             code: msg.code,
-            message: msg.message,
+            message: serverText(msg.message),
             timestamp: now,
           },
         });

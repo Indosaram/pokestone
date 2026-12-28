@@ -1,4 +1,4 @@
 @import "tailwindcss";
+@import "./theme.css" layer(components);
 @import "./components/cards.css";
-@import "./pages/auth.css";
 @import "./pages/lobby.css";

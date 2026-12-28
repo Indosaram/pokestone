@@ -17,7 +17,9 @@ async function registerAndBuildStarterDeck(
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByTestId('auth-page')).toBeVisible();
+  await page.getByTestId('onboarding-start-btn').click();
   await page.getByTestId(`starter-class-${starterSlug}`).click();
+  await page.getByTestId('onboarding-next-btn').click();
   await page.getByTestId('nickname-input').fill(nickname);
   await page.getByTestId('register-submit').click();
 
@@ -26,7 +28,7 @@ async function registerAndBuildStarterDeck(
   await page.getByTestId('continue-after-key').click();
 
   await expect(page.getByTestId('lobby-page')).toBeVisible();
-  await expect(page.getByTestId('lobby-connection-status')).toContainText('Tavern Table Online', {
+  await expect(page.getByTestId('lobby-connection-status')).toContainText('Pokémon Center Online', {
     timeout: 10_000,
   });
 
@@ -114,7 +116,7 @@ test('Todo 19: Live AI Match Board — Mulligan, Multi-Turn Plays, Hero Power + 
   // 1. Register Fire trainer, open welcome packs & auto-build legal 30-card starter deck
   await registerAndBuildStarterDeck(page, targetUrl, 'fire', 'MatchBoardRed');
 
-  // 2. Select Cinnabar Volcano Caldera & launch Play vs. AI (Grass opponent for Fire x2 Super Effective!)
+  // 2. Select Cinnabar Volcano Caldera & launch Play vs. AI against a Grass trainer
   await page.getByTestId('board-theme-cinnabar-volcano-caldera').click();
   await page.getByTestId('lobby-mode-ai').click();
   await page.getByTestId('lobby-ai-class-select').selectOption('grass');
@@ -144,28 +146,26 @@ test('Todo 19: Live AI Match Board — Mulligan, Multi-Turn Plays, Hero Power + 
   const heroPowerBtn = page.getByTestId('hero-power-button');
   await expect(heroPowerBtn).toBeEnabled({ timeout: 10_000 });
 
-  // Arm 2-charge Type Burst and fire Fire Hero Power (Ember Shot) vs Grass AI Hero -> x2 Super Effective!
+  // Heroes have no type: an armed Type Burst must not be spent by a Hero Power that hits one
   const typeBurstBtn = page.getByTestId('type-burst-toggle');
   await expect(typeBurstBtn).toBeEnabled();
   await expect(typeBurstBtn).toHaveAttribute('data-charges', '2');
   await typeBurstBtn.click();
   await expect(typeBurstBtn).toHaveAttribute('data-active', 'true');
 
-  const oppHpBefore = Number.parseInt(
-    ((await page.getByTestId('opponent-hero-medallion-hp').textContent()) ?? '30').trim(),
-    10,
-  );
+  // Armor takes damage before health does, so the hit is measured on both together.
+  const opponentDurability = async (): Promise<number> => {
+    const health = await page.getByTestId('opponent-hero-medallion-hp').innerText();
+    const armor = await page.getByTestId('opponent-hero-medallion-armor').allInnerTexts();
+    return Number.parseInt(health, 10) + Number.parseInt(armor[0] ?? '0', 10);
+  };
+  const durabilityBefore = await opponentDurability();
   await heroPowerBtn.click();
 
-  // Verify Hero Power flipped to Used, Type Burst charge decremented to 1, and opponent took 4 DMG (2 * x2)
+  // Hero Power is used, the opponent took plain 2 damage and both Type Burst charges remain
   await expect(heroPowerBtn).toHaveAttribute('data-used', 'true', { timeout: 10_000 });
-  await expect(typeBurstBtn).toHaveAttribute('data-charges', '1', { timeout: 10_000 });
-  await expect
-    .poll(async () => {
-      const txt = ((await page.getByTestId('opponent-hero-medallion-hp').textContent()) ?? '').trim();
-      return Number.parseInt(txt, 10);
-    })
-    .toBeLessThan(oppHpBefore);
+  await expect(typeBurstBtn).toHaveAttribute('data-charges', '2');
+  await expect.poll(opponentDurability).toBe(durabilityBefore - 2);
 
   // Advance one more turn & play a card so mid-combat board has rich live state for screenshot
   await endTurnBtn.click();

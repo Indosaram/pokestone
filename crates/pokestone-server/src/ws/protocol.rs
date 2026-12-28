@@ -3,9 +3,23 @@
 use pokestone_core::{GameAction, GameEvent, PlayerId, ValidAction};
 use serde::{Deserialize, Serialize};
 
+use crate::arena::ArenaPostMatchOutcome;
 use crate::auth::AccountSummary;
 use crate::economy::{MatchMode, MatchRewardSettlement, QuestSummary};
+use crate::league::{LeagueDifficulty, LeaguePostMatchOutcome};
+use crate::ranked::RankedPostMatchOutcome;
+use crate::tower::TowerPostMatchOutcome;
 use crate::ws::redaction::RedactedGameState;
+
+/// Mode-specific post-match progression payload attached to `ServerMessage::MatchEnded`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MatchMetaOutcome {
+    League(LeaguePostMatchOutcome),
+    Tower(TowerPostMatchOutcome),
+    Ranked(RankedPostMatchOutcome),
+    Arena(ArenaPostMatchOutcome),
+}
 
 /// Reason a match terminated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +40,14 @@ pub struct MatchEndReward {
     pub quest_gold: i64,
     pub gold_earned: i64,
     pub new_gold_balance: i64,
+    #[serde(default)]
+    pub match_dust: i64,
+    #[serde(default)]
+    pub quest_dust: i64,
+    #[serde(default)]
+    pub dust_earned: i64,
+    #[serde(default)]
+    pub new_dust_balance: i64,
     pub quest_updates: Vec<QuestSummary>,
 }
 
@@ -38,6 +60,10 @@ impl From<&MatchRewardSettlement> for MatchEndReward {
             quest_gold: s.quest_gold,
             gold_earned: s.total_gold_awarded,
             new_gold_balance: s.new_gold_balance,
+            match_dust: s.match_dust,
+            quest_dust: s.quest_dust,
+            dust_earned: s.total_dust_awarded,
+            new_dust_balance: s.new_dust_balance,
             quest_updates: s.quest_updates.clone(),
         }
     }
@@ -54,11 +80,13 @@ pub enum ClientMessage {
         #[serde(default)]
         match_id: Option<String>,
     },
-    /// Create a private Room Code PvP lobby.
+    /// Create a private Room Code PvP lobby with optional Special Rule mutators.
     CreateRoom {
         deck_id: i64,
         #[serde(default)]
         board_theme: Option<String>,
+        #[serde(default)]
+        mutators: Vec<String>,
     },
     /// Join an existing Room Code PvP lobby.
     JoinRoom { room_code: String, deck_id: i64 },
@@ -70,7 +98,13 @@ pub enum ClientMessage {
         #[serde(default)]
         board_theme: Option<String>,
     },
-    /// Leave the FIFO Quick Match PvP queue.
+    /// Enter the Ranked PvP ladder queue (awards/deducts Elo RP & Poké Ball tiers).
+    QueueRankedMatch {
+        deck_id: i64,
+        #[serde(default)]
+        board_theme: Option<String>,
+    },
+    /// Leave any active PvP matchmaking queue (Quick or Ranked).
     CancelQueue,
     /// Start an authoritative server-hosted match against `pokestone_core::ai`.
     StartAiMatch {
@@ -80,6 +114,19 @@ pub enum ClientMessage {
         #[serde(default)]
         ai_class: Option<String>,
     },
+    /// Challenge a Pokemon League Gym Leader or Champion Red using an owned 30-card deck.
+    StartLeagueMatch {
+        deck_id: i64,
+        boss_id: String,
+        #[serde(default)]
+        difficulty: LeagueDifficulty,
+    },
+    /// Launch the current floor battle of an active Roguelike Battle Tower run.
+    StartTowerMatch { run_id: i64 },
+    /// Queue a drafted 30-card Arena run into online Arena PvP matchmaking.
+    QueueArenaMatch { run_id: i64 },
+    /// Battle an AI Arena challenger using a drafted 30-card Arena run.
+    StartArenaAiMatch { run_id: i64 },
     /// Submit an authoritative `GameAction` to an active match actor.
     GameAction {
         match_id: String,
@@ -101,6 +148,8 @@ pub enum ServerMessage {
     RoomCreated {
         room_code: String,
         board_theme: String,
+        #[serde(default)]
+        mutators: Vec<String>,
     },
     RoomCanceled {
         room_code: String,
@@ -116,6 +165,10 @@ pub enum ServerMessage {
         board_theme: String,
         opponent_nickname: String,
         opponent_class: String,
+        #[serde(default)]
+        your_card_back: String,
+        #[serde(default)]
+        opponent_card_back: String,
         state: RedactedGameState,
         valid_actions: Vec<ValidAction>,
     },
@@ -134,6 +187,10 @@ pub enum ServerMessage {
         board_theme: String,
         opponent_nickname: String,
         opponent_class: String,
+        #[serde(default)]
+        your_card_back: String,
+        #[serde(default)]
+        opponent_card_back: String,
         state: RedactedGameState,
         valid_actions: Vec<ValidAction>,
         turn_remaining_ms: u64,
@@ -173,6 +230,8 @@ pub enum ServerMessage {
         duration_secs: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reward: Option<MatchEndReward>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        meta_outcome: Option<MatchMetaOutcome>,
     },
     Error {
         code: String,

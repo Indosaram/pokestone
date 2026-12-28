@@ -8,14 +8,49 @@ import {
 } from '../assets/manifest';
 import type { CardKind, CardViewData } from '../components/CardView';
 import type { CardKeyword } from '../components/typeEffectiveness';
+import { cardText, pokemonName, serverText, t } from '../i18n';
 import { getApiBase, type StarterClassSlug } from './authStore';
 
 export type ApiCardFinish = 'normal' | 'golden';
-export type PackType = 'welcome' | 'standard';
+export type PackType = 'welcome' | 'standard' | 'class';
 
 export const PACK_COST_GOLD = 100;
+export const CLASS_PACK_COST_GOLD = 120;
 export const LEGENDARY_PITY_THRESHOLD = 40;
 export const DECK_SIZE = 30;
+
+export function craftCostDust(rarity: Rarity, finish: ApiCardFinish = 'normal'): number {
+  if (finish === 'golden') {
+    switch (rarity) {
+      case 'Common':
+        return 160;
+      case 'Rare':
+        return 400;
+      case 'Epic':
+        return 1200;
+      case 'Legendary':
+        return 2400;
+    }
+  }
+  switch (rarity) {
+    case 'Common':
+      return 40;
+    case 'Rare':
+      return 100;
+    case 'Epic':
+      return 300;
+    case 'Legendary':
+      return 800;
+  }
+}
+
+/** Percent chances per card, as rolled by the server's `gacha.rs`. */
+export const PACK_RATES: ReadonlyArray<{ rarity: Rarity; chance: number; golden: number }> = [
+  { rarity: 'Common', chance: 71.6, golden: 2 },
+  { rarity: 'Rare', chance: 22.8, golden: 5 },
+  { rarity: 'Epic', chance: 4.5, golden: 5 },
+  { rarity: 'Legendary', chance: 1.1, golden: 5 },
+];
 
 export interface QuestSummary {
   id: number;
@@ -24,8 +59,25 @@ export interface QuestSummary {
   target_count: number;
   progress: number;
   reward_gold: number;
+  reward_dust?: number;
   completed: boolean;
   claimed: boolean;
+}
+
+export interface PokedexMilestoneStatus {
+  id: string;
+  threshold: number;
+  reward_gold: number;
+  reward_dust: number;
+  claimed: boolean;
+  claimable: boolean;
+}
+
+export interface PokedexSummary {
+  unique_owned: number;
+  shiny_unique_owned: number;
+  total_collectible: number;
+  milestones: PokedexMilestoneStatus[];
 }
 
 export interface CollectionCardItem {
@@ -37,19 +89,49 @@ export interface CollectionCardItem {
 export interface CollectionResponse {
   cards: CollectionCardItem[];
   gold: number;
+  dust?: number;
   welcome_packs_remaining: number;
   pity_counter: number;
   starter_class: string;
+  class_pack_tickets?: Record<string, number>;
   quests: QuestSummary[];
+  challenge_quests?: QuestSummary[];
+  pokedex?: PokedexSummary | null;
 }
 
 export interface EconomyStatusResponse {
   gold: number;
+  dust?: number;
   welcome_packs_remaining: number;
   pity_counter: number;
   pity_threshold: number;
   pack_cost_gold: number;
+  class_pack_cost_gold?: number;
+  class_pack_tickets?: Record<string, number>;
   quests: QuestSummary[];
+  challenge_quests?: QuestSummary[];
+}
+
+export interface CraftCardResponse {
+  card_id: string;
+  finish: ApiCardFinish;
+  dust_spent: number;
+  dust_balance: number;
+  normal_count: number;
+  golden_count: number;
+}
+
+export interface ClaimPokedexMilestoneResponse {
+  milestone_id: string;
+  reward_gold: number;
+  reward_dust: number;
+  gold_balance: number;
+  dust_balance: number;
+  pokedex: PokedexSummary;
+}
+
+export interface RerollQuestResponse {
+  challenge_quests: QuestSummary[];
 }
 
 export interface PulledCard {
@@ -70,8 +152,12 @@ export interface OpenPackResponse {
   gold_spent: number;
   gold_refunded: number;
   gold_balance: number;
+  dust_earned?: number;
+  dust_balance?: number;
   welcome_packs_remaining: number;
   pity_counter: number;
+  target_class?: string | null;
+  free_class_pack_used?: boolean;
 }
 
 export interface DeckCardDto {
@@ -122,6 +208,10 @@ export interface CatalogCard {
   keywords: CardKeyword[];
   spellDamage?: number;
   text: string;
+  /** Dex number of the earlier stage this minion can be played onto. */
+  evolvesFrom?: number;
+  /** Has an ability that keeps working while the minion is on the board. */
+  ongoing?: boolean;
 }
 
 export interface OwnedCounts {
@@ -134,14 +224,28 @@ export class CollectionApiError extends Error {
   readonly code: string;
 
   constructor(status: number, code: string, message: string) {
-    super(message);
+    super(serverText(message));
     this.name = 'CollectionApiError';
     this.status = status;
     this.code = code;
   }
 }
 
-export const CARD_CATALOG: readonly CatalogCard[] = rawCardCatalog as unknown as CatalogCard[];
+const englishCatalog = rawCardCatalog as unknown as CatalogCard[];
+
+/** Rules text as shown on the card, with the earlier stage first when there is one. */
+function shownText(card: CatalogCard): string {
+  const text = cardText(card.text);
+  const earlier = englishCatalog.find((other) => other.dexId === card.evolvesFrom);
+  if (!earlier) return text;
+  return `${t('Evolves from {0}.', pokemonName(earlier.name, earlier.dexId))} ${text}`;
+}
+
+export const CARD_CATALOG: readonly CatalogCard[] = englishCatalog.map((card) => ({
+  ...card,
+  name: card.kind === 'Minion' ? pokemonName(card.name, card.dexId) : t(card.name),
+  text: shownText(card),
+}));
 
 const catalogById = new Map<string, CatalogCard>(
   CARD_CATALOG.map((card) => [card.cardId, card]),
@@ -275,13 +379,13 @@ export function canAddCardToDeck(
 ): { allowed: boolean; reason?: string } {
   const card = getCatalogCard(cardId);
   if (!card) {
-    return { allowed: false, reason: 'Unknown card.' };
+    return { allowed: false, reason: t('Unknown card.') };
   }
   if (card.heroClass !== 'Neutral' && card.heroClass !== heroClass) {
-    return { allowed: false, reason: `${card.name} belongs to ${card.heroClass}.` };
+    return { allowed: false, reason: t('{0} belongs to {1}.', card.name, t(card.heroClass)) };
   }
   if (currentCards.length >= DECK_SIZE) {
-    return { allowed: false, reason: `Deck already has ${DECK_SIZE} cards.` };
+    return { allowed: false, reason: t('Deck already has {0} cards.', DECK_SIZE) };
   }
 
   const owned = ownedMap.get(cardId) ?? { normal: 0, golden: 0 };
@@ -291,8 +395,8 @@ export function canAddCardToDeck(
       allowed: false,
       reason:
         finish === 'golden'
-          ? `You do not own any Golden copies of ${card.name}.`
-          : `You do not own any Normal copies of ${card.name}.`,
+          ? t('You do not own any Golden copies of {0}.', card.name)
+          : t('You do not own any Normal copies of {0}.', card.name),
     };
   }
 
@@ -311,7 +415,7 @@ export function canAddCardToDeck(
   if (inDeckNormal + inDeckGolden >= maxCopies) {
     return {
       allowed: false,
-      reason: `Maximum ${maxCopies} ${maxCopies === 1 ? 'copy' : 'copies'} of ${card.name} allowed per deck.`,
+      reason: t(maxCopies === 1 ? 'Maximum 1 copy of {0} allowed per deck.' : 'Maximum 2 copies of {0} allowed per deck.', card.name),
     };
   }
 
@@ -319,7 +423,7 @@ export function canAddCardToDeck(
   if (inDeckForFinish >= ownedForFinish) {
     return {
       allowed: false,
-      reason: `All owned ${finish === 'golden' ? 'Golden' : 'Normal'} copies of ${card.name} are already in this deck.`,
+      reason: t(finish === 'golden' ? 'All owned Golden copies of {0} are already in this deck.' : 'All owned Normal copies of {0} are already in this deck.', card.name),
     };
   }
 
@@ -410,6 +514,7 @@ export async function openGachaPack(
   packType: PackType,
   idempotencyKey: string,
   fetchImpl: typeof fetch = fetch,
+  heroClass?: string,
 ): Promise<OpenPackResponse> {
   return requestJson<OpenPackResponse>(
     '/api/gacha/open',
@@ -419,7 +524,57 @@ export async function openGachaPack(
       body: JSON.stringify({
         pack_type: packType,
         idempotency_key: idempotencyKey,
+        ...(heroClass ? { hero_class: heroClass } : {}),
       }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function craftCard(
+  sessionToken: string,
+  cardId: string,
+  finish: ApiCardFinish = 'normal',
+  fetchImpl: typeof fetch = fetch,
+): Promise<CraftCardResponse> {
+  return requestJson<CraftCardResponse>(
+    '/api/collection/craft',
+    sessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({ card_id: cardId, finish }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function claimPokedexMilestone(
+  sessionToken: string,
+  milestoneId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ClaimPokedexMilestoneResponse> {
+  return requestJson<ClaimPokedexMilestoneResponse>(
+    '/api/pokedex/claim',
+    sessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({ milestone_id: milestoneId }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function rerollChallengeQuest(
+  sessionToken: string,
+  questId: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RerollQuestResponse> {
+  return requestJson<RerollQuestResponse>(
+    '/api/economy/quests/reroll',
+    sessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({ quest_id: questId }),
     },
     fetchImpl,
   );

@@ -15,12 +15,17 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use pokestone_core::MatchBattleStats;
+use rand::{rngs::OsRng, Rng};
+use crate::db::{DbQuery, OptionalExt};
+use crate::db_params;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::{Db, DbError};
-use crate::gacha::{LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD};
+use crate::gacha::{
+    list_class_pack_tickets, CLASS_PACK_COST_GOLD, LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD,
+};
 use crate::AppState;
 
 /// Gold awarded for winning an AI match.
@@ -31,6 +36,18 @@ pub const AI_LOSS_GOLD: i64 = 10;
 pub const PVP_WIN_GOLD: i64 = 50;
 /// Gold awarded for losing a legitimate online PvP match.
 pub const PVP_LOSS_GOLD: i64 = 15;
+/// Gold awarded for winning a Ranked PvP match.
+pub const RANKED_WIN_GOLD: i64 = 60;
+/// Gold awarded for losing a legitimate Ranked PvP match.
+pub const RANKED_LOSS_GOLD: i64 = 20;
+/// Gold awarded for winning a Pokemon League boss match.
+pub const LEAGUE_WIN_GOLD: i64 = 45;
+/// Gold awarded for losing a legitimate Pokemon League boss match.
+pub const LEAGUE_LOSS_GOLD: i64 = 15;
+/// Gold awarded for winning a Battle Tower floor battle.
+pub const TOWER_WIN_GOLD: i64 = 35;
+/// Gold awarded for losing a legitimate Battle Tower floor battle.
+pub const TOWER_LOSS_GOLD: i64 = 10;
 /// Gold awarded for completing a daily repeatable quest.
 pub const DAILY_QUEST_REWARD_GOLD: i64 = 100;
 
@@ -45,9 +62,13 @@ pub const MIN_REWARD_DURATION_SECS: u64 = 60;
 pub enum MatchMode {
     Ai,
     Pvp,
+    League,
+    Tower,
+    Ranked,
+    Arena,
 }
 
-/// Active or completed daily repeatable quest summary.
+/// Active or completed repeatable quest summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestSummary {
     pub id: i64,
@@ -56,6 +77,8 @@ pub struct QuestSummary {
     pub target_count: i64,
     pub progress: i64,
     pub reward_gold: i64,
+    #[serde(default)]
+    pub reward_dust: i64,
     pub completed: bool,
     pub claimed: bool,
 }
@@ -73,6 +96,14 @@ pub struct MatchRewardSettlement {
     pub quest_gold: i64,
     pub total_gold_awarded: i64,
     pub new_gold_balance: i64,
+    #[serde(default)]
+    pub match_dust: i64,
+    #[serde(default)]
+    pub quest_dust: i64,
+    #[serde(default)]
+    pub total_dust_awarded: i64,
+    #[serde(default)]
+    pub new_dust_balance: i64,
     pub completed_quests: Vec<QuestSummary>,
     #[serde(default)]
     pub quest_updates: Vec<QuestSummary>,
@@ -82,11 +113,31 @@ pub struct MatchRewardSettlement {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EconomyStatusResponse {
     pub gold: i64,
+    #[serde(default)]
+    pub dust: i64,
     pub welcome_packs_remaining: i64,
     pub pity_counter: i64,
     pub pity_threshold: i64,
     pub pack_cost_gold: i64,
+    #[serde(default)]
+    pub class_pack_cost_gold: i64,
+    #[serde(default)]
+    pub class_pack_tickets: HashMap<String, i64>,
     pub quests: Vec<QuestSummary>,
+    #[serde(default)]
+    pub challenge_quests: Vec<QuestSummary>,
+}
+
+/// Request payload for `POST /api/economy/quests/reroll`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RerollQuestRequest {
+    pub quest_id: i64,
+}
+
+/// Response payload for `POST /api/economy/quests/reroll`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RerollQuestResponse {
+    pub challenge_quests: Vec<QuestSummary>,
 }
 
 #[derive(Debug, Serialize)]
@@ -98,6 +149,7 @@ struct ErrorBody {
 /// HTTP error type for economy endpoints.
 pub enum EconomyError {
     Auth(AuthError),
+    QuestNotFound,
     Internal,
 }
 
@@ -111,6 +163,14 @@ impl IntoResponse for EconomyError {
     fn into_response(self) -> Response {
         match self {
             Self::Auth(err) => err.into_response(),
+            Self::QuestNotFound => (
+                StatusCode::NOT_FOUND,
+                Json(ErrorBody {
+                    error: "quest_not_found",
+                    message: "Challenge quest not found.".to_string(),
+                }),
+            )
+                .into_response(),
             Self::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ErrorBody {
@@ -122,6 +182,19 @@ impl IntoResponse for EconomyError {
         }
     }
 }
+
+/// Pool of 8 varied, infinitely rotating gameplay challenge quests.
+const CHALLENGE_QUEST_POOL: &[(&str, i64, i64, i64)] = &[
+    ("evolve_pokemon", 2, 80, 40),
+    ("use_type_burst", 3, 80, 40),
+    ("cast_spells", 5, 75, 35),
+    ("play_minions", 12, 75, 35),
+    ("deal_hero_damage", 50, 90, 45),
+    ("clear_league_boss", 1, 100, 50),
+    ("tower_win", 2, 100, 50),
+    ("play_ranked", 1, 100, 50),
+];
+const ACTIVE_CHALLENGE_QUEST_SLOTS: usize = 2;
 
 fn unix_now_secs() -> i64 {
     SystemTime::now()
@@ -143,6 +216,32 @@ pub const fn base_match_reward(mode: MatchMode, won: bool) -> i64 {
         (MatchMode::Ai, false) => AI_LOSS_GOLD,
         (MatchMode::Pvp, true) => PVP_WIN_GOLD,
         (MatchMode::Pvp, false) => PVP_LOSS_GOLD,
+        (MatchMode::Ranked, true) => RANKED_WIN_GOLD,
+        (MatchMode::Ranked, false) => RANKED_LOSS_GOLD,
+        (MatchMode::League, true) => LEAGUE_WIN_GOLD,
+        (MatchMode::League, false) => LEAGUE_LOSS_GOLD,
+        (MatchMode::Tower, true) => TOWER_WIN_GOLD,
+        (MatchMode::Tower, false) => TOWER_LOSS_GOLD,
+        (MatchMode::Arena, true) => 40,
+        (MatchMode::Arena, false) => 15,
+    }
+}
+
+/// Returns the base Pocket Dust reward for a legitimate completed match.
+pub const fn base_match_dust(mode: MatchMode, won: bool) -> i64 {
+    match (mode, won) {
+        (MatchMode::Ai, true) => 15,
+        (MatchMode::Ai, false) => 5,
+        (MatchMode::Pvp, true) => 25,
+        (MatchMode::Pvp, false) => 10,
+        (MatchMode::Ranked, true) => 30,
+        (MatchMode::Ranked, false) => 12,
+        (MatchMode::League, true) => 25,
+        (MatchMode::League, false) => 10,
+        (MatchMode::Tower, true) => 20,
+        (MatchMode::Tower, false) => 8,
+        (MatchMode::Arena, true) => 25,
+        (MatchMode::Arena, false) => 10,
     }
 }
 
@@ -150,23 +249,94 @@ fn quest_description(quest_type: &str, target_count: i64) -> String {
     match quest_type {
         "play_matches" => format!("Play {target_count} legitimate matches"),
         "win_matches" => format!("Win {target_count} legitimate matches"),
+        "evolve_pokemon" => format!("Evolve {target_count} Pokemon in matches"),
+        "use_type_burst" => format!("Trigger Type Burst {target_count} times"),
+        "cast_spells" => format!("Cast {target_count} spells in matches"),
+        "play_minions" => format!("Play {target_count} Pokemon minions"),
+        "deal_hero_damage" => format!("Deal {target_count} damage to enemy heroes"),
+        "clear_league_boss" => format!("Defeat {target_count} Pokemon League boss"),
+        "tower_win" => format!("Win {target_count} Battle Tower battles"),
+        "play_ranked" => format!("Complete {target_count} Ranked PvP match"),
         other => format!("Complete quest: {other} ({target_count})"),
     }
 }
 
-/// Ensures an account has active unclaimed daily repeatable quests seeded.
-pub fn ensure_daily_quests(
-    conn: &Connection,
+/// Ensures an account has 2 active unclaimed rotating gameplay challenge quests.
+pub fn ensure_challenge_quests<C: DbQuery>(
+    conn: &C,
     account_id: i64,
     now: i64,
-) -> Result<(), rusqlite::Error> {
+) -> Result<(), DbError> {
+    let existing = list_active_challenge_quests(conn, account_id)?;
+    let mut active_types: Vec<String> = existing.iter().map(|q| q.quest_type.clone()).collect();
+    if active_types.len() >= ACTIVE_CHALLENGE_QUEST_SLOTS {
+        return Ok(());
+    }
+    let mut rng = OsRng;
+    while active_types.len() < ACTIVE_CHALLENGE_QUEST_SLOTS {
+        let candidates: Vec<&(&str, i64, i64, i64)> = CHALLENGE_QUEST_POOL
+            .iter()
+            .filter(|(qt, _, _, _)| !active_types.iter().any(|a| a == qt))
+            .collect();
+        let chosen = if !candidates.is_empty() {
+            candidates[rng.gen_range(0..candidates.len())]
+        } else {
+            &CHALLENGE_QUEST_POOL[0]
+        };
+        conn.execute(
+            "INSERT INTO challenge_quests (
+                account_id, quest_type, target_count, progress, reward_gold, reward_dust,
+                completed, claimed, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, 0, ?4, ?5, 0, 0, ?6, ?6);",
+            db_params![account_id, chosen.0, chosen.1, chosen.2, chosen.3, now],
+        )?;
+        active_types.push(chosen.0.to_string());
+    }
+    Ok(())
+}
+
+/// Lists active (unclaimed) gameplay challenge quests for `account_id`.
+pub fn list_active_challenge_quests<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+) -> Result<Vec<QuestSummary>, DbError> {
+    conn.query_map(
+        "SELECT id, quest_type, target_count, progress, reward_gold, reward_dust, completed, claimed
+         FROM challenge_quests
+         WHERE account_id = ?1 AND claimed = 0
+         ORDER BY id ASC;",
+        db_params![account_id],
+        |row| {
+            let quest_type: String = row.get(1)?;
+            let target_count: i64 = row.get(2)?;
+            Ok(QuestSummary {
+                id: row.get(0)?,
+                description: quest_description(&quest_type, target_count),
+                quest_type,
+                target_count,
+                progress: row.get(3)?,
+                reward_gold: row.get(4)?,
+                reward_dust: row.get(5)?,
+                completed: row.get::<i64>(6)? != 0,
+                claimed: row.get::<i64>(7)? != 0,
+            })
+        },
+    )
+}
+
+/// Ensures an account has active unclaimed daily repeatable quests seeded.
+pub fn ensure_daily_quests<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+    now: i64,
+) -> Result<(), DbError> {
     let default_quests = [("play_matches", 3_i64), ("win_matches", 2_i64)];
 
     for (quest_type, target_count) in default_quests {
         let active_count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM quests
              WHERE account_id = ?1 AND quest_type = ?2 AND claimed = 0;",
-            params![account_id, quest_type],
+            db_params![account_id, quest_type],
             |row| row.get(0),
         )?;
         if active_count == 0 {
@@ -175,7 +345,7 @@ pub fn ensure_daily_quests(
                     account_id, quest_type, target_count, progress, reward_gold,
                     completed, claimed, created_at, updated_at
                 ) VALUES (?1, ?2, ?3, 0, ?4, 0, 0, ?5, ?5);",
-                params![
+                db_params![
                     account_id,
                     quest_type,
                     target_count,
@@ -189,61 +359,84 @@ pub fn ensure_daily_quests(
 }
 
 /// Lists active (unclaimed) quests for an account.
-pub fn list_active_quests(
-    conn: &Connection,
+pub fn list_active_quests<C: DbQuery>(
+    conn: &C,
     account_id: i64,
-) -> Result<Vec<QuestSummary>, rusqlite::Error> {
-    let mut stmt = conn.prepare(
+) -> Result<Vec<QuestSummary>, DbError> {
+    conn.query_map(
         "SELECT id, quest_type, target_count, progress, reward_gold, completed, claimed
          FROM quests
          WHERE account_id = ?1 AND claimed = 0
          ORDER BY id ASC;",
-    )?;
-    let rows = stmt.query_map(params![account_id], |row| {
-        let quest_type: String = row.get(1)?;
-        let target_count: i64 = row.get(2)?;
-        Ok(QuestSummary {
-            id: row.get(0)?,
-            description: quest_description(&quest_type, target_count),
-            quest_type,
-            target_count,
-            progress: row.get(3)?,
-            reward_gold: row.get(4)?,
-            completed: row.get::<_, i64>(5)? != 0,
-            claimed: row.get::<_, i64>(6)? != 0,
-        })
-    })?;
-    let mut out = Vec::new();
-    for r in rows {
-        out.push(r?);
-    }
-    Ok(out)
+        db_params![account_id],
+        |row| {
+            let quest_type: String = row.get(1)?;
+            let target_count: i64 = row.get(2)?;
+            Ok(QuestSummary {
+                id: row.get(0)?,
+                description: quest_description(&quest_type, target_count),
+                quest_type,
+                target_count,
+                progress: row.get(3)?,
+                reward_gold: row.get(4)?,
+                reward_dust: 0,
+                completed: row.get::<i64>(5)? != 0,
+                claimed: row.get::<i64>(6)? != 0,
+            })
+        },
+    )
 }
 
 fn match_mode_str(mode: MatchMode) -> &'static str {
     match mode {
         MatchMode::Ai => "ai",
         MatchMode::Pvp => "pvp",
+        MatchMode::League => "league",
+        MatchMode::Tower => "tower",
+        MatchMode::Ranked => "ranked",
+        MatchMode::Arena => "arena",
     }
 }
 
-fn settle_account_in_tx(
-    tx: &Connection,
+fn challenge_quest_delta(
+    quest_type: &str,
+    mode: MatchMode,
+    won: bool,
+    stats: MatchBattleStats,
+) -> i64 {
+    match quest_type {
+        "evolve_pokemon" => i64::from(stats.evolutions_performed),
+        "use_type_burst" => i64::from(stats.type_bursts_used),
+        "cast_spells" => i64::from(stats.spells_cast),
+        "play_minions" => i64::from(stats.minions_played),
+        "deal_hero_damage" => i64::from(stats.damage_dealt_to_hero.max(0)),
+        "clear_league_boss" => i64::from(mode == MatchMode::League && won),
+        "tower_win" => i64::from(mode == MatchMode::Tower && won),
+        "play_ranked" => i64::from(mode == MatchMode::Ranked),
+        _ => 0,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settle_account_in_tx<C: DbQuery>(
+    tx: &C,
     account_id: i64,
     mode: MatchMode,
     won: bool,
     turns_played: u32,
     duration_secs: u64,
+    battle_stats: MatchBattleStats,
     now: i64,
-) -> Result<MatchRewardSettlement, rusqlite::Error> {
+) -> Result<MatchRewardSettlement, DbError> {
     let eligible = is_reward_eligible(turns_played, duration_secs);
     ensure_daily_quests(tx, account_id, now)?;
+    ensure_challenge_quests(tx, account_id, now)?;
 
     if !eligible {
-        let balance: i64 = tx.query_row(
-            "SELECT gold FROM accounts WHERE id = ?1;",
-            params![account_id],
-            |row| row.get(0),
+        let (balance, dust_balance): (i64, i64) = tx.query_row(
+            "SELECT gold, dust FROM accounts WHERE id = ?1;",
+            db_params![account_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         return Ok(MatchRewardSettlement {
             eligible: false,
@@ -256,17 +449,26 @@ fn settle_account_in_tx(
             quest_gold: 0,
             total_gold_awarded: 0,
             new_gold_balance: balance,
+            match_dust: 0,
+            quest_dust: 0,
+            total_dust_awarded: 0,
+            new_dust_balance: dust_balance,
             completed_quests: Vec::new(),
             quest_updates: Vec::new(),
         });
     }
 
     let match_gold = base_match_reward(mode, won);
+    let match_dust = base_match_dust(mode, won);
     let active_quests = list_active_quests(tx, account_id)?;
+    let active_challenges = list_active_challenge_quests(tx, account_id)?;
 
     let mut quest_gold = 0_i64;
+    let mut quest_dust = 0_i64;
     let mut completed_quests = Vec::new();
     let mut quest_updates = Vec::new();
+    let mut completed_any_daily = false;
+    let mut completed_any_challenge = false;
 
     for mut q in active_quests {
         let delta = match q.quest_type.as_str() {
@@ -291,7 +493,7 @@ fn settle_account_in_tx(
             "UPDATE quests
              SET progress = ?1, completed = ?2, claimed = ?3, updated_at = ?4
              WHERE id = ?5;",
-            params![
+            db_params![
                 new_progress,
                 if now_completed { 1_i64 } else { 0_i64 },
                 if now_claimed { 1_i64 } else { 0_i64 },
@@ -306,26 +508,66 @@ fn settle_account_in_tx(
 
         if now_completed {
             quest_gold += q.reward_gold;
+            completed_any_daily = true;
             completed_quests.push(q.clone());
         }
         quest_updates.push(q);
     }
 
-    // Re-seed repeatable daily quests if any were completed & claimed.
-    if !completed_quests.is_empty() {
+    for mut q in active_challenges {
+        let delta = challenge_quest_delta(&q.quest_type, mode, won, battle_stats);
+        if delta == 0 {
+            continue;
+        }
+        let new_progress = (q.progress + delta).min(q.target_count);
+        let now_completed = new_progress >= q.target_count;
+        let now_claimed = now_completed;
+
+        tx.execute(
+            "UPDATE challenge_quests
+             SET progress = ?1, completed = ?2, claimed = ?3, updated_at = ?4
+             WHERE id = ?5;",
+            db_params![
+                new_progress,
+                if now_completed { 1_i64 } else { 0_i64 },
+                if now_claimed { 1_i64 } else { 0_i64 },
+                now,
+                q.id
+            ],
+        )?;
+
+        q.progress = new_progress;
+        q.completed = now_completed;
+        q.claimed = now_claimed;
+
+        if now_completed {
+            quest_gold += q.reward_gold;
+            quest_dust += q.reward_dust;
+            completed_any_challenge = true;
+            completed_quests.push(q.clone());
+        }
+        quest_updates.push(q);
+    }
+
+    // Re-seed repeatable daily quests and rotate fresh challenge quests immediately.
+    if completed_any_daily {
         ensure_daily_quests(tx, account_id, now)?;
+    }
+    if completed_any_challenge {
+        ensure_challenge_quests(tx, account_id, now)?;
     }
 
     let total_gold_awarded = match_gold + quest_gold;
+    let total_dust_awarded = match_dust + quest_dust;
     tx.execute(
-        "UPDATE accounts SET gold = gold + ?1 WHERE id = ?2;",
-        params![total_gold_awarded, account_id],
+        "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
+        db_params![total_gold_awarded, total_dust_awarded, account_id],
     )?;
 
-    let new_gold_balance: i64 = tx.query_row(
-        "SELECT gold FROM accounts WHERE id = ?1;",
-        params![account_id],
-        |row| row.get(0),
+    let (new_gold_balance, new_dust_balance): (i64, i64) = tx.query_row(
+        "SELECT gold, dust FROM accounts WHERE id = ?1;",
+        db_params![account_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
 
     Ok(MatchRewardSettlement {
@@ -339,6 +581,10 @@ fn settle_account_in_tx(
         quest_gold,
         total_gold_awarded,
         new_gold_balance,
+        match_dust,
+        quest_dust,
+        total_dust_awarded,
+        new_dust_balance,
         completed_quests,
         quest_updates,
     })
@@ -356,10 +602,33 @@ pub async fn settle_match_reward(
     turns_played: u32,
     duration_secs: u64,
 ) -> Result<MatchRewardSettlement, DbError> {
+    settle_match_reward_with_stats(
+        db,
+        account_id,
+        mode,
+        won,
+        turns_played,
+        duration_secs,
+        MatchBattleStats::default(),
+    )
+    .await
+}
+
+/// Like [`settle_match_reward`], additionally crediting rotating gameplay challenge quests
+/// from `battle_stats`.
+pub async fn settle_match_reward_with_stats(
+    db: &Db,
+    account_id: i64,
+    mode: MatchMode,
+    won: bool,
+    turns_played: u32,
+    duration_secs: u64,
+    battle_stats: MatchBattleStats,
+) -> Result<MatchRewardSettlement, DbError> {
     let now = unix_now_secs();
 
     db.call(move |conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = conn.transaction_immediate()?;
         let settlement = settle_account_in_tx(
             &tx,
             account_id,
@@ -367,6 +636,7 @@ pub async fn settle_match_reward(
             won,
             turns_played,
             duration_secs,
+            battle_stats,
             now,
         )?;
         tx.commit()?;
@@ -377,11 +647,6 @@ pub async fn settle_match_reward(
 
 /// Atomically and idempotently settles match rewards for all human participants of `match_id`
 /// in a single SQLite `IMMEDIATE` transaction.
-///
-/// - For PvP matches: settles BOTH `p1_account_id` and `p2_account_id` (winner + loser) once.
-/// - For AI matches: settles `p1_account_id` once (`p2_account_id` is `None`).
-/// - Keyed by `(match_id, account_id)` in `match_reward_settlements`, so repeated invocations
-///   with the same `match_id` return the cached settlement and NEVER double-credit gold or quests.
 #[allow(clippy::too_many_arguments)]
 pub async fn settle_match_rewards_idempotent(
     db: &Db,
@@ -394,20 +659,55 @@ pub async fn settle_match_rewards_idempotent(
     turns_played: u32,
     duration_secs: u64,
 ) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
+    settle_match_rewards_idempotent_with_stats(
+        db,
+        match_id,
+        mode,
+        battlefield,
+        p1_account_id,
+        p2_account_id,
+        winner_account_id,
+        turns_played,
+        duration_secs,
+        MatchBattleStats::default(),
+        MatchBattleStats::default(),
+    )
+    .await
+}
+
+/// Like [`settle_match_rewards_idempotent`], additionally passing per-seat `MatchBattleStats`.
+#[allow(clippy::too_many_arguments)]
+pub async fn settle_match_rewards_idempotent_with_stats(
+    db: &Db,
+    match_id: &str,
+    mode: MatchMode,
+    battlefield: &str,
+    p1_account_id: i64,
+    p2_account_id: Option<i64>,
+    winner_account_id: Option<i64>,
+    turns_played: u32,
+    duration_secs: u64,
+    p1_stats: MatchBattleStats,
+    p2_stats: MatchBattleStats,
+) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
     let now = unix_now_secs();
     let match_id = match_id.to_string();
     let battlefield = battlefield.to_string();
     let mode_str = match_mode_str(mode).to_string();
 
-    let mut participants = vec![(p1_account_id, winner_account_id == Some(p1_account_id))];
+    let mut participants = vec![(
+        p1_account_id,
+        winner_account_id == Some(p1_account_id),
+        p1_stats,
+    )];
     if let Some(p2_id) = p2_account_id {
         if p2_id != p1_account_id {
-            participants.push((p2_id, winner_account_id == Some(p2_id)));
+            participants.push((p2_id, winner_account_id == Some(p2_id), p2_stats));
         }
     }
 
     db.call(move |conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = conn.transaction_immediate()?;
 
         tx.execute(
             "INSERT INTO matches (
@@ -420,7 +720,7 @@ pub async fn settle_match_rewards_idempotent(
                 duration_secs = excluded.duration_secs,
                 status = 'finished',
                 finished_at = excluded.finished_at;",
-            params![
+            db_params![
                 match_id,
                 mode_str,
                 p1_account_id,
@@ -435,26 +735,20 @@ pub async fn settle_match_rewards_idempotent(
 
         let mut results = HashMap::with_capacity(participants.len());
 
-        for (account_id, won) in participants {
+        for (account_id, won, stats) in participants {
             let existing_json: Option<String> = tx
                 .query_row(
                     "SELECT settlement_json
                      FROM match_reward_settlements
                      WHERE match_id = ?1 AND account_id = ?2;",
-                    params![match_id, account_id],
+                    db_params![match_id, account_id],
                     |row| row.get(0),
                 )
                 .optional()?;
 
             if let Some(raw) = existing_json {
-                let cached: MatchRewardSettlement =
-                    serde_json::from_str(&raw).map_err(|err| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            0,
-                            rusqlite::types::Type::Text,
-                            Box::new(err),
-                        )
-                    })?;
+                let cached: MatchRewardSettlement = serde_json::from_str(&raw)
+                    .map_err(|err| DbError::Serialization(err.to_string()))?;
                 results.insert(account_id, cached);
                 continue;
             }
@@ -466,12 +760,12 @@ pub async fn settle_match_rewards_idempotent(
                 won,
                 turns_played,
                 duration_secs,
+                stats,
                 now,
             )?;
 
-            let settlement_json = serde_json::to_string(&settlement).map_err(|err| {
-                rusqlite::Error::ToSqlConversionFailure(Box::new(err))
-            })?;
+            let settlement_json = serde_json::to_string(&settlement)
+                .map_err(|err| DbError::Serialization(err.to_string()))?;
 
             tx.execute(
                 "INSERT INTO match_reward_settlements (
@@ -479,7 +773,7 @@ pub async fn settle_match_rewards_idempotent(
                     eligible, match_gold, quest_gold, total_gold_awarded,
                     new_gold_balance, settlement_json, settled_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);",
-                params![
+                db_params![
                     match_id,
                     account_id,
                     mode_str,
@@ -517,30 +811,105 @@ pub async fn economy_status_handler(
     let status = state
         .db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
             ensure_daily_quests(&tx, account_id, now)?;
+            ensure_challenge_quests(&tx, account_id, now)?;
 
-            let (gold, welcome_packs_remaining, pity_counter): (i64, i64, i64) = tx.query_row(
-                "SELECT gold, welcome_packs_remaining, pity_counter
-                 FROM accounts
-                 WHERE id = ?1;",
-                params![account_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
+            let (gold, dust, welcome_packs_remaining, pity_counter): (i64, i64, i64, i64) = tx
+                .query_row(
+                    "SELECT gold, dust, welcome_packs_remaining, pity_counter
+                     FROM accounts
+                     WHERE id = ?1;",
+                    db_params![account_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )?;
             let quests = list_active_quests(&tx, account_id)?;
+            let challenge_quests = list_active_challenge_quests(&tx, account_id)?;
+            let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
             tx.commit()?;
 
             Ok(EconomyStatusResponse {
                 gold,
+                dust,
                 welcome_packs_remaining,
                 pity_counter,
                 pity_threshold: LEGENDARY_PITY_THRESHOLD,
                 pack_cost_gold: PACK_COST_GOLD,
+                class_pack_cost_gold: CLASS_PACK_COST_GOLD,
+                class_pack_tickets,
                 quests,
+                challenge_quests,
             })
         })
         .await
         .map_err(|_| EconomyError::Internal)?;
 
     Ok(Json(status))
+}
+
+/// `POST /api/economy/quests/reroll` (authenticated): swaps an unclaimed challenge quest
+/// for a different quest from the rotating pool so gameplay stays fresh.
+pub async fn reroll_quest_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<RerollQuestRequest>,
+) -> Result<Json<RerollQuestResponse>, EconomyError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let account_id = account.id;
+    let quest_id = payload.quest_id;
+    let now = unix_now_secs();
+
+    let res: Result<Result<Vec<QuestSummary>, EconomyError>, _> = state
+        .db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+            let active = list_active_challenge_quests(&tx, account_id)?;
+            let Some(target) = active.iter().find(|q| q.id == quest_id) else {
+                return Ok(Err(EconomyError::QuestNotFound));
+            };
+            let excluded: Vec<String> = active.iter().map(|q| q.quest_type.clone()).collect();
+            let candidates: Vec<&(&str, i64, i64, i64)> = CHALLENGE_QUEST_POOL
+                .iter()
+                .filter(|(qt, _, _, _)| !excluded.iter().any(|e| e == qt))
+                .collect();
+            let mut rng = OsRng;
+            let replacement = if !candidates.is_empty() {
+                candidates[rng.gen_range(0..candidates.len())]
+            } else {
+                CHALLENGE_QUEST_POOL
+                    .iter()
+                    .find(|(qt, _, _, _)| *qt != target.quest_type)
+                    .unwrap_or(&CHALLENGE_QUEST_POOL[0])
+            };
+
+            tx.execute(
+                "UPDATE challenge_quests
+                 SET quest_type = ?1, target_count = ?2, progress = 0,
+                     reward_gold = ?3, reward_dust = ?4, completed = 0, claimed = 0, updated_at = ?5
+                 WHERE id = ?6 AND account_id = ?7;",
+                db_params![
+                    replacement.0,
+                    replacement.1,
+                    replacement.2,
+                    replacement.3,
+                    now,
+                    quest_id,
+                    account_id
+                ],
+            )?;
+            tx.execute(
+                "UPDATE accounts SET last_quest_reroll_at = ?1 WHERE id = ?2;",
+                db_params![now, account_id],
+            )?;
+            let updated = list_active_challenge_quests(&tx, account_id)?;
+            tx.commit()?;
+            Ok(Ok(updated))
+        })
+        .await;
+
+    match res {
+        Ok(Ok(challenge_quests)) => Ok(Json(RerollQuestResponse { challenge_quests })),
+        Ok(Err(err)) => Err(err),
+        Err(_) => Err(EconomyError::Internal),
+    }
 }

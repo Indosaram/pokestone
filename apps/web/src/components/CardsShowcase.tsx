@@ -313,22 +313,22 @@ export const CardsShowcase: React.FC = () => {
   return (
     <div
       data-testid="cards-showcase"
-      className="hs-tavern-table relative flex h-screen w-screen flex-col justify-between overflow-hidden px-5 py-2.5 text-[#f9ebd0]"
+      className="pk-hall relative !h-screen flex h-screen w-screen flex-col justify-between overflow-hidden px-5 py-2.5 text-[#f9ebd0]"
     >
       {/* Top Carved Bronze Header Bar */}
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between rounded-xl border-2 border-[#b88f4a] bg-[#2e1b0d]/90 px-4 py-1.5 shadow-[0_6px_16px_rgba(14,7,2,0.65)]">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-1 py-1">
         <div className="flex items-center gap-3">
-          <span className="rounded-md border border-[#e6be6c] bg-[#6e3b14] px-2.5 py-0.5 font-serif text-xs font-bold uppercase tracking-wider text-[#fff2c2]">
-            Pokestone · Tavern Card Anatomy
+          <span className="shrink-0 text-[15px] text-[#ffe6b4]">
+            Pokestone · Pokémon Center Card Anatomy
           </span>
-          <h1 className="font-serif text-base font-bold tracking-wide text-[#fff7e2]">
+          <h1 className="pk-title text-[20px] leading-tight">
             Normal &amp; Golden (Shiny) Cards · Sculpted Tokens · 2-Charge Type Burst
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-3 text-[15px]">
           <span
             data-testid="showcase-status"
-            className="max-w-md truncate font-serif text-[#ead6b0]"
+            className="max-w-md truncate text-[#ffe6b4]"
           >
             {statusNote}
           </span>
@@ -340,7 +340,7 @@ export const CardsShowcase: React.FC = () => {
               setTypeBurstActive(false);
               setStatusNote('Type Burst charges restored to 2/2.');
             }}
-            className="rounded border border-[#c7a158] bg-[#4f3117] px-2.5 py-1 font-serif text-[11px] font-bold text-[#fcebc8] hover:bg-[#664020]"
+            className="pk-btn pk-btn--stone pk-btn--small shrink-0"
           >
             Reset Charges
           </button>
@@ -349,7 +349,7 @@ export const CardsShowcase: React.FC = () => {
 
       {/* Center 16:9 Hearthstone Sculpted Board Felt */}
       <main className="mx-auto my-1.5 flex w-full max-w-6xl flex-1 items-center justify-between gap-4">
-        <div className="hs-board-felt relative flex h-full w-full flex-col justify-between rounded-[24px] border-[4px] border-[#8c6430] px-8 py-2.5">
+        <div className="pk-wood relative flex h-full w-full flex-col justify-between px-8 py-2.5">
           {/* Enemy Minion Row */}
           <section
             aria-label="Enemy Battlefield"
@@ -385,7 +385,7 @@ export const CardsShowcase: React.FC = () => {
           {/* Carved Board Midline Divider */}
           <div className="mx-auto flex w-4/5 items-center gap-3 opacity-70">
             <div className="h-[2px] flex-1 bg-gradient-to-r from-transparent via-[#6e4c23] to-transparent" />
-            <span className="font-serif text-[11px] font-bold uppercase tracking-[0.2em] text-[#593a17]">
+            <span className="pk-title text-[16px]">
               Active Striker: {activeAttacker.name} ({activeAttacker.pokemonType} ·{' '}
               {activeAttacker.attack} ATK)
             </span>
@@ -438,7 +438,7 @@ export const CardsShowcase: React.FC = () => {
                   }
                   setStatusNote(`Consumed 1 Type Burst charge (${next}/2 remaining).`);
                 }}
-                className="rounded-md border border-[#b58c49] bg-[#4a2d15] px-2.5 py-1 font-serif text-[11px] font-bold text-[#f7e3bd] shadow hover:bg-[#5e3a1b] disabled:cursor-not-allowed disabled:opacity-45"
+                className="pk-btn pk-btn--stone pk-btn--small"
               >
                 Spend 1 Charge (Test)
               </button>

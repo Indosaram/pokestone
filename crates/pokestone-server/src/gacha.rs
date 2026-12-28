@@ -9,6 +9,7 @@
 //!   with zero second debit.
 //! - Hearthstone rarity rules: 5 cards per pack, >= 1 Rare+, 40-pack Legendary pity timer persisted
 //!   per account, independent per-card Golden/Shiny probability.
+//! - Every rolled rarity gives a card still below its deck cap while one exists.
 //! - Excess copies beyond deck cap per finish (non-Legendary > 2, Legendary > 1) auto-refund coins
 //!   (Common 5, Rare 15, Epic 40, Legendary 100; Golden 2x) atomically.
 //! - Zero IAP, zero monetization, zero direct card-buy endpoints.
@@ -26,7 +27,8 @@ use pokestone_core::{
     CardDatabase, CardEntry, CardFinish, DeckEntry, HeroClass, OwnedCollection, Rarity, DECK_SIZE,
 };
 use rand::{rngs::OsRng, Rng};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use crate::db::{DbError, DbQuery, OptionalExt};
+use crate::db_params;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
@@ -35,6 +37,10 @@ use crate::AppState;
 
 /// Cost in gameplay-earned coins for one standard gacha pack.
 pub const PACK_COST_GOLD: i64 = 100;
+/// Cost in gameplay-earned coins for one class-focused gacha pack.
+pub const CLASS_PACK_COST_GOLD: i64 = 120;
+/// Base Pocket Dust granted by every opened pack (in addition to duplicate bonus dust).
+pub const BASE_PACK_DUST: i64 = 10;
 /// Number of cards yielded per pack.
 pub const CARDS_PER_PACK: usize = 5;
 /// Guaranteed Legendary on the 40th pack without a Legendary.
@@ -49,6 +55,7 @@ pub enum PackType {
     Welcome,
     #[default]
     Standard,
+    Class,
 }
 
 impl PackType {
@@ -56,12 +63,14 @@ impl PackType {
         match self {
             Self::Welcome => "welcome",
             Self::Standard => "standard",
+            Self::Class => "class",
         }
     }
 
     pub fn from_db_str(raw: &str) -> Self {
         match raw {
             "welcome" => Self::Welcome,
+            "class" => Self::Class,
             _ => Self::Standard,
         }
     }
@@ -73,6 +82,8 @@ pub struct OpenPackRequest {
     #[serde(default)]
     pub pack_type: PackType,
     pub idempotency_key: String,
+    #[serde(default)]
+    pub hero_class: Option<String>,
 }
 
 /// Request payload for `POST /api/gacha/open-welcome`.
@@ -103,8 +114,35 @@ pub struct OpenPackResponse {
     pub gold_spent: i64,
     pub gold_refunded: i64,
     pub gold_balance: i64,
+    #[serde(default)]
+    pub dust_earned: i64,
+    #[serde(default)]
+    pub dust_balance: i64,
     pub welcome_packs_remaining: i64,
     pub pity_counter: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_class: Option<String>,
+    #[serde(default)]
+    pub free_class_pack_used: bool,
+}
+
+/// Request payload for `POST /api/collection/craft` (gameplay-earned Pocket Dust crafting).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CraftCardRequest {
+    pub card_id: String,
+    #[serde(default)]
+    pub finish: String,
+}
+
+/// Response payload for `POST /api/collection/craft`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CraftCardResponse {
+    pub card_id: String,
+    pub finish: String,
+    pub dust_spent: i64,
+    pub dust_balance: i64,
+    pub normal_count: usize,
+    pub golden_count: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,14 +151,18 @@ struct ErrorBody {
     message: String,
 }
 
-/// HTTP/domain error type for gacha operations.
+/// HTTP/domain error type for gacha and crafting operations.
 pub enum GachaError {
     Auth(AuthError),
     InvalidIdempotencyKey,
     InsufficientGold,
+    InsufficientDust,
     NoWelcomePacksRemaining,
     AccountNotFound,
     InvalidStarterClass,
+    InvalidHeroClass,
+    CardNotCraftable,
+    CopyCapReached,
     Internal,
 }
 
@@ -130,9 +172,13 @@ impl std::fmt::Debug for GachaError {
             Self::Auth(_) => f.write_str("GachaError::Auth"),
             Self::InvalidIdempotencyKey => f.write_str("GachaError::InvalidIdempotencyKey"),
             Self::InsufficientGold => f.write_str("GachaError::InsufficientGold"),
+            Self::InsufficientDust => f.write_str("GachaError::InsufficientDust"),
             Self::NoWelcomePacksRemaining => f.write_str("GachaError::NoWelcomePacksRemaining"),
             Self::AccountNotFound => f.write_str("GachaError::AccountNotFound"),
             Self::InvalidStarterClass => f.write_str("GachaError::InvalidStarterClass"),
+            Self::InvalidHeroClass => f.write_str("GachaError::InvalidHeroClass"),
+            Self::CardNotCraftable => f.write_str("GachaError::CardNotCraftable"),
+            Self::CopyCapReached => f.write_str("GachaError::CopyCapReached"),
             Self::Internal => f.write_str("GachaError::Internal"),
         }
     }
@@ -165,6 +211,14 @@ impl IntoResponse for GachaError {
                 }),
             )
                 .into_response(),
+            Self::InsufficientDust => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "insufficient_dust",
+                    message: "Not enough Pocket Dust to craft this card.".to_string(),
+                }),
+            )
+                .into_response(),
             Self::NoWelcomePacksRemaining => (
                 StatusCode::BAD_REQUEST,
                 Json(ErrorBody {
@@ -178,6 +232,32 @@ impl IntoResponse for GachaError {
                 Json(ErrorBody {
                     error: "account_not_found",
                     message: "Account not found.".to_string(),
+                }),
+            )
+                .into_response(),
+            Self::InvalidHeroClass => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "invalid_hero_class",
+                    message: "Hero class must be one of the 9 playable Pokemon classes."
+                        .to_string(),
+                }),
+            )
+                .into_response(),
+            Self::CardNotCraftable => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "card_not_craftable",
+                    message: "Only collectible cards can be crafted.".to_string(),
+                }),
+            )
+                .into_response(),
+            Self::CopyCapReached => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "copy_cap_reached",
+                    message: "You already own the maximum playable copies of this card finish."
+                        .to_string(),
                 }),
             )
                 .into_response(),
@@ -237,6 +317,75 @@ pub const fn duplicate_refund_gold(rarity: Rarity, finish: CardFinish) -> i64 {
         CardFinish::Normal => base,
         CardFinish::Golden => base * 2,
     }
+}
+
+/// Returns bonus Pocket Dust granted alongside coin refunds when pulling an excess duplicate copy.
+pub const fn duplicate_bonus_dust(rarity: Rarity, finish: CardFinish) -> i64 {
+    let base = match rarity {
+        Rarity::Common => 10,
+        Rarity::Rare => 25,
+        Rarity::Epic => 80,
+        Rarity::Legendary => 250,
+    };
+    match finish {
+        CardFinish::Normal => base,
+        CardFinish::Golden => base * 2,
+    }
+}
+
+/// Returns the Pocket Dust crafting cost for a collectible card finish.
+pub const fn craft_cost_dust(rarity: Rarity, finish: CardFinish) -> i64 {
+    match (rarity, finish) {
+        (Rarity::Common, CardFinish::Normal) => 40,
+        (Rarity::Rare, CardFinish::Normal) => 100,
+        (Rarity::Epic, CardFinish::Normal) => 300,
+        (Rarity::Legendary, CardFinish::Normal) => 800,
+        (Rarity::Common, CardFinish::Golden) => 160,
+        (Rarity::Rare, CardFinish::Golden) => 400,
+        (Rarity::Epic, CardFinish::Golden) => 1200,
+        (Rarity::Legendary, CardFinish::Golden) => 2400,
+    }
+}
+
+/// Grants `count` free class-pack tickets to `account_id` inside an active transaction.
+pub fn grant_class_pack_ticket<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+    hero_class_slug: &str,
+    count: i64,
+    now: i64,
+) -> Result<(), DbError> {
+    if count <= 0 {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO account_class_packs (account_id, hero_class, count, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(account_id, hero_class) DO UPDATE SET
+            count = account_class_packs.count + excluded.count,
+            updated_at = excluded.updated_at;",
+        db_params![account_id, hero_class_slug, count, now],
+    )?;
+    Ok(())
+}
+
+/// Lists all positive free class-pack ticket balances for `account_id`.
+pub fn list_class_pack_tickets<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+) -> Result<HashMap<String, i64>, DbError> {
+    let rows = conn.query_map(
+        "SELECT hero_class, count
+         FROM account_class_packs
+         WHERE account_id = ?1 AND count > 0;",
+        db_params![account_id],
+        |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
+    )?;
+    let mut map = HashMap::new();
+    for (slug, count) in rows {
+        map.insert(slug, count);
+    }
+    Ok(map)
 }
 
 fn unix_now_secs() -> i64 {
@@ -300,25 +449,25 @@ fn count_legal_deck_slots(
 }
 
 /// Loads an account's owned Normal and Golden counts into [`OwnedCollection`].
-pub fn load_owned_collection(
-    conn: &Connection,
+pub fn load_owned_collection<C: DbQuery>(
+    conn: &C,
     account_id: i64,
-) -> Result<OwnedCollection, rusqlite::Error> {
-    let mut stmt = conn.prepare(
+) -> Result<OwnedCollection, DbError> {
+    let rows = conn.query_map(
         "SELECT card_id, normal_count, golden_count
          FROM collection
          WHERE account_id = ?1;",
+        db_params![account_id],
+        |row| {
+            Ok((
+                row.get::<String>(0)?,
+                row.get::<i64>(1)?,
+                row.get::<i64>(2)?,
+            ))
+        },
     )?;
-    let rows = stmt.query_map(params![account_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-        ))
-    })?;
     let mut collection = OwnedCollection::new();
-    for row in rows {
-        let (card_id, normal_count, golden_count) = row?;
+    for (card_id, normal_count, golden_count) in rows {
         if normal_count > 0 {
             collection.set(card_id.clone(), CardFinish::Normal, normal_count as usize);
         }
@@ -376,19 +525,19 @@ pub fn build_legal_starter_deck(
 fn roll_pack_cards<R: Rng>(
     rng: &mut R,
     pack_type: PackType,
-    starter_class: HeroClass,
+    focus_class: HeroClass,
     pity_counter: i64,
     owned: &mut HashMap<String, (usize, usize)>,
-) -> (Vec<PulledCard>, i64, i64) {
+) -> (Vec<PulledCard>, i64, i64, i64) {
     let card_db = CardDatabase::standard_core();
 
-    let starter_pool: Vec<&CardEntry> = card_db
+    let class_pool: Vec<&CardEntry> = card_db
         .collectible_cards()
-        .filter(|c| c.def.class == Some(starter_class) || c.def.class.is_none())
+        .filter(|c| c.def.class == Some(focus_class) || c.def.class.is_none())
         .collect();
 
     let pool: Vec<&CardEntry> = match pack_type {
-        PackType::Welcome => starter_pool.clone(),
+        PackType::Welcome | PackType::Class => class_pool.clone(),
         PackType::Standard => card_db.collectible_cards().collect(),
     };
 
@@ -416,13 +565,14 @@ fn roll_pack_cards<R: Rng>(
     }
 
     let mut legal_deck_slots = if pack_type == PackType::Welcome {
-        count_legal_deck_slots(&starter_pool, owned)
+        count_legal_deck_slots(&class_pool, owned)
     } else {
         DECK_SIZE
     };
 
     let mut pulled_cards = Vec::with_capacity(CARDS_PER_PACK);
     let mut total_refund = 0_i64;
+    let mut total_dust = BASE_PACK_DUST;
     let mut pulled_legendary = false;
 
     for (slot_idx, desired_rarity) in rarities.into_iter().enumerate() {
@@ -490,7 +640,18 @@ fn roll_pack_cards<R: Rng>(
                 .copied()
                 .filter(|c| c.def.rarity == desired_rarity)
                 .collect();
-            if !by_rarity.is_empty() {
+            // Cards the account cannot yet put in a deck at full copies come before duplicates.
+            let still_missing: Vec<&CardEntry> = by_rarity
+                .iter()
+                .copied()
+                .filter(|c| {
+                    let (n, g) = owned.get(&c.def.id).copied().unwrap_or((0, 0));
+                    n + g < c.def.rarity.max_copies_in_deck()
+                })
+                .collect();
+            if !still_missing.is_empty() {
+                still_missing[rng.gen_range(0..still_missing.len())]
+            } else if !by_rarity.is_empty() {
                 by_rarity[rng.gen_range(0..by_rarity.len())]
             } else {
                 pool[rng.gen_range(0..pool.len())]
@@ -520,6 +681,7 @@ fn roll_pack_cards<R: Rng>(
         } else {
             let refund = duplicate_refund_gold(actual_rarity, finish);
             total_refund += refund;
+            total_dust += duplicate_bonus_dust(actual_rarity, finish);
             (true, refund)
         };
 
@@ -540,7 +702,7 @@ fn roll_pack_cards<R: Rng>(
         pity_counter + 1
     };
 
-    (pulled_cards, total_refund, new_pity_counter)
+    (pulled_cards, total_refund, total_dust, new_pity_counter)
 }
 
 /// Atomically opens a gacha pack (`Welcome` or `Standard`) for `account_id` inside a
@@ -551,12 +713,35 @@ pub async fn open_pack_for_account(
     pack_type: PackType,
     idempotency_key: String,
 ) -> Result<OpenPackResponse, GachaError> {
+    open_pack_for_account_with_class(db, account_id, pack_type, None, idempotency_key).await
+}
+
+/// Atomically opens a gacha pack (`Welcome`, `Standard`, or `Class`) for `account_id` inside a
+/// `BEGIN IMMEDIATE` SQLite transaction with full idempotency, free class-pack ticket priority,
+/// Pocket Dust credit, and duplicate auto-refunds.
+pub async fn open_pack_for_account_with_class(
+    db: &Db,
+    account_id: i64,
+    pack_type: PackType,
+    hero_class_raw: Option<String>,
+    idempotency_key: String,
+) -> Result<OpenPackResponse, GachaError> {
     let key = validate_idempotency_key(&idempotency_key).ok_or(GachaError::InvalidIdempotencyKey)?;
+    let requested_class = match pack_type {
+        PackType::Class => {
+            let slug = hero_class_raw
+                .as_deref()
+                .ok_or(GachaError::InvalidHeroClass)?;
+            let hc = starter_class_to_hero_class(slug).ok_or(GachaError::InvalidHeroClass)?;
+            Some(hc)
+        }
+        _ => None,
+    };
     let now = unix_now_secs();
 
     let result: Result<Result<OpenPackResponse, GachaError>, _> = db
         .call(move |conn| {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = conn.transaction_immediate()?;
 
             // 1. Check idempotency cache first (replays stored pack result with zero second debit).
             let cached: Option<(String, i64, i64, String)> = tx
@@ -564,7 +749,7 @@ pub async fn open_pack_for_account(
                     "SELECT pack_type, gold_spent, gold_refunded, cards_json
                      FROM pack_openings
                      WHERE account_id = ?1 AND idempotency_key = ?2;",
-                    params![account_id, key],
+                    db_params![account_id, key],
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?;
@@ -574,46 +759,62 @@ pub async fn open_pack_for_account(
                     Ok(c) => c,
                     Err(_) => return Ok(Err(GachaError::Internal)),
                 };
-                let balances: Option<(i64, i64, i64)> = tx
+                let balances: Option<(i64, i64, i64, i64)> = tx
                     .query_row(
-                        "SELECT gold, welcome_packs_remaining, pity_counter
+                        "SELECT gold, dust, welcome_packs_remaining, pity_counter
                          FROM accounts
                          WHERE id = ?1;",
-                        params![account_id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        db_params![account_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                     )
                     .optional()?;
-                let Some((gold_balance, welcome_packs_remaining, pity_counter)) = balances else {
+                let Some((gold_balance, dust_balance, welcome_packs_remaining, pity_counter)) =
+                    balances
+                else {
                     return Ok(Err(GachaError::AccountNotFound));
                 };
+                let replay_dust = BASE_PACK_DUST
+                    + cards
+                        .iter()
+                        .filter(|c| c.is_duplicate_refund)
+                        .map(|c| duplicate_bonus_dust(c.rarity, c.finish))
+                        .sum::<i64>();
+                let parsed_type = PackType::from_db_str(&stored_pack_type);
+                let target_class = requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string());
+                let free_class_pack_used = parsed_type == PackType::Class && gold_spent == 0;
                 tx.commit()?;
                 return Ok(Ok(OpenPackResponse {
-                    pack_type: PackType::from_db_str(&stored_pack_type),
+                    pack_type: parsed_type,
                     idempotency_key: key,
                     idempotent_replay: true,
                     cards,
                     gold_spent,
                     gold_refunded,
                     gold_balance,
+                    dust_earned: replay_dust,
+                    dust_balance,
                     welcome_packs_remaining,
                     pity_counter,
+                    target_class,
+                    free_class_pack_used,
                 }));
             }
 
-            // 2. Atomic debit inside BEGIN IMMEDIATE.
+            // 2. Atomic debit inside authoritative transaction.
+            let mut free_class_pack_used = false;
             let gold_spent = match pack_type {
                 PackType::Standard => {
                     let updated = tx.execute(
                         "UPDATE accounts
                          SET gold = gold - ?1
                          WHERE id = ?2 AND gold >= ?1;",
-                        params![PACK_COST_GOLD, account_id],
+                        db_params![PACK_COST_GOLD, account_id],
                     )?;
                     if updated == 0 {
                         let exists: bool = tx
                             .query_row(
                                 "SELECT 1 FROM accounts WHERE id = ?1;",
-                                params![account_id],
+                                db_params![account_id],
                                 |_| Ok(true),
                             )
                             .optional()?
@@ -630,13 +831,13 @@ pub async fn open_pack_for_account(
                         "UPDATE accounts
                          SET welcome_packs_remaining = welcome_packs_remaining - 1
                          WHERE id = ?1 AND welcome_packs_remaining >= 1;",
-                        params![account_id],
+                        db_params![account_id],
                     )?;
                     if updated == 0 {
                         let exists: bool = tx
                             .query_row(
                                 "SELECT 1 FROM accounts WHERE id = ?1;",
-                                params![account_id],
+                                db_params![account_id],
                                 |_| Ok(true),
                             )
                             .optional()?
@@ -648,43 +849,77 @@ pub async fn open_pack_for_account(
                     }
                     0
                 }
+                PackType::Class => {
+                    let slug = hero_class_to_starter_slug(requested_class.expect("validated class"));
+                    let ticket_used = tx.execute(
+                        "UPDATE account_class_packs
+                         SET count = count - 1, updated_at = ?3
+                         WHERE account_id = ?1 AND hero_class = ?2 AND count >= 1;",
+                        db_params![account_id, slug, now],
+                    )?;
+                    if ticket_used > 0 {
+                        free_class_pack_used = true;
+                        0
+                    } else {
+                        let updated = tx.execute(
+                            "UPDATE accounts
+                             SET gold = gold - ?1
+                             WHERE id = ?2 AND gold >= ?1;",
+                            db_params![CLASS_PACK_COST_GOLD, account_id],
+                        )?;
+                        if updated == 0 {
+                            let exists: bool = tx
+                                .query_row(
+                                    "SELECT 1 FROM accounts WHERE id = ?1;",
+                                    db_params![account_id],
+                                    |_| Ok(true),
+                                )
+                                .optional()?
+                                .unwrap_or(false);
+                            if !exists {
+                                return Ok(Err(GachaError::AccountNotFound));
+                            }
+                            return Ok(Err(GachaError::InsufficientGold));
+                        }
+                        CLASS_PACK_COST_GOLD
+                    }
+                }
             };
 
             // 3. Load account starter class and pity counter.
             let (starter_slug, pity_counter): (String, i64) = tx.query_row(
                 "SELECT starter_class, pity_counter FROM accounts WHERE id = ?1;",
-                params![account_id],
+                db_params![account_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             let Some(starter_class) = starter_class_to_hero_class(&starter_slug) else {
                 return Ok(Err(GachaError::InvalidStarterClass));
             };
+            let focus_class = requested_class.unwrap_or(starter_class);
 
             // 4. Load current owned collection counts.
             let mut owned_map: HashMap<String, (usize, usize)> = HashMap::new();
-            {
-                let mut stmt = tx.prepare(
-                    "SELECT card_id, normal_count, golden_count
-                     FROM collection
-                     WHERE account_id = ?1;",
-                )?;
-                let rows = stmt.query_map(params![account_id], |row| {
+            let coll_rows = tx.query_map(
+                "SELECT card_id, normal_count, golden_count
+                 FROM collection
+                 WHERE account_id = ?1;",
+                db_params![account_id],
+                |row| {
                     Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)? as usize,
-                        row.get::<_, i64>(2)? as usize,
+                        row.get::<String>(0)?,
+                        row.get::<i64>(1)? as usize,
+                        row.get::<i64>(2)? as usize,
                     ))
-                })?;
-                for row in rows {
-                    let (card_id, n, g) = row?;
-                    owned_map.insert(card_id, (n, g));
-                }
+                },
+            )?;
+            for (card_id, n, g) in coll_rows {
+                owned_map.insert(card_id, (n, g));
             }
 
-            // 5. Roll 5 cards with HS rarity rules, pity timer, and duplicate protection/refunds.
+            // 5. Roll 5 cards with HS rarity rules, pity timer, Pocket Dust, and duplicate protection/refunds.
             let mut rng = OsRng;
-            let (pulled_cards, gold_refunded, new_pity_counter) =
-                roll_pack_cards(&mut rng, pack_type, starter_class, pity_counter, &mut owned_map);
+            let (pulled_cards, gold_refunded, dust_earned, new_pity_counter) =
+                roll_pack_cards(&mut rng, pack_type, focus_class, pity_counter, &mut owned_map);
 
             // 6. Persist newly acquired non-refunded cards into collection.
             for card in &pulled_cards {
@@ -697,20 +932,20 @@ pub async fn open_pack_for_account(
                         "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
                          VALUES (?1, ?2, ?3, ?4, ?5)
                          ON CONFLICT(account_id, card_id) DO UPDATE SET
-                             normal_count = normal_count + excluded.normal_count,
-                             golden_count = golden_count + excluded.golden_count,
+                             normal_count = collection.normal_count + excluded.normal_count,
+                             golden_count = collection.golden_count + excluded.golden_count,
                              updated_at = excluded.updated_at;",
-                        params![account_id, card.card_id, n_delta, g_delta, now],
+                        db_params![account_id, card.card_id, n_delta, g_delta, now],
                     )?;
                 }
             }
 
-            // 7. Credit any duplicate auto-refund and update pity_counter atomically.
+            // 7. Credit any duplicate auto-refund + Pocket Dust and update pity_counter atomically.
             tx.execute(
                 "UPDATE accounts
-                 SET gold = gold + ?1, pity_counter = ?2
-                 WHERE id = ?3;",
-                params![gold_refunded, new_pity_counter, account_id],
+                 SET gold = gold + ?1, dust = dust + ?2, pity_counter = ?3
+                 WHERE id = ?4;",
+                db_params![gold_refunded, dust_earned, new_pity_counter, account_id],
             )?;
 
             // 8. Record pack opening for idempotency and audit trail.
@@ -722,7 +957,7 @@ pub async fn open_pack_for_account(
                 "INSERT INTO pack_openings (
                     account_id, idempotency_key, pack_type, gold_spent, gold_refunded, cards_json, created_at
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);",
-                params![
+                db_params![
                     account_id,
                     key,
                     pack_type.as_str(),
@@ -733,12 +968,12 @@ pub async fn open_pack_for_account(
                 ],
             )?;
 
-            let (gold_balance, welcome_packs_remaining, final_pity): (i64, i64, i64) = tx.query_row(
-                "SELECT gold, welcome_packs_remaining, pity_counter
+            let (gold_balance, dust_balance, welcome_packs_remaining, final_pity): (i64, i64, i64, i64) = tx.query_row(
+                "SELECT gold, dust, welcome_packs_remaining, pity_counter
                  FROM accounts
                  WHERE id = ?1;",
-                params![account_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                db_params![account_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
 
             tx.commit()?;
@@ -751,8 +986,12 @@ pub async fn open_pack_for_account(
                 gold_spent,
                 gold_refunded,
                 gold_balance,
+                dust_earned,
+                dust_balance,
                 welcome_packs_remaining,
                 pity_counter: final_pity,
+                target_class: requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string()),
+                free_class_pack_used,
             }))
         })
         .await;
@@ -770,10 +1009,11 @@ pub async fn open_pack_handler(
     Json(payload): Json<OpenPackRequest>,
 ) -> Result<Json<OpenPackResponse>, GachaError> {
     let account = authenticate_bearer(&state, &headers).await?;
-    let resp = open_pack_for_account(
+    let resp = open_pack_for_account_with_class(
         &state.db,
         account.id,
         payload.pack_type,
+        payload.hero_class,
         payload.idempotency_key,
     )
     .await?;
@@ -795,4 +1035,109 @@ pub async fn open_welcome_pack_handler(
     )
     .await?;
     Ok(Json(resp))
+}
+
+/// `POST /api/collection/craft` (authenticated): crafts one copy of any collectible card
+/// using 100% gameplay-earned Pocket Dust.
+pub async fn craft_card_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<CraftCardRequest>,
+) -> Result<Json<CraftCardResponse>, GachaError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let finish = match payload.finish.trim().to_ascii_lowercase().as_str() {
+        "" | "normal" => CardFinish::Normal,
+        "golden" => CardFinish::Golden,
+        _ => return Err(GachaError::CardNotCraftable),
+    };
+    let card_entry = CardDatabase::standard_core()
+        .get(payload.card_id.trim())
+        .filter(|e| e.def.collectible)
+        .ok_or(GachaError::CardNotCraftable)?;
+
+    let card_id = card_entry.def.id.clone();
+    let cap = card_entry.def.rarity.max_copies_in_deck();
+    let cost = craft_cost_dust(card_entry.def.rarity, finish);
+    let account_id = account.id;
+    let now = unix_now_secs();
+
+    let res: Result<Result<CraftCardResponse, GachaError>, _> = state
+        .db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+            let existing: (i64, i64) = tx
+                .query_row(
+                    "SELECT normal_count, golden_count
+                     FROM collection
+                     WHERE account_id = ?1 AND card_id = ?2;",
+                    db_params![account_id, card_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or((0, 0));
+
+            let current_finish_count = match finish {
+                CardFinish::Normal => existing.0 as usize,
+                CardFinish::Golden => existing.1 as usize,
+            };
+            if current_finish_count >= cap {
+                return Ok(Err(GachaError::CopyCapReached));
+            }
+
+            let debited = tx.execute(
+                "UPDATE accounts
+                 SET dust = dust - ?1
+                 WHERE id = ?2 AND dust >= ?1;",
+                db_params![cost, account_id],
+            )?;
+            if debited == 0 {
+                return Ok(Err(GachaError::InsufficientDust));
+            }
+
+            let (n_delta, g_delta) = match finish {
+                CardFinish::Normal => (1_i64, 0_i64),
+                CardFinish::Golden => (0_i64, 1_i64),
+            };
+            tx.execute(
+                "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(account_id, card_id) DO UPDATE SET
+                    normal_count = collection.normal_count + excluded.normal_count,
+                    golden_count = collection.golden_count + excluded.golden_count,
+                    updated_at = excluded.updated_at;",
+                db_params![account_id, card_id, n_delta, g_delta, now],
+            )?;
+
+            let dust_balance: i64 = tx.query_row(
+                "SELECT dust FROM accounts WHERE id = ?1;",
+                db_params![account_id],
+                |row| row.get(0),
+            )?;
+            let (normal_count, golden_count): (i64, i64) = tx.query_row(
+                "SELECT normal_count, golden_count
+                 FROM collection
+                 WHERE account_id = ?1 AND card_id = ?2;",
+                db_params![account_id, card_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            tx.commit()?;
+
+            Ok(Ok(CraftCardResponse {
+                card_id,
+                finish: match finish {
+                    CardFinish::Normal => "normal".to_string(),
+                    CardFinish::Golden => "golden".to_string(),
+                },
+                dust_spent: cost,
+                dust_balance,
+                normal_count: normal_count as usize,
+                golden_count: golden_count as usize,
+            }))
+        })
+        .await;
+
+    match res {
+        Ok(inner) => Ok(Json(inner?)),
+        Err(_) => Err(GachaError::Internal),
+    }
 }

@@ -23,7 +23,8 @@ use pokestone_server::economy::{
 use pokestone_server::ws::protocol::{MatchEndReason, ServerMessage};
 use pokestone_server::ws::{ActiveMatchResponse, MatchConfig};
 use pokestone_server::{build_app_with_config, AppConfig};
-use rusqlite::params;
+use pokestone_server::db::DbQuery;
+use pokestone_server::db_params;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -218,8 +219,9 @@ async fn create_player_with_custom_secret_deck(
                 conn.execute(
                     "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
                      VALUES (?1, ?2, ?3, 0, 1)
-                     ON CONFLICT(account_id, card_id) DO UPDATE SET normal_count = MAX(normal_count, excluded.normal_count);",
-                    params![acct_id, cid, qty],
+                     ON CONFLICT(account_id, card_id) DO UPDATE SET
+                        normal_count = CASE WHEN collection.normal_count > excluded.normal_count THEN collection.normal_count ELSE excluded.normal_count END;",
+                    db_params![acct_id, cid, qty],
                 )?;
             }
             Ok(())
@@ -324,26 +326,42 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
     let (mut ws1, _) = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
     let (mut ws2, _) = ws_connect_and_auth(srv.addr, &p2_reg.session_token).await;
 
+    // The deal is random, so play matches until one of them reaches the Secret.
+    for _ in 0..12 {
+        if play_until_secret_and_scan_frames(&mut ws1, &mut ws2, p1_deck.id, p2_deck.id).await {
+            return;
+        }
+    }
+    panic!("P2 never drew and played Secret `electric_09` in 12 matches");
+}
+
+/// Plays one match. Returns `false` if it ended before P2 could play `electric_09`.
+async fn play_until_secret_and_scan_frames(
+    ws1: &mut WsClient,
+    ws2: &mut WsClient,
+    p1_deck_id: i64,
+    p2_deck_id: i64,
+) -> bool {
     ws_send_json(
-        &mut ws1,
-        json!({ "type": "create_room", "deck_id": p1_deck.id, "board_theme": "power_plant" }),
+        ws1,
+        json!({ "type": "create_room", "deck_id": p1_deck_id, "board_theme": "power_plant" }),
     )
     .await;
-    let room_code = match ws_recv_msg(&mut ws1).await {
+    let room_code = match ws_recv_msg(ws1).await {
         ServerMessage::RoomCreated { room_code, .. } => room_code,
         other => panic!("expected RoomCreated, got {other:?}"),
     };
 
     ws_send_json(
-        &mut ws2,
-        json!({ "type": "join_room", "room_code": room_code, "deck_id": p2_deck.id }),
+        ws2,
+        json!({ "type": "join_room", "room_code": room_code, "deck_id": p2_deck_id }),
     )
     .await;
 
     let mut p1_raw_frames: Vec<String> = Vec::new();
-    let (raw1, msg1) = ws_recv_raw_and_msg(&mut ws1).await;
+    let (raw1, msg1) = ws_recv_raw_and_msg(ws1).await;
     p1_raw_frames.push(raw1);
-    let (_, msg2) = ws_recv_raw_and_msg(&mut ws2).await;
+    let (_, msg2) = ws_recv_raw_and_msg(ws2).await;
 
     let (match_id, p1_start_state) = match msg1 {
         ServerMessage::MatchStarted {
@@ -387,7 +405,7 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
 
     // Complete mulligan for both players.
     ws_send_json(
-        &mut ws1,
+        ws1,
         json!({
             "type": "game_action",
             "match_id": match_id,
@@ -395,12 +413,12 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
         }),
     )
     .await;
-    let (raw, _) = ws_recv_raw_and_msg(&mut ws1).await;
+    let (raw, _) = ws_recv_raw_and_msg(ws1).await;
     p1_raw_frames.push(raw);
-    let _ = ws_recv_msg(&mut ws2).await;
+    let _ = ws_recv_msg(ws2).await;
 
     ws_send_json(
-        &mut ws2,
+        ws2,
         json!({
             "type": "game_action",
             "match_id": match_id,
@@ -408,9 +426,9 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
         }),
     )
     .await;
-    let (raw, msg1) = ws_recv_raw_and_msg(&mut ws1).await;
+    let (raw, msg1) = ws_recv_raw_and_msg(ws1).await;
     p1_raw_frames.push(raw);
-    let (_, msg2) = ws_recv_raw_and_msg(&mut ws2).await;
+    let (_, msg2) = ws_recv_raw_and_msg(ws2).await;
 
     let mut p1_state = match msg1 {
         ServerMessage::MatchUpdate {
@@ -465,14 +483,19 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
         }
 
         if p1_state.active_player == PlayerId::P2 {
+            // A pending Discover must be answered before any other card can be played.
+            let discover_pending = p2_valid
+                .iter()
+                .any(|va| matches!(va.action, GameAction::ChooseDiscover { .. }));
             if let Some(secret_idx) = p2_state
                 .viewer_state()
                 .hand
                 .iter()
                 .position(|c| c.card_id == "electric_09" && c.cost <= p2_state.viewer_state().mana)
+                .filter(|_| !discover_pending)
             {
                 ws_send_json(
-                    &mut ws2,
+                    ws2,
                     json!({
                         "type": "game_action",
                         "match_id": match_id,
@@ -487,9 +510,9 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
                     }),
                 )
                 .await;
-                let (raw, m1) = ws_recv_raw_and_msg(&mut ws1).await;
+                let (raw, m1) = ws_recv_raw_and_msg(ws1).await;
                 p1_raw_frames.push(raw);
-                let (_, m2) = ws_recv_raw_and_msg(&mut ws2).await;
+                let (_, m2) = ws_recv_raw_and_msg(ws2).await;
 
                 if let ServerMessage::MatchUpdate { state, .. } = m1 {
                     p1_state = state;
@@ -546,7 +569,7 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
             };
 
             ws_send_json(
-                &mut ws2,
+                ws2,
                 json!({
                     "type": "game_action",
                     "match_id": match_id,
@@ -557,7 +580,7 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
         } else {
             // P1 ends turn without attacking so P2's Secret will not trigger.
             ws_send_json(
-                &mut ws1,
+                ws1,
                 json!({
                     "type": "game_action",
                     "match_id": match_id,
@@ -567,9 +590,9 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
             .await;
         }
 
-        let (raw, m1) = ws_recv_raw_and_msg(&mut ws1).await;
+        let (raw, m1) = ws_recv_raw_and_msg(ws1).await;
         p1_raw_frames.push(raw);
-        let (_, m2) = ws_recv_raw_and_msg(&mut ws2).await;
+        let (_, m2) = ws_recv_raw_and_msg(ws2).await;
 
         if let ServerMessage::MatchUpdate {
             state,
@@ -601,10 +624,24 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
         }
     }
 
-    assert!(
-        secret_played,
-        "expected P2 to draw and play Secret `electric_09` during the match"
-    );
+    if !secret_played {
+        // The Secret was burned from a full hand, or P1 was defeated before it was drawn.
+        if !matches!(p1_state.phase, GamePhase::GameOver { .. }) {
+            ws_send_json(
+                ws2,
+                json!({
+                    "type": "game_action",
+                    "match_id": match_id,
+                    "action": GameAction::Concede { player: PlayerId::P2 }
+                }),
+            )
+            .await;
+        }
+        for ws in [ws1, ws2] {
+            while !matches!(ws_recv_msg(ws).await, ServerMessage::MatchEnded { .. }) {}
+        }
+        return false;
+    }
 
     // Exhaustively scan ALL raw JSON text frames ever received by P1:
     // ZERO occurrences of any of P2's hidden hand card_ids, ZERO occurrences of `electric_09`,
@@ -625,6 +662,7 @@ async fn zero_hidden_info_leak_across_mulligan_draws_plays_and_opponent_secret()
             "LEAK in P1 frame #{idx}: internal RNG/seed appeared in `{frame}`"
         );
     }
+    true
 }
 
 /// Test 2: Reconnect within grace window restores exact redacted snapshot + valid_actions and continues match.
@@ -728,13 +766,11 @@ async fn reconnect_within_grace_window_restores_exact_redacted_snapshot_and_cont
         let _ = ws_recv_msg(&mut ws2).await;
     }
 
-    // Play a card or use hero power if available to mutate board/hand/mana/type_burst_charges.
-    if let Some(va) = p1_valid.iter().find(|va| {
-        matches!(
-            va.action,
-            GameAction::PlayCard { .. } | GameAction::UseHeroPower { .. }
-        )
-    }) {
+    // Use the hero power to change health and mana. A random card could leave a Discover pending.
+    if let Some(va) = p1_valid
+        .iter()
+        .find(|va| matches!(va.action, GameAction::UseHeroPower { .. }))
+    {
         ws_send_json(
             &mut ws1,
             json!({

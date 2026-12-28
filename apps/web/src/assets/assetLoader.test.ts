@@ -86,8 +86,8 @@ describe('Pokemon Asset Manifest', () => {
     }
   });
 
-  it('covers 210 distinct collectible card slots (15 x 9 classes + 75 neutral) with valid dexIds and URLs', () => {
-    expect(assetManifest.cards).toHaveLength(210);
+  it('covers 218 distinct collectible card slots (15 x 9 classes + 83 neutral) with valid dexIds and URLs', () => {
+    expect(assetManifest.cards).toHaveLength(218);
 
     const classes: HeroClass[] = [
       'Esper',
@@ -103,7 +103,7 @@ describe('Pokemon Asset Manifest', () => {
     for (const heroClass of classes) {
       expect(getCardsByClass(heroClass)).toHaveLength(15);
     }
-    expect(getCardsByClass('Neutral')).toHaveLength(75);
+    expect(getCardsByClass('Neutral')).toHaveLength(83);
 
     const seenCardIds = new Set<string>();
     const seenDexIds = new Set<number>();

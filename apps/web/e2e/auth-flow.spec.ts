@@ -29,21 +29,24 @@ test('Todo 16: Secret-key registration, 1-time issuance, re-login, session persi
   const targetUrl = process.env.AUTH_E2E_URL ?? 'http://127.0.0.1:5173/';
   await page.goto(targetUrl, { waitUntil: 'networkidle' });
 
-  // Verify AuthPage renders with all 9 starter classes and attribution footer
+  // Step 1 -> Step 2: Verify Welcome & all 9 starter classes and attribution footer
   await expect(page.getByTestId('auth-page')).toBeVisible();
-  const starterTiles = page.locator('[data-testid^="starter-class-"]');
-  await expect(starterTiles).toHaveCount(9);
   await expect(page.getByTestId('auth-disclaimer-footer')).toContainText('Pokemon-3D-api/assets');
   await expect(page.getByTestId('auth-disclaimer-footer')).toContainText('PokeAPI/sprites');
   await expect(page.getByText(/forgot key/i)).toHaveCount(0);
-  logs.push('Loaded AuthPage at 1280x720 with all 9 starter classes, disclaimer footer, and zero Forgot Key UI.');
+  await page.getByTestId('onboarding-start-btn').click();
 
-  // Select Fire (Red & Charizard) and fill trainer nickname
+  const starterTiles = page.locator('[data-testid^="starter-class-"]');
+  await expect(starterTiles).toHaveCount(9);
+  logs.push('Loaded stepped AuthPage at 1280x720 with all 9 starter classes, disclaimer footer, and zero Forgot Key UI.');
+
+  // Step 2: Select Fire (Red & Charizard) -> Step 3: fill trainer nickname
   await page.getByTestId('starter-class-fire').click();
   await expect(page.getByTestId('selected-starter-title')).toContainText('Red & Charizard');
+  await page.getByTestId('onboarding-next-btn').click();
   await page.getByTestId('nickname-input').fill('LeagueChampRed');
 
-  // Capture 16:9 screenshot of the warm tavern onboarding screen before submitting
+  // Capture 16:9 screenshot of the onboarding screen before submitting
   await page.screenshot({ path: SCREENSHOT_PATH, fullPage: false });
   logs.push(`Captured onboarding screenshot to ${SCREENSHOT_PATH}.`);
 

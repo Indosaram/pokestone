@@ -1,3 +1,4 @@
+import { pokemonName, t } from '../i18n';
 import rawManifest from './manifest.json';
 
 export type PokemonType =
@@ -51,6 +52,8 @@ export interface HeroManifestEntry {
   heroClass: HeroClass;
   hsArchetype: string;
   trainerName: string;
+  /** Painted bust of the trainer, the hero shown everywhere. */
+  trainerPortrait: string;
   pokemonName: string;
   dexId: number;
   primaryType: PokemonType;
@@ -95,7 +98,27 @@ export interface AssetManifest {
   items: Record<string, { slug: string; name: string; iconUrl: string; localIconUrl: string }>;
 }
 
-export const assetManifest = rawManifest as unknown as AssetManifest;
+const englishManifest = rawManifest as unknown as AssetManifest;
+
+export const assetManifest: AssetManifest = {
+  ...englishManifest,
+  heroes: englishManifest.heroes.map((hero) => ({
+    ...hero,
+    trainerName: t(hero.trainerName),
+    trainerPortrait: `/ui/trainers/${hero.heroClass}.webp`,
+    pokemonName: pokemonName(hero.pokemonName, hero.dexId),
+    heroPowerName: t(hero.heroPowerName),
+  })),
+  cards: englishManifest.cards.map((card) => {
+    // Moves and held items are named in the dictionary, species by their dex number
+    const translated = t(card.name);
+    return { ...card, name: translated === card.name ? pokemonName(card.name, card.dexId) : translated };
+  }),
+  tokens: englishManifest.tokens.map((token) => ({
+    ...token,
+    name: token.name.endsWith('Totem') ? t(token.name) : pokemonName(token.name, token.dexId),
+  })),
+};
 
 const heroByClassMap = new Map<HeroClass, HeroManifestEntry>(
   assetManifest.heroes.map((hero) => [hero.heroClass, hero]),
@@ -178,4 +201,9 @@ export function getBadgeIcon(key: string): { badgeId: number; name: string; icon
 
 export function getItemIcon(key: string): { slug: string; name: string; iconUrl: string; localIconUrl: string } | undefined {
   return assetManifest.items[key];
+}
+
+/** Painted art of a spell or weapon card. Minions use their species art instead. */
+export function moveArtwork(cardId: string): string {
+  return `/ui/moves/${cardId}.webp`;
 }

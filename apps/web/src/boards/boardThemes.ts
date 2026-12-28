@@ -1,4 +1,5 @@
 import type { HeroClass, PokemonType } from '../assets/manifest';
+import { t } from '../i18n';
 
 export type BoardThemeId =
   | 'saffron-psychic-gym'
@@ -102,7 +103,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'saffron-psychic-gym',
     index: 1,
-    name: 'Saffron Psychic Gym',
+    name: t('Saffron Psychic Gym'),
     region: 'Kanto — Saffron City',
     heroClass: 'Esper',
     primaryType: 'Psychic',
@@ -131,21 +132,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'saffron-crystals',
-        name: 'Floating Psychic Crystals',
+        name: t('Floating Psychic Crystals'),
         kind: 'psychic-crystals',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Levitate Amethyst Cluster',
+        interactionLabel: t('Levitate Amethyst Cluster'),
         primaryColor: '#9b6bb5',
         accentColor: '#d4af5a',
       },
       {
         id: 'saffron-pendulum',
-        name: 'Brass Telekinetic Pendulum',
+        name: t('Brass Telekinetic Pendulum'),
         kind: 'telekinetic-pendulum',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Swing Astrolabe Pendulum',
+        interactionLabel: t('Swing Astrolabe Pendulum'),
         primaryColor: '#c59b48',
         accentColor: '#7f4f99',
       },
@@ -154,7 +155,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'pewter-rock-arena',
     index: 2,
-    name: 'Pewter Rock Arena',
+    name: t('Pewter Rock Arena'),
     region: 'Kanto — Pewter City',
     heroClass: 'SteelRock',
     primaryType: 'Rock',
@@ -183,21 +184,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'pewter-boulders',
-        name: 'Granite Boulder Cairn',
+        name: t('Granite Boulder Cairn'),
         kind: 'boulder-cairn',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Rattle Boulder Cairn',
+        interactionLabel: t('Rattle Boulder Cairn'),
         primaryColor: '#8d7d6a',
         accentColor: '#c7a46b',
       },
       {
         id: 'pewter-pokeball',
-        name: 'Rolling Stone Pokéball',
+        name: t('Rolling Stone Pokéball'),
         kind: 'rolling-pokeball',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Roll Brass Pokéball',
+        interactionLabel: t('Roll Brass Pokéball'),
         primaryColor: '#b84234',
         accentColor: '#e8dfd0',
       },
@@ -206,7 +207,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'cinnabar-volcano-caldera',
     index: 3,
-    name: 'Cinnabar Volcano Caldera',
+    name: t('Cinnabar Volcano Caldera'),
     region: 'Kanto — Cinnabar Island',
     heroClass: 'Fire',
     primaryType: 'Fire',
@@ -235,21 +236,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'cinnabar-volcano',
-        name: 'Caldera Mini Volcano',
+        name: t('Caldera Mini Volcano'),
         kind: 'volcano-cone',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Trigger Volcano Eruption',
+        interactionLabel: t('Trigger Volcano Eruption'),
         primaryColor: '#594238',
         accentColor: '#e66e24',
       },
       {
         id: 'cinnabar-brazier',
-        name: 'Forged Brass Brazier',
+        name: t('Forged Brass Brazier'),
         kind: 'forge-brazier',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Stoke Ember Brazier',
+        interactionLabel: t('Stoke Ember Brazier'),
         primaryColor: '#9e6232',
         accentColor: '#f29e38',
       },
@@ -258,7 +259,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'vermilion-power-plant',
     index: 4,
-    name: 'Vermilion Power Plant Court',
+    name: t('Vermilion Power Plant Court'),
     region: 'Kanto — Vermilion Harbor',
     heroClass: 'Electric',
     primaryType: 'Electric',
@@ -287,21 +288,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'vermilion-tesla',
-        name: 'Copper Spark Coil',
+        name: t('Copper Spark Coil'),
         kind: 'tesla-coil',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Discharge Copper Arc',
+        interactionLabel: t('Discharge Copper Arc'),
         primaryColor: '#b87439',
         accentColor: '#f5c742',
       },
       {
         id: 'vermilion-dynamo',
-        name: 'Brass Dynamo Crank',
+        name: t('Brass Dynamo Crank'),
         kind: 'dynamo-crank',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Spin Generator Flywheel',
+        interactionLabel: t('Spin Generator Flywheel'),
         primaryColor: '#c9933b',
         accentColor: '#6d7a5e',
       },
@@ -310,7 +311,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'laverre-fairy-garden',
     index: 5,
-    name: 'Laverre Fairy Garden',
+    name: t('Laverre Fairy Garden'),
     region: 'Kalos — Laverre City',
     heroClass: 'Fairy',
     primaryType: 'Fairy',
@@ -339,21 +340,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'laverre-bloom',
-        name: 'Enchanted Fairy Bloom',
+        name: t('Enchanted Fairy Bloom'),
         kind: 'fairy-bloom',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Unfurl Fairy Petals',
+        interactionLabel: t('Unfurl Fairy Petals'),
         primaryColor: '#d988a5',
         accentColor: '#f2d080',
       },
       {
         id: 'laverre-gazebo',
-        name: 'Ribbon Mushroom Chime',
+        name: t('Ribbon Mushroom Chime'),
         kind: 'ribbon-gazebo',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Spin Ribbon Chime',
+        interactionLabel: t('Spin Ribbon Chime'),
         primaryColor: '#c96f8b',
         accentColor: '#ede0cf',
       },
@@ -362,7 +363,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'celadon-rocket-hideout',
     index: 6,
-    name: 'Celadon Rocket Hideout',
+    name: t('Celadon Rocket Hideout'),
     region: 'Kanto — Celadon Basement',
     heroClass: 'DarkPoison',
     primaryType: 'Dark',
@@ -391,21 +392,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'celadon-terminal',
-        name: 'Retro Rocket Terminal',
+        name: t('Retro Rocket Terminal'),
         kind: 'rocket-terminal',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Flip Hideout Switch',
+        interactionLabel: t('Flip Hideout Switch'),
         primaryColor: '#5c5956',
         accentColor: '#c4453d',
       },
       {
         id: 'celadon-spintile',
-        name: 'Mechanical Spin-Tile Pad',
+        name: t('Mechanical Spin-Tile Pad'),
         kind: 'spin-tile-pad',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Rotate Floor Arrow Gear',
+        interactionLabel: t('Rotate Floor Arrow Gear'),
         primaryColor: '#9e8455',
         accentColor: '#b53f38',
       },
@@ -414,7 +415,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'cerulean-water-stadium',
     index: 7,
-    name: 'Cerulean Water Stadium',
+    name: t('Cerulean Water Stadium'),
     region: 'Kanto — Cerulean City',
     heroClass: 'Water',
     primaryType: 'Water',
@@ -443,21 +444,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'cerulean-fountain',
-        name: 'Travertine Ripple Fountain',
+        name: t('Travertine Ripple Fountain'),
         kind: 'water-fountain',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Send Water Ripples',
+        interactionLabel: t('Send Water Ripples'),
         primaryColor: '#d9ceb8',
         accentColor: '#4fa3b0',
       },
       {
         id: 'cerulean-buoy',
-        name: 'Floating Pokéball Buoy',
+        name: t('Floating Pokéball Buoy'),
         kind: 'diving-buoy',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Splash Floating Buoy',
+        interactionLabel: t('Splash Floating Buoy'),
         primaryColor: '#c94c3d',
         accentColor: '#f0e9dc',
       },
@@ -466,7 +467,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'lavender-pokemon-tower',
     index: 8,
-    name: 'Lavender Pokémon Tower',
+    name: t('Lavender Pokémon Tower'),
     region: 'Kanto — Lavender Town',
     heroClass: 'Ghost',
     primaryType: 'Ghost',
@@ -495,21 +496,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'lavender-lantern',
-        name: 'Hanging Ghostly Lantern',
+        name: t('Hanging Ghostly Lantern'),
         kind: 'ghostly-lantern',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Swing Candle Lantern',
+        interactionLabel: t('Swing Candle Lantern'),
         primaryColor: '#9c7e4c',
         accentColor: '#f2b866',
       },
       {
         id: 'lavender-bell',
-        name: 'Temple Bronze Bell',
+        name: t('Temple Bronze Bell'),
         kind: 'shrine-bell',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Chime Shrine Bell',
+        interactionLabel: t('Chime Shrine Bell'),
         primaryColor: '#8c7249',
         accentColor: '#7f6999',
       },
@@ -518,7 +519,7 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
   {
     id: 'viridian-ancient-forest',
     index: 9,
-    name: 'Viridian Ancient Forest',
+    name: t('Viridian Ancient Forest'),
     region: 'Kanto — Viridian Woods',
     heroClass: 'Grass',
     primaryType: 'Grass',
@@ -547,21 +548,21 @@ export const BOARD_THEMES: readonly BoardThemeConfig[] = [
     toys: [
       {
         id: 'viridian-oak',
-        name: 'Swaying Ancient Oak',
+        name: t('Swaying Ancient Oak'),
         kind: 'ancient-oak',
         corner: 'top-left',
         position: [-6.6, 0.25, -3.2],
-        interactionLabel: 'Rustle Ancient Canopy',
+        interactionLabel: t('Rustle Ancient Canopy'),
         primaryColor: '#4e733b',
         accentColor: '#785334',
       },
       {
         id: 'viridian-stump',
-        name: 'Mossy Berry Stump',
+        name: t('Mossy Berry Stump'),
         kind: 'berry-stump',
         corner: 'bottom-right',
         position: [6.6, 0.25, 3.2],
-        interactionLabel: 'Shake Berry Bush',
+        interactionLabel: t('Shake Berry Bush'),
         primaryColor: '#6e4e32',
         accentColor: '#c9534b',
       },
@@ -579,6 +580,10 @@ export function getBoardTheme(id: BoardThemeId): BoardThemeConfig {
     return BOARD_THEMES[0];
   }
   return theme;
+}
+
+export function getBoardArtUrl(id: BoardThemeId): string {
+  return `/boards/${id}.webp`;
 }
 
 export function getBoardThemeByHeroClass(heroClass: HeroClass): BoardThemeConfig {

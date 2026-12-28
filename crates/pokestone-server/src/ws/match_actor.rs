@@ -7,18 +7,46 @@ use std::time::Duration;
 
 use pokestone_core::ai::{choose_action, choose_mulligan};
 use pokestone_core::{
-    CardDatabase, CardFinish, GameAction, GameEngine, GameEvent, GamePhase, HeroClass, PlayerId,
+    CardDatabase, CardFinish, DeckEntry, GameAction, GameEngine, GameEvent, GamePhase, HeroClass,
+    MatchModifiers, PlayerId,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::arena::settle_arena_battle;
 use crate::db::Db;
 use crate::decks::ValidatedDeck;
-use crate::economy::{settle_match_rewards_idempotent, MatchMode};
+use crate::economy::{settle_match_rewards_idempotent_with_stats, MatchMode};
 use crate::gacha::hero_class_to_starter_slug;
+use crate::league::{settle_league_match, LeagueDifficulty};
+use crate::ranked::settle_ranked_match;
+use crate::tower::settle_tower_battle;
 use crate::ws::lobby::Lobby;
-use crate::ws::protocol::{MatchEndReason, MatchEndReward, ServerMessage};
+use crate::ws::protocol::{MatchEndReason, MatchEndReward, MatchMetaOutcome, ServerMessage};
 use crate::ws::redaction::{redact_events_for, redact_state_for, valid_actions_for};
+
+/// Optional progression metadata attached to a match actor for League, Battle Tower, Ranked, or Arena.
+#[derive(Debug, Clone, Default)]
+pub enum MatchMetaContext {
+    #[default]
+    Standard,
+    League {
+        boss_id: String,
+        difficulty: LeagueDifficulty,
+        player_class_slug: String,
+        deck_name: String,
+        deck_cards: Vec<DeckEntry>,
+    },
+    Tower {
+        run_id: i64,
+        floor: i64,
+    },
+    Ranked,
+    Arena {
+        p1_run_id: i64,
+        p2_run_id: Option<i64>,
+    },
+}
 
 /// Configurable match timing, AFK, and disconnect grace parameters.
 ///
@@ -63,6 +91,10 @@ pub enum MatchCommand {
         account_id: i64,
         conn_id: u64,
         tx: mpsc::UnboundedSender<ServerMessage>,
+    },
+    /// The account started another match, so this one is conceded without further messages to it.
+    Abandoned {
+        account_id: i64,
     },
 }
 
@@ -138,8 +170,10 @@ fn action_player(action: &GameAction) -> PlayerId {
     match action {
         GameAction::Mulligan { player, .. }
         | GameAction::PlayCard { player, .. }
+        | GameAction::Evolve { player, .. }
         | GameAction::Attack { player, .. }
         | GameAction::UseHeroPower { player, .. }
+        | GameAction::ActivateTypeGuard { player, .. }
         | GameAction::ChooseDiscover { player, .. }
         | GameAction::EndTurn { player }
         | GameAction::Concede { player } => *player,
@@ -155,6 +189,8 @@ pub fn spawn_match_actor(
     board_theme: String,
     p1: MatchSeat,
     p2: MatchSeat,
+    modifiers: MatchModifiers,
+    meta_context: MatchMetaContext,
     config: MatchConfig,
     db: Db,
     lobby: Lobby,
@@ -165,13 +201,14 @@ pub fn spawn_match_actor(
         .map(|entry| entry.def.clone())
         .collect();
 
-    let engine = GameEngine::new_match(
+    let engine = GameEngine::new_match_with_modifiers(
         seed,
         p1.hero_class(),
         p2.hero_class(),
         p1.deck_tuples(),
         p2.deck_tuples(),
         all_defs,
+        modifiers,
     )
     .map_err(|err| format!("failed to initialize match engine: {err}"))?;
 
@@ -183,6 +220,7 @@ pub fn spawn_match_actor(
         board_theme,
         [p1, p2],
         engine,
+        meta_context,
         config,
         db,
         cmd_rx,
@@ -192,6 +230,49 @@ pub fn spawn_match_actor(
     Ok(cmd_tx)
 }
 
+async fn resolve_seat_card_back(
+    db: &Db,
+    seat: &MatchSeat,
+    meta_context: &MatchMetaContext,
+) -> String {
+    match seat {
+        MatchSeat::Human(h) => {
+            let account_id = h.account_id;
+            db.call(move |conn| {
+                use crate::db::DbQuery;
+                let back: Result<String, _> = conn.query_row(
+                    "SELECT equipped_card_back FROM accounts WHERE id = ?1;",
+                    crate::db_params![account_id],
+                    |r| r.get(0),
+                );
+                Ok(back.unwrap_or_else(|_| "classic".to_string()))
+            })
+            .await
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "classic".to_string())
+        }
+        MatchSeat::Ai { .. } => match meta_context {
+            MatchMetaContext::Tower { .. } => "tower_prism".to_string(),
+            MatchMetaContext::League {
+                boss_id,
+                difficulty,
+                ..
+            } => {
+                if *difficulty == LeagueDifficulty::Elite
+                    || boss_id == "champion_red"
+                    || boss_id.starts_with("e4_")
+                {
+                    "indigo_gold".to_string()
+                } else {
+                    "classic".to_string()
+                }
+            }
+            _ => "classic".to_string(),
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_match_actor(
     match_id: String,
@@ -199,12 +280,17 @@ async fn run_match_actor(
     board_theme: String,
     mut seats: [MatchSeat; 2],
     mut engine: GameEngine,
+    meta_context: MatchMetaContext,
     config: MatchConfig,
     db: Db,
     mut cmd_rx: mpsc::UnboundedReceiver<MatchCommand>,
     lobby: Lobby,
 ) {
     let started_at = Instant::now();
+    let seat_card_backs = [
+        resolve_seat_card_back(&db, &seats[0], &meta_context).await,
+        resolve_seat_card_back(&db, &seats[1], &meta_context).await,
+    ];
 
     // Drain initial GameStarted / opening CardDrawn events before sending MatchStarted snapshot.
     let _initial_events = engine.state.event_queue.drain_all();
@@ -220,6 +306,8 @@ async fn run_match_actor(
                 board_theme: board_theme.clone(),
                 opponent_nickname: opp.nickname().to_string(),
                 opponent_class: hero_class_to_starter_slug(opp.hero_class()).to_string(),
+                your_card_back: seat_card_backs[pid.index()].clone(),
+                opponent_card_back: seat_card_backs[pid.opponent().index()].clone(),
                 state: redact_state_for(&engine.state, pid),
                 valid_actions: valid_actions_for(&engine, pid),
             });
@@ -251,6 +339,7 @@ async fn run_match_actor(
         &board_theme,
         &seats,
         &mut engine,
+        &meta_context,
         config,
         started_at,
     )
@@ -270,8 +359,10 @@ async fn run_match_actor(
     let now = Instant::now();
     let rope_sleep = tokio::time::sleep_until(now + rope_delay);
     let turn_sleep = tokio::time::sleep_until(now + config.turn_duration);
+    let mulligan_sleep = tokio::time::sleep_until(now + config.turn_duration);
     tokio::pin!(rope_sleep);
     tokio::pin!(turn_sleep);
+    tokio::pin!(mulligan_sleep);
 
     // Per-seat disconnect grace window timers (60s default, configurable in tests).
     let mut disconnected = [false; 2];
@@ -300,7 +391,24 @@ async fn run_match_actor(
                     break;
                 };
 
+                let cmd = match cmd {
+                    MatchCommand::Abandoned { account_id } => {
+                        let Some(player) = seat_for_account(&seats, account_id) else {
+                            continue;
+                        };
+                        if let Some(human) = seats[player.index()].human_mut() {
+                            human.tx = mpsc::unbounded_channel().0;
+                        }
+                        MatchCommand::GameAction {
+                            account_id,
+                            action: GameAction::Concede { player },
+                        }
+                    }
+                    other => other,
+                };
+
                 match cmd {
+                    MatchCommand::Abandoned { .. } => unreachable!("turned into a concede above"),
                     MatchCommand::GameAction { account_id, action } => {
                         let Some(sender_pid) = seat_for_account(&seats, account_id) else {
                             continue;
@@ -351,6 +459,8 @@ async fn run_match_actor(
                                 mode,
                                 &board_theme,
                                 &seats,
+                                &engine,
+                                &meta_context,
                                 winner,
                                 reason,
                                 engine.state.turn_number,
@@ -368,6 +478,7 @@ async fn run_match_actor(
                             &board_theme,
                             &seats,
                             &mut engine,
+                            &meta_context,
                             config,
                             started_at,
                         )
@@ -479,11 +590,28 @@ async fn run_match_actor(
                                 board_theme: board_theme.clone(),
                                 opponent_nickname: opp_nickname,
                                 opponent_class: opp_class,
+                                your_card_back: seat_card_backs[pid.index()].clone(),
+                                opponent_card_back: seat_card_backs[pid.opponent().index()].clone(),
                                 state: redact_state_for(&engine.state, pid),
                                 valid_actions: valid_actions_for(&engine, pid),
                                 turn_remaining_ms,
                                 rope_remaining_ms,
                             });
+
+                            let absent = pid.opponent();
+                            if disconnected[absent.index()] {
+                                let deadline = match absent {
+                                    PlayerId::P1 => p1_grace_sleep.deadline(),
+                                    PlayerId::P2 => p2_grace_sleep.deadline(),
+                                };
+                                let left = deadline.saturating_duration_since(now);
+                                let _ = human.tx.send(ServerMessage::OpponentDisconnected {
+                                    match_id: match_id.clone(),
+                                    player: absent,
+                                    grace_seconds: left.as_secs(),
+                                    grace_ms: left.as_millis() as u64,
+                                });
+                            }
                         }
                     }
                 }
@@ -504,6 +632,8 @@ async fn run_match_actor(
                     mode,
                     &board_theme,
                     &seats,
+                    &engine,
+                    &meta_context,
                     winner,
                     MatchEndReason::DisconnectForfeit,
                     engine.state.turn_number,
@@ -528,6 +658,8 @@ async fn run_match_actor(
                     mode,
                     &board_theme,
                     &seats,
+                    &engine,
+                    &meta_context,
                     winner,
                     MatchEndReason::DisconnectForfeit,
                     engine.state.turn_number,
@@ -535,6 +667,42 @@ async fn run_match_actor(
                 )
                 .await;
                 break;
+            }
+
+            () = &mut mulligan_sleep, if engine.state.phase == GamePhase::Mulligan => {
+                // Whoever has not chosen keeps the whole opening hand, so nobody waits forever.
+                for player in [PlayerId::P1, PlayerId::P2] {
+                    if !engine.state.player(player).mulligan_done {
+                        let _ = engine.apply_action(GameAction::Mulligan {
+                            player,
+                            replace_indices: Vec::new(),
+                        });
+                    }
+                }
+                let events = engine.state.event_queue.drain_all();
+                broadcast_update(&match_id, &seats, &engine, &events);
+
+                if drive_ai_if_needed(
+                    &db,
+                    &match_id,
+                    mode,
+                    &board_theme,
+                    &seats,
+                    &mut engine,
+                    &meta_context,
+                    config,
+                    started_at,
+                )
+                .await
+                {
+                    break;
+                }
+
+                acted_this_turn = false;
+                timer_active = is_human_main_turn(&engine, &seats);
+                if timer_active {
+                    arm_timers(&mut rope_sleep, &mut turn_sleep, &mut rope_emitted);
+                }
             }
 
             () = &mut rope_sleep, if timer_active && !rope_emitted => {
@@ -584,6 +752,8 @@ async fn run_match_actor(
                         mode,
                         &board_theme,
                         &seats,
+                        &engine,
+                        &meta_context,
                         winner,
                         MatchEndReason::AfkAutoConcede,
                         engine.state.turn_number,
@@ -620,6 +790,8 @@ async fn run_match_actor(
                             mode,
                             &board_theme,
                             &seats,
+                            &engine,
+                            &meta_context,
                             winner,
                             MatchEndReason::Normal,
                             engine.state.turn_number,
@@ -637,6 +809,7 @@ async fn run_match_actor(
                         &board_theme,
                         &seats,
                         &mut engine,
+                        &meta_context,
                         config,
                         started_at,
                     )
@@ -707,6 +880,8 @@ async fn finish_match_and_settle(
     mode: MatchMode,
     board_theme: &str,
     seats: &[MatchSeat; 2],
+    engine: &GameEngine,
+    meta_context: &MatchMetaContext,
     winner: Option<PlayerId>,
     reason: MatchEndReason,
     turns_played: u32,
@@ -718,8 +893,11 @@ async fn finish_match_and_settle(
     let p2_account_id = seats[1].human().map(|h| h.account_id);
     let winner_account_id = winner.and_then(|w| seats[w.index()].human().map(|h| h.account_id));
 
+    let p1_stats = engine.state.player(PlayerId::P1).battle_stats;
+    let p2_stats = engine.state.player(PlayerId::P2).battle_stats;
+
     let settlements = if let Some(p1_id) = p1_account_id {
-        settle_match_rewards_idempotent(
+        settle_match_rewards_idempotent_with_stats(
             db,
             match_id,
             mode,
@@ -729,6 +907,8 @@ async fn finish_match_and_settle(
             winner_account_id,
             turns_played,
             duration_secs,
+            p1_stats,
+            p2_stats,
         )
         .await
         .ok()
@@ -736,12 +916,103 @@ async fn finish_match_and_settle(
         None
     };
 
+    // Apply mode-specific meta progression (League, Battle Tower, or Ranked PvP).
+    let mut meta_outcomes: std::collections::HashMap<i64, MatchMetaOutcome> =
+        std::collections::HashMap::new();
+    let mut extra_gold: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    let mut extra_dust: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+
+    match meta_context {
+        MatchMetaContext::Standard => {}
+        MatchMetaContext::League {
+            boss_id,
+            difficulty,
+            player_class_slug,
+            deck_name,
+            deck_cards,
+        } => {
+            if let Some(p1_id) = p1_account_id {
+                let won = winner == Some(PlayerId::P1);
+                if let Ok(outcome) = settle_league_match(
+                    db,
+                    p1_id,
+                    boss_id,
+                    *difficulty,
+                    won,
+                    player_class_slug,
+                    deck_name,
+                    deck_cards,
+                    turns_played,
+                )
+                .await
+                {
+                    extra_gold.insert(p1_id, outcome.bonus_gold);
+                    extra_dust.insert(p1_id, outcome.bonus_dust);
+                    meta_outcomes.insert(p1_id, MatchMetaOutcome::League(outcome));
+                }
+            }
+        }
+        MatchMetaContext::Tower { run_id, floor } => {
+            if let Some(p1_id) = p1_account_id {
+                let won = winner == Some(PlayerId::P1);
+                if let Ok(outcome) = settle_tower_battle(db, p1_id, *run_id, *floor, won).await {
+                    extra_gold.insert(p1_id, outcome.run_bonus_gold);
+                    extra_dust.insert(p1_id, outcome.run_bonus_dust);
+                    meta_outcomes.insert(p1_id, MatchMetaOutcome::Tower(outcome));
+                }
+            }
+        }
+        MatchMetaContext::Ranked => {
+            if let (Some(p1_id), Some(p2_id)) = (p1_account_id, p2_account_id) {
+                if let Ok(ranked_map) =
+                    settle_ranked_match(db, p1_id, p2_id, winner_account_id).await
+                {
+                    for (aid, outcome) in ranked_map {
+                        extra_gold.insert(aid, outcome.promotion_gold);
+                        extra_dust.insert(aid, outcome.promotion_dust);
+                        meta_outcomes.insert(aid, MatchMetaOutcome::Ranked(outcome));
+                    }
+                }
+            }
+        }
+        MatchMetaContext::Arena {
+            p1_run_id,
+            p2_run_id,
+        } => {
+            if let Some(p1_id) = p1_account_id {
+                let won = winner == Some(PlayerId::P1);
+                if let Ok(outcome) = settle_arena_battle(db, p1_id, *p1_run_id, won).await {
+                    extra_gold.insert(p1_id, outcome.bonus_gold);
+                    extra_dust.insert(p1_id, outcome.bonus_dust);
+                    meta_outcomes.insert(p1_id, MatchMetaOutcome::Arena(outcome));
+                }
+            }
+            if let (Some(p2_id), Some(run2)) = (p2_account_id, p2_run_id) {
+                let won = winner == Some(PlayerId::P2);
+                if let Ok(outcome) = settle_arena_battle(db, p2_id, *run2, won).await {
+                    extra_gold.insert(p2_id, outcome.bonus_gold);
+                    extra_dust.insert(p2_id, outcome.bonus_dust);
+                    meta_outcomes.insert(p2_id, MatchMetaOutcome::Arena(outcome));
+                }
+            }
+        }
+    }
+
     for pid in [PlayerId::P1, PlayerId::P2] {
         if let Some(human) = seats[pid.index()].human() {
-            let reward = settlements
+            let mut reward = settlements
                 .as_ref()
                 .and_then(|map| map.get(&human.account_id))
                 .map(MatchEndReward::from);
+            if let Some(r) = reward.as_mut() {
+                let bonus_g = extra_gold.get(&human.account_id).copied().unwrap_or(0);
+                let bonus_d = extra_dust.get(&human.account_id).copied().unwrap_or(0);
+                r.gold_earned += bonus_g;
+                r.new_gold_balance += bonus_g;
+                r.dust_earned += bonus_d;
+                r.new_dust_balance += bonus_d;
+            }
+            let meta_outcome = meta_outcomes.remove(&human.account_id);
             let _ = human.tx.send(ServerMessage::MatchEnded {
                 match_id: match_id.to_string(),
                 winner,
@@ -749,6 +1020,7 @@ async fn finish_match_and_settle(
                 turns_played,
                 duration_secs,
                 reward,
+                meta_outcome,
             });
         }
     }
@@ -764,6 +1036,7 @@ async fn drive_ai_if_needed(
     board_theme: &str,
     seats: &[MatchSeat; 2],
     engine: &mut GameEngine,
+    meta_context: &MatchMetaContext,
     config: MatchConfig,
     started_at: Instant,
 ) -> bool {
@@ -802,6 +1075,8 @@ async fn drive_ai_if_needed(
                     mode,
                     board_theme,
                     seats,
+                    engine,
+                    meta_context,
                     winner,
                     MatchEndReason::Normal,
                     engine.state.turn_number,

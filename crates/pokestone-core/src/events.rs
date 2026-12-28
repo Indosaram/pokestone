@@ -63,6 +63,28 @@ pub enum GameEvent {
         defender_type: PokemonType,
         effectiveness: Effectiveness,
     },
+    TypeGuardActivated {
+        player: PlayerId,
+        target: TargetRef,
+        charges_remaining: u8,
+    },
+    TypeGuardTriggered {
+        owner: PlayerId,
+        target: TargetRef,
+        attack_type: PokemonType,
+        defender_type: PokemonType,
+        effectiveness: Effectiveness,
+        burst_canceled: bool,
+    },
+    TypeChanged {
+        target: TargetRef,
+        from: PokemonType,
+        to: PokemonType,
+    },
+    InverseRoomActivated {
+        player: PlayerId,
+        turns: u8,
+    },
     AttackDeclared {
         attacker: TargetRef,
         defender: TargetRef,
@@ -81,6 +103,19 @@ pub enum GameEvent {
     },
     DivineShieldPopped {
         entity_id: EntityId,
+    },
+    /// `entity_id` stays the same; the card on the board changes.
+    MinionEvolved {
+        player: PlayerId,
+        entity_id: EntityId,
+        from_card_id: String,
+        card_id: String,
+    },
+    /// An ongoing ability fired.
+    AbilityTriggered {
+        owner: PlayerId,
+        entity_id: EntityId,
+        card_id: String,
     },
     MinionDied {
         owner: PlayerId,
@@ -155,6 +190,11 @@ impl EventQueue {
     /// Returns an iterator over queued events in FIFO order.
     pub fn iter(&self) -> std::collections::vec_deque::Iter<'_, GameEvent> {
         self.events.iter()
+    }
+
+    /// Returns the queued event at `index`, oldest first.
+    pub fn get(&self, index: usize) -> Option<&GameEvent> {
+        self.events.get(index)
     }
 
     pub fn len(&self) -> usize {

@@ -5,7 +5,7 @@
 use pokestone_core::{
     CardDef, CardFinish, CardKind, DeathrattleEffect, EngineError, GameAction, GameEngine,
     GameEvent, GamePhase, HeroClass, Keyword, PlayerId, PokemonType, Rarity, TargetRef,
-    MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA, THE_COIN_CARD_ID,
+    MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA, SECOND_PLAYER_ARMOR, THE_COIN_CARD_ID,
 };
 
 fn minion_def(
@@ -296,8 +296,10 @@ fn mulligan_replaces_selected_cards_and_rejects_invalid_mulligans_without_mutati
     assert!(matches!(err, EngineError::IllegalAction(_)));
     assert_eq!(engine.state, snap);
 
-    // Second player submits mulligan -> transitions to Main.
+    // Second player submits mulligan -> transitions to Main and makes up for going second.
     engine.submit_mulligan(second, vec![1, 3]).unwrap();
+    assert_eq!(engine.state.player(first).hero.armor, 0);
+    assert_eq!(engine.state.player(second).hero.armor, SECOND_PLAYER_ARMOR);
     assert_eq!(engine.state.phase, GamePhase::Main);
     assert_eq!(engine.state.turn_number, 1);
 }
@@ -560,6 +562,7 @@ fn weapon_combat_durability_breaks_at_zero_and_hero_attack_has_zero_counter_dama
     // 1. First player attacks enemy HERO (who has a 4/2 axe equipped!).
     // Enemy hero takes 3 damage; attacking hero takes ZERO counter-damage!
     let p1_hp_before = engine.state.player(first).hero.hp;
+    engine.state.player_mut(second).hero.armor = 0;
     let p2_hp_before = engine.state.player(second).hero.hp;
     engine
         .apply_action(GameAction::Attack {
@@ -678,6 +681,7 @@ fn simultaneous_lethal_via_deathrattle_results_in_draw() {
     // Both heroes at 3 HP; bomb minion deals 5 to both heroes on death.
     engine.state.player_mut(active).hero.hp = 3;
     engine.state.player_mut(opp).hero.hp = 3;
+    engine.state.player_mut(opp).hero.armor = 0;
 
     let bomb_id = engine.summon_token(opp, "dr_bomb").unwrap();
     let attacker_id = engine.summon_token(active, "charger").unwrap();

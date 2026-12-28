@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FX_CLEAR_ALPHA, FxEngine } from '../fx/fxEngine';
 import {
   disposeAsset,
   type LoadPokemonAssetOptions,
@@ -6,6 +7,7 @@ import {
 import type { CardFinish } from '../assets/manifest';
 import {
   BOARD_THEMES,
+  getBoardArtUrl,
   getBoardTheme,
   type BoardThemeConfig,
   type BoardThemeId,
@@ -325,6 +327,8 @@ export interface BoardManagerOptions {
   initialThemeId?: BoardThemeId;
   width?: number;
   height?: number;
+  /** Draw only effects, for a canvas laid over the table; the board art then comes from CSS. */
+  effectsOnly?: boolean;
   onToyTriggered?: (event: ToyTriggerEvent) => void;
   assetLoaderOptions?: LoadPokemonAssetOptions;
 }
@@ -333,6 +337,9 @@ export class BoardManager {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   public renderer: THREE.WebGLRenderer | null = null;
+
+  public readonly fx = new FxEngine();
+  private readonly effectsOnly: boolean;
 
   private readonly persistentBag = createResourceBag();
   private readonly themeBag = createResourceBag();
@@ -358,6 +365,7 @@ export class BoardManager {
   private disposed = false;
 
   constructor(options: BoardManagerOptions = {}) {
+    this.effectsOnly = options.effectsOnly ?? false;
     this.onToyTriggered = options.onToyTriggered;
     this.assetLoaderOptions = options.assetLoaderOptions;
     this.activeTheme = getBoardTheme(options.initialThemeId ?? BOARD_THEMES[0].id);
@@ -412,6 +420,7 @@ export class BoardManager {
     this.occupantsGroup.name = 'board-occupants';
     this.scene.add(this.persistentGroup);
     this.scene.add(this.occupantsGroup);
+    this.scene.add(this.fx.mesh);
 
     this.buildPersistentSlots();
     this.buildThemeBoard(this.activeTheme);
@@ -440,7 +449,7 @@ export class BoardManager {
         preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       });
-      renderer.setClearColor(0x000000, 0);
+      renderer.setClearColor(0x000000, FX_CLEAR_ALPHA);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = true;
@@ -628,6 +637,7 @@ export class BoardManager {
 
     this.updateToys(dt);
     this.updateOccupants();
+    this.fx.update(dt);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -676,6 +686,7 @@ export class BoardManager {
     this.clearAllOccupants();
     this.scene.remove(this.persistentGroup);
     this.scene.remove(this.occupantsGroup);
+    this.fx.dispose();
     disposeResourceBag(this.persistentBag);
     if (this.renderer) {
       this.renderer.dispose();
@@ -720,25 +731,13 @@ export class BoardManager {
 
   /**
    * Renders the full-bleed 16:9 illustrated Blizzard Hearthstone tabletop board
-   * onto the single shared WebGL2 canvas with per-theme atmospheric tinting and
+   * onto the single shared WebGL2 canvas with
    * interactive corner diorama hotspots.
    */
   private buildThemeBoard(theme: BoardThemeConfig): void {
     const group = new THREE.Group();
     group.name = `board-theme-${theme.id}`;
     const bag = this.themeBag;
-
-    const THEME_TINTS: Record<BoardThemeId, string> = {
-      'cinnabar-volcano-caldera': '#ffffff',
-      'saffron-psychic-gym': '#f7f1ff',
-      'pewter-rock-arena': '#faf6ee',
-      'vermilion-power-plant': '#fffbf0',
-      'laverre-fairy-garden': '#fff4f8',
-      'celadon-rocket-hideout': '#f3eff5',
-      'cerulean-water-stadium': '#f2f8ff',
-      'lavender-pokemon-tower': '#efecf7',
-      'viridian-ancient-forest': '#f3faf2',
-    };
 
     // Exactly 1 tracked texture per board theme (guaranteed deterministic zero-leak across 20 switches)
     const boardGeom = trackGeometry(bag, new THREE.PlaneGeometry(16, 9));
@@ -749,13 +748,12 @@ export class BoardManager {
       boardMat = trackMaterial(
         bag,
         new THREE.MeshBasicMaterial({
-          color: new THREE.Color(THEME_TINTS[theme.id] ?? '#ffffff'),
           toneMapped: false,
           transparent: true,
           opacity: 0,
         }),
       );
-      boardTex = loader.load('/boards/hearthstone-board.jpg', (loaded) => {
+      boardTex = loader.load(getBoardArtUrl(theme.id), (loaded) => {
         loaded.colorSpace = THREE.SRGBColorSpace;
         loaded.minFilter = THREE.LinearFilter;
         loaded.magFilter = THREE.LinearFilter;
@@ -789,7 +787,6 @@ export class BoardManager {
         bag,
         new THREE.MeshBasicMaterial({
           map: boardTex,
-          color: new THREE.Color(THEME_TINTS[theme.id] ?? '#ffffff'),
           toneMapped: false,
         }),
       );
@@ -797,6 +794,7 @@ export class BoardManager {
     const boardMesh = new THREE.Mesh(boardGeom, boardMat);
     boardMesh.position.set(0, 0, 0);
     boardMesh.name = 'hearthstone-tabletop-plane';
+    boardMesh.visible = !this.effectsOnly;
     group.add(boardMesh);
 
     const metalMat = trackMaterial(

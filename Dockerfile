@@ -8,34 +8,28 @@ RUN bun install --frozen-lockfile
 COPY apps/web ./
 RUN bun run build
 
-# --- Stage 2: Build Rust authoritative server ---
-FROM rust:1.86-slim-bookworm AS rust-builder
+# --- Stage 2: Build Rust authoritative server (PostgreSQL + SQLite dual backend) ---
+FROM rust:1.92-slim-bookworm AS rust-builder
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps/web/src/assets/manifest.json ./apps/web/src/assets/manifest.json
-RUN cargo build --release --bin pokestone-server
+RUN cargo build --release --jobs 2 --bin pokestone-server
 
-# --- Stage 3: Minimal runtime (debian-slim + optional Litestream for GCS SQLite sync) ---
+# --- Stage 3: Minimal runtime image for Render ---
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && curl -fsSL https://github.com/benbjohnson/litestream/releases/download/v0.3.13/litestream-v0.3.13-linux-amd64.tar.gz \
-       | tar -xz -C /usr/local/bin \
-    && apt-get purge -y --auto-remove curl \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=rust-builder /build/target/release/pokestone-server /app/pokestone-server
 COPY --from=web-builder /build/apps/web/dist /app/static
-COPY scripts/entrypoint.sh /app/entrypoint.sh
-RUN chmod +x /app/entrypoint.sh
 
 ENV POKESTONE_HOST=0.0.0.0 \
-    PORT=8080 \
+    PORT=10000 \
     POKESTONE_STATIC_DIR=/app/static \
-    POKESTONE_DB_PATH=/tmp/pokestone.sqlite3 \
     RUST_LOG=pokestone_server=info,tower_http=info
 
-EXPOSE 8080
-ENTRYPOINT ["/app/entrypoint.sh"]
+EXPOSE 10000
+CMD ["/app/pokestone-server"]

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getAssetsByDexId,
+  moveArtwork,
   getHeroByClass,
   getTokenById,
   type HeroClass,
@@ -9,25 +10,33 @@ import {
 import { matchAudio, type MatchAudioEngine } from '../audio/matchAudio';
 import { BattlefieldCanvas } from '../boards/BattlefieldCanvas';
 import type { SlotOccupant, ToyTriggerEvent } from '../boards/boardManager';
-import { BOARD_THEMES, getBoardTheme, type BoardThemeId } from '../boards/boardThemes';
+import { BOARD_THEMES, getBoardArtUrl, getBoardTheme, type BoardThemeId } from '../boards/boardThemes';
+import { AudioControl } from '../components/AudioControl';
 import { CardView, type CardViewData } from '../components/CardView';
+import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
-import { HeroPowerIcon } from '../components/HeroPowerIcon';
+import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
 import { MinionToken, type MinionTokenData } from '../components/MinionToken';
 import { TargetingArrow } from '../components/TargetingArrow';
 import { TypeBurstGauge } from '../components/TypeBurstGauge';
+import { STAGE_HEIGHT, STAGE_WIDTH, useStageFit } from '../components/useStageFit';
 import {
   POKEMON_TYPE_META,
   calculateTypeDamage,
   type CardKeyword,
   type TypeDamagePreview,
 } from '../components/typeEffectiveness';
-import { hydrateSession } from '../state/authStore';
+import { boardAmbience } from '../fx/effects';
+import type { FxEngine } from '../fx/fxEngine';
+import { prefersReducedMotion } from '../fx/FxSurface';
+import { hydrateSession, useAuthStore } from '../state/authStore';
 import { getCatalogCard } from '../state/collectionApi';
 import {
+  canActivateTypeGuard,
   canAttackWith,
   canEndTurn,
   canPlayCard,
+  evolveBasesFor,
   canUseHeroPower,
   matchClient,
   targetsEqual,
@@ -38,11 +47,15 @@ import {
   type HeroState,
   type MatchClient,
   type MinionInstance,
+  type PassiveEffect,
   type PlayerId,
   type TargetRef,
   type ValidAction,
 } from '../state/matchClient';
+import { MULLIGAN_DEAL_MS, TableDirector } from './matchDirector';
+import { useMatchPlayback } from './useMatchPlayback';
 import './match.css';
+import { serverText, t } from '../i18n';
 
 export interface MatchPageProps {
   match: ActiveMatchState;
@@ -50,63 +63,6 @@ export interface MatchPageProps {
   audio?: MatchAudioEngine;
   onReturnToLobby?: () => void;
 }
-
-interface HeroPowerUiMeta {
-  name: string;
-  description: string;
-  cost: number;
-  baseDamage?: number;
-}
-
-const HERO_POWER_META: Record<HeroClass, HeroPowerUiMeta> = {
-  Esper: {
-    name: 'Psybeam',
-    description: 'Deal 1 Psychic damage to any target.',
-    cost: 2,
-    baseDamage: 1,
-  },
-  SteelRock: {
-    name: 'Iron Defense',
-    description: 'Gain 2 Armor.',
-    cost: 2,
-  },
-  Fire: {
-    name: 'Ember Shot',
-    description: 'Deal 2 Fire damage to the enemy hero.',
-    cost: 2,
-    baseDamage: 2,
-  },
-  Electric: {
-    name: 'Call Pichu',
-    description: 'Summon a 1/1 Pichu token.',
-    cost: 2,
-  },
-  Fairy: {
-    name: 'Wish Heal',
-    description: 'Restore 2 Health to any target.',
-    cost: 2,
-  },
-  DarkPoison: {
-    name: 'Shadow Kunai',
-    description: 'Equip a 1/2 Poison Dagger weapon.',
-    cost: 2,
-  },
-  Water: {
-    name: 'Water Totem',
-    description: 'Summon a random Water Totem.',
-    cost: 2,
-  },
-  Ghost: {
-    name: 'Life Drain',
-    description: 'Draw a card and take 2 damage.',
-    cost: 2,
-  },
-  Grass: {
-    name: 'Vine Shift',
-    description: '+1 Attack this turn and +1 Armor.',
-    cost: 2,
-  },
-};
 
 const KNOWN_KEYWORDS = new Set<CardKeyword>([
   'Taunt',
@@ -144,12 +100,27 @@ function toCardKeywords(rawKeywords: readonly string[]): CardKeyword[] {
   return result;
 }
 
+/** Card id the server sends when the opponent plays a card you may not see. */
+const HIDDEN_CARD_ID = 'redacted';
+const COIN_CARD_ID = 'the_coin';
+const COIN_ARTWORK = '/ui/coin.webp';
+
 function resolveCardName(cardId: string): string {
+  if (cardId === HIDDEN_CARD_ID) return t('a Secret');
   const catalog = getCatalogCard(cardId);
   if (catalog) return catalog.name;
   const token = getTokenById(cardId);
   if (token) return token.name;
+  if (cardId === COIN_CARD_ID) return t('The Coin');
   return cardId.replace(/_/g, ' ');
+}
+
+function resolveCardArtwork(cardId: string): string | undefined {
+  if (cardId === COIN_CARD_ID) return COIN_ARTWORK;
+  const card = getCatalogCard(cardId);
+  if (card && card.kind !== 'Minion') return moveArtwork(cardId);
+  const dexId = card?.dexId ?? getTokenById(cardId)?.dexId;
+  return dexId === undefined ? undefined : getAssetsByDexId(dexId).officialArtworkRegular;
 }
 
 function cardInstanceToViewData(card: CardInstance): CardViewData {
@@ -172,6 +143,22 @@ function cardInstanceToViewData(card: CardInstance): CardViewData {
       keywords: catalog.keywords,
       spellDamage: catalog.spellDamage,
       text: catalog.text,
+    };
+  }
+  if (card.card_id === COIN_CARD_ID) {
+    return {
+      cardId: card.card_id,
+      name: resolveCardName(card.card_id),
+      dexId: 0,
+      artworkUrl: COIN_ARTWORK,
+      heroClass: 'Neutral',
+      pokemonType: 'Normal',
+      kind: 'Spell',
+      rarity: 'Common',
+      finish,
+      cost: card.cost,
+      keywords: [],
+      text: t('Gain 1 Mana Crystal this turn only.'),
     };
   }
   const token = getTokenById(card.card_id);
@@ -223,24 +210,26 @@ function minionToTokenData(
     maxHealth: m.max_health,
     keywords,
     taunt: keywords.includes('Taunt'),
-    divineShield: m.divine_shield || keywords.includes('DivineShield'),
-    stealth: m.stealth || keywords.includes('Stealth'),
+    divineShield: m.divine_shield,
+    stealth: m.stealth,
     frozen: m.frozen,
     windfury: keywords.includes('Windfury'),
     poisonous: keywords.includes('Poisonous'),
     lifesteal: keywords.includes('Lifesteal'),
     deathrattle: keywords.includes('Deathrattle'),
+    ongoing: catalog?.ongoing && !m.silenced,
+    typeGuard: Boolean(m.type_guard),
     canAttack,
     isEnemy,
   };
 }
 
 function parseChooseOneOptions(text: string): [string, string] {
-  const match = text.match(/Choose One:\s*(.+?);\s*or\s*(.+?)\.?$/i);
+  const match = text.match(/(?:Choose One|선택):\s*(.+?)(?:;\s*or|\. 또는)\s*(.+?)\.?$/i);
   if (match) {
     return [match[1].trim(), match[2].trim()];
   }
-  return ['Option A', 'Option B'];
+  return [t('Option A'), t('Option B')];
 }
 
 function extractDamageFromCardText(text: string, fallback = 2): number {
@@ -254,7 +243,8 @@ function extractDamageFromCardText(text: string, fallback = 2): number {
 
 interface ActionHistoryEntry {
   id: string;
-  icon: string;
+  icon: GameIconName;
+  artwork?: string;
   label: string;
   detail: string;
   tone: 'play' | 'combat' | 'burst' | 'neutral';
@@ -266,7 +256,56 @@ function formatGameEvent(
   viewerId: PlayerId,
   opponentName: string,
 ): ActionHistoryEntry | null {
-  const who = (pid: unknown) => (pid === viewerId ? 'You' : opponentName);
+  const who = (pid: unknown) => (pid === viewerId ? t('You') : opponentName);
+
+  if ('TypeGuardActivated' in event) {
+    const p = event.TypeGuardActivated as { player: PlayerId };
+    return {
+      id: `ev-${index}-guard-on`,
+      icon: 'burst',
+      label: t('Type Guard activated'),
+      detail: `${who(p.player)} · ${t('Type Guard')}`,
+      tone: 'play',
+    };
+  }
+
+  if ('TypeGuardTriggered' in event) {
+    const p = event.TypeGuardTriggered as {
+      owner: PlayerId;
+      attack_type: string;
+      defender_type: string;
+      burst_canceled?: boolean;
+    };
+    return {
+      id: `ev-${index}-guard-hit`,
+      icon: 'burst',
+      label: p.burst_canceled ? t('Type Guard blocked Burst') : t('Type Guard resisted'),
+      detail: `${who(p.owner)}: ${t(p.attack_type)} → ${t(p.defender_type)}`,
+      tone: 'burst',
+    };
+  }
+
+  if ('TypeChanged' in event) {
+    const p = event.TypeChanged as { from: string; to: string };
+    return {
+      id: `ev-${index}-type-change`,
+      icon: 'power',
+      label: t('Type changed: {0} → {1}', t(p.from), t(p.to)),
+      detail: `${t(p.from)} → ${t(p.to)}`,
+      tone: 'play',
+    };
+  }
+
+  if ('InverseRoomActivated' in event) {
+    const p = event.InverseRoomActivated as { player: PlayerId; turns: number };
+    return {
+      id: `ev-${index}-inverse`,
+      icon: 'power',
+      label: t('Inverse Room ({0})', p.turns),
+      detail: `${who(p.player)} · ${t('Inverse Room active')}`,
+      tone: 'burst',
+    };
+  }
 
   if ('TypeBurstActivated' in event) {
     const p = event.TypeBurstActivated as {
@@ -277,16 +316,16 @@ function formatGameEvent(
     };
     const effLabel =
       p.effectiveness === 'SuperEffective'
-        ? '×2 Super Effective!'
+        ? t('×2 Super Effective!')
         : p.effectiveness === 'NotVeryEffective'
-          ? '×0.5 Resisted'
+          ? t('×0.5 Resisted')
           : p.effectiveness === 'Immune'
-            ? '×0 Immune'
-            : '×1 Neutral';
+            ? t('×0 Immune')
+            : t('×1 Neutral');
     return {
       id: `ev-${index}-burst`,
-      icon: '⚡',
-      label: `Type Burst (${effLabel})`,
+      icon: 'burst',
+      label: t('Type Burst ({0})', effLabel),
       detail: `${who(p.player)}: ${p.attack_type} → ${p.defender_type}`,
       tone: 'burst',
     };
@@ -301,10 +340,35 @@ function formatGameEvent(
     };
     return {
       id: `ev-${index}-play`,
-      icon: '🃏',
+      icon: 'card',
+      artwork: resolveCardArtwork(p.card_id),
       label: `${resolveCardName(p.card_id)}`,
-      detail: `${who(p.player)} played (${p.cost_paid} Mana)${p.type_burst_used ? ' · Burst' : ''}`,
+      detail: t('{0} played ({1} Mana){2}', who(p.player), p.cost_paid, p.type_burst_used ? t(' · Burst') : ''),
       tone: p.type_burst_used ? 'burst' : 'play',
+    };
+  }
+
+  if ('MinionEvolved' in event) {
+    const p = event.MinionEvolved as { player: PlayerId; from_card_id: string; card_id: string };
+    return {
+      id: `ev-${index}-evolve`,
+      icon: 'impact',
+      artwork: resolveCardArtwork(p.card_id),
+      label: t('{0} evolved', resolveCardName(p.from_card_id)),
+      detail: t('Became {0}', resolveCardName(p.card_id)),
+      tone: 'play',
+    };
+  }
+
+  if ('AbilityTriggered' in event) {
+    const p = event.AbilityTriggered as { owner: PlayerId; card_id: string };
+    return {
+      id: `ev-${index}-ability`,
+      icon: 'power',
+      artwork: resolveCardArtwork(p.card_id),
+      label: resolveCardName(p.card_id),
+      detail: t('{0}\'s ability triggered', who(p.owner)),
+      tone: 'play',
     };
   }
 
@@ -312,9 +376,9 @@ function formatGameEvent(
     const p = event.HeroPowerUsed as { player: PlayerId; type_burst_used?: boolean };
     return {
       id: `ev-${index}-hp`,
-      icon: '✦',
-      label: 'Hero Power',
-      detail: `${who(p.player)} activated Hero Power${p.type_burst_used ? ' · Burst' : ''}`,
+      icon: 'power',
+      label: t('Hero Power'),
+      detail: t('{0} activated Hero Power{1}', who(p.player), p.type_burst_used ? t(' · Burst') : ''),
       tone: p.type_burst_used ? 'burst' : 'play',
     };
   }
@@ -325,12 +389,12 @@ function formatGameEvent(
       defender: TargetRef;
       type_burst_used?: boolean;
     };
-    const targetLabel = 'Hero' in p.defender ? `${who(p.defender.Hero)} Hero` : 'Minion';
+    const targetLabel = 'Hero' in p.defender ? t('{0} Hero', who(p.defender.Hero)) : t('Minion');
     return {
       id: `ev-${index}-atk`,
-      icon: '⚔',
-      label: `Attack → ${targetLabel}`,
-      detail: p.type_burst_used ? 'Type Burst Strike' : 'Direct Clash',
+      icon: 'swords',
+      label: t('Attack → {0}', targetLabel),
+      detail: p.type_burst_used ? t('Type Burst Strike') : t('Direct Clash'),
       tone: p.type_burst_used ? 'burst' : 'combat',
     };
   }
@@ -348,14 +412,14 @@ function formatGameEvent(
         : p.effectiveness === 'NotVeryEffective'
           ? ' (×0.5)'
           : p.effectiveness === 'Immune'
-            ? ' (Immune)'
+            ? t(' (Immune)')
             : '';
-    const targetLabel = 'Hero' in p.target ? `${who(p.target.Hero)} Hero` : 'Minion';
+    const targetLabel = 'Hero' in p.target ? t('{0} Hero', who(p.target.Hero)) : t('Minion');
     return {
       id: `ev-${index}-dmg`,
-      icon: '💥',
-      label: `${p.amount} DMG${effTag}`,
-      detail: `Hit ${targetLabel}`,
+      icon: 'impact',
+      label: t('{0} DMG', p.amount) + effTag,
+      detail: t('Hit {0}', targetLabel),
       tone: p.effectiveness === 'SuperEffective' ? 'burst' : 'combat',
     };
   }
@@ -364,9 +428,10 @@ function formatGameEvent(
     const p = event.MinionDied as { owner: PlayerId; card_id: string };
     return {
       id: `ev-${index}-die`,
-      icon: '💀',
-      label: `${resolveCardName(p.card_id)} fell`,
-      detail: `${who(p.owner)}'s minion defeated`,
+      icon: 'skull',
+      artwork: resolveCardArtwork(p.card_id),
+      label: t('{0} fell', resolveCardName(p.card_id)),
+      detail: t('{0}\'s minion defeated', who(p.owner)),
       tone: 'neutral',
     };
   }
@@ -375,9 +440,10 @@ function formatGameEvent(
     const p = event.SecretTriggered as { owner: PlayerId; card_id: string };
     return {
       id: `ev-${index}-secret`,
-      icon: '🔮',
-      label: `Secret: ${resolveCardName(p.card_id)}`,
-      detail: `${who(p.owner)}'s Secret triggered`,
+      icon: 'secret',
+      artwork: resolveCardArtwork(p.card_id),
+      label: t('Secret: {0}', resolveCardName(p.card_id)),
+      detail: t('{0}\'s Secret triggered', who(p.owner)),
       tone: 'play',
     };
   }
@@ -386,9 +452,9 @@ function formatGameEvent(
     const p = event.TurnStarted as { player: PlayerId; turn_number: number };
     return {
       id: `ev-${index}-turn`,
-      icon: '⏳',
-      label: `Turn ${p.turn_number}`,
-      detail: `${who(p.player)}'s turn`,
+      icon: 'hourglass',
+      label: t('Turn {0}', p.turn_number),
+      detail: t('{0}\'s turn', who(p.player)),
       tone: 'neutral',
     };
   }
@@ -403,6 +469,8 @@ type ActiveSelection =
       instanceId: string;
       card: CardViewData;
       chooseOneIndex: number | null;
+      /** Set once the player picked the minion to evolve and still has to aim its Battlecry. */
+      onto?: number;
     }
   | {
       kind: 'attacker';
@@ -412,7 +480,13 @@ type ActiveSelection =
     }
   | {
       kind: 'hero_power';
+    }
+  | {
+      kind: 'type_guard';
     };
+
+/** Time the replaced cards take to fly back to the deck. */
+const MULLIGAN_AWAY_MS = 520;
 
 interface ActiveDragState {
   mode: 'play' | 'attack';
@@ -432,6 +506,267 @@ interface ImpactCallout {
   multiplier: string;
   detail: string;
   tone: 'super' | 'resist' | 'immune';
+}
+
+function describePassiveEffect(p: PassiveEffect): { label: string; detail: string } {
+  switch (p.kind) {
+    case 'starting_armor':
+      return {
+        label: t('Armor +{0}', p.amount ?? 0),
+        detail: t('Begins battle with +{0} Armor.', p.amount ?? 0),
+      };
+    case 'starting_max_hp':
+      return {
+        label: t('Max HP +{0}', p.amount ?? 0),
+        detail: t('Begins battle with +{0} Max Health.', p.amount ?? 0),
+      };
+    case 'starting_type_burst_charges':
+      return {
+        label: t('Burst +{0}', p.extra ?? 0),
+        detail: t('Begins battle with +{0} Type Burst charges.', p.extra ?? 0),
+      };
+    case 'starting_extra_mana':
+      return {
+        label: t('Mana +{0}', p.extra ?? 0),
+        detail: t('Begins battle with +{0} Mana Crystals.', p.extra ?? 0),
+      };
+    case 'starting_weapon':
+      return {
+        label: t('Weapon {0}/{1}', p.attack ?? 1, p.durability ?? 1),
+        detail: t('Starts equipped with a {0}/{1} weapon.', p.attack ?? 1, p.durability ?? 1),
+      };
+    case 'starting_token_minion':
+      return {
+        label: t('Start Totem'),
+        detail: t('Starts with a board totem already summoned.'),
+      };
+    case 'starting_bonus_legendary':
+      return {
+        label: t('Master Ball'),
+        detail: t('Starts with a bonus Golden Legendary costing {0} less.', p.cost_reduction ?? 0),
+      };
+    case 'passive_spell_damage':
+      return {
+        label: t('Spell +{0}', p.amount ?? 0),
+        detail: t('Permanent Spell Damage +{0}.', p.amount ?? 0),
+      };
+    case 'end_of_turn_hero_heal':
+      return {
+        label: t('Leftovers +{0}', p.amount ?? 0),
+        detail: t('Restores {0} Hero Health at end of turn.', p.amount ?? 0),
+      };
+    case 'bonus_heal_amount':
+      return {
+        label: t('Heal +{0}', p.amount ?? 0),
+        detail: t('All healing restores +{0} extra Health.', p.amount ?? 0),
+      };
+    case 'friendly_death_enemy_hero_damage':
+      return {
+        label: t('Curse {0}', p.amount ?? 0),
+        detail: t('Friendly minion death deals {0} damage to enemy hero.', p.amount ?? 0),
+      };
+    case 'friendly_minion_attack_bonus':
+      return {
+        label: t('Choice Band +{0}', p.amount ?? 0),
+        detail: t('Summoned minions gain +{0} Attack.', p.amount ?? 0),
+      };
+    case 'evolve_bonus':
+      return {
+        label: t('Rare Candy'),
+        detail: t(
+          'Evolutions cost {0} less and gain +{1}/+{2}.',
+          p.cost_reduction ?? 0,
+          p.bonus_attack ?? 0,
+          p.bonus_health ?? 0,
+        ),
+      };
+    case 'focus_sash':
+      return {
+        label: t('Focus Sash'),
+        detail: t('Survive lethal once at 1 HP and gain +{0} Armor.', p.armor_gain ?? 0),
+      };
+    case 'max_revive':
+      return {
+        label: t('Max Revive'),
+        detail: t('Revive your first fallen Pokémon with 1 Health.'),
+      };
+    case 'hero_power_bonus_damage':
+      return {
+        label: t('Power +{0}', p.amount ?? 0),
+        detail: t('Hero Power deals +{0} extra damage.', p.amount ?? 0),
+      };
+    case 'permanent_inverse_room':
+      return {
+        label: t('Inverse Room'),
+        detail: t('Type Burst matchups are permanently inverted.'),
+      };
+    case 'first_card_cost_reduction':
+      return {
+        label: t('Choice Scarf -{0}', p.amount ?? 0),
+        detail: t('First card played each turn costs {0} less mana.', p.amount ?? 0),
+      };
+    case 'golden_card_stat_bonus':
+      return {
+        label: t('Shiny +{0}/+{1}', p.attack ?? 1, p.health ?? 1),
+        detail: t('Golden (Shiny) minions gain +{0}/+{1}.', p.attack ?? 1, p.health ?? 1),
+      };
+    default:
+      return { label: p.kind, detail: p.kind };
+  }
+}
+
+function PassiveStrip({
+  passives,
+  testId,
+  isEnemy,
+}: {
+  passives?: PassiveEffect[];
+  testId: string;
+  isEnemy?: boolean;
+}) {
+  if (!passives || passives.length === 0) return null;
+  const grouped = new Map<string, { label: string; detail: string; count: number }>();
+  for (const p of passives) {
+    const info = describePassiveEffect(p);
+    const existing = grouped.get(info.label);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      grouped.set(info.label, { ...info, count: 1 });
+    }
+  }
+  return (
+    <div
+      data-testid={testId}
+      className="pointer-events-auto flex flex-wrap gap-1"
+      aria-label={isEnemy ? t('Opponent active rules') : t('Your active rules')}
+    >
+      {Array.from(grouped.values()).map((item) => (
+        <span
+          key={item.label}
+          title={item.detail}
+          className={`rounded border px-1.5 py-0.5 text-[11px] font-bold leading-none shadow-[0_1px_4px_rgba(0,0,0,0.85)] ${
+            isEnemy
+              ? 'border-[#e09362]/85 bg-[#471710]/90 text-[#ffdec7]'
+              : 'border-[#f2c14e]/85 bg-[#291a0a]/90 text-[#ffe9a8]'
+          }`}
+        >
+          {item.label}
+          {item.count > 1 ? ` ×${item.count}` : ''}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function DeckStack({
+  count,
+  fatigue,
+  cardBack = 'classic',
+}: {
+  count: number;
+  fatigue?: number;
+  cardBack?: string;
+}) {
+  return (
+    <div
+      className="pkst-deck"
+      data-card-back={cardBack}
+      data-thick={count > 10 ? 'true' : 'false'}
+      data-empty={count === 0 ? 'true' : 'false'}
+    >
+      <span className="hs-stat-text text-[19px] leading-none text-[#ffe8a3]">{count}</span>
+      {count === 0 && fatigue !== undefined && (
+        <span className="hs-stat-text mt-1 text-[13px] leading-none text-[#ff9b8c]">-{fatigue}</span>
+      )}
+    </div>
+  );
+}
+
+function WeaponMedal({
+  weapon,
+  testId,
+}: {
+  weapon: NonNullable<HeroState['weapon']>;
+  testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      title={t('Weapon: {0} Attack, {1} Durability', weapon.attack, weapon.durability)}
+      className="pk-medallion relative flex h-[74px] w-[74px] items-center justify-center"
+      style={{ '--tone': '#5f6d7c', '--tone-light': '#c4d2de' } as React.CSSProperties}
+    >
+      <GameIcon name="swords" className="h-9 w-9 text-[#1f1005]" />
+      <span className="pkst-orb -left-2" data-kind="attack">
+        {weapon.attack}
+      </span>
+      <span className="pkst-orb -right-2" data-kind="durability">
+        {weapon.durability}
+      </span>
+    </div>
+  );
+}
+
+/** Two-sided coin: the painted power in front, bare stone once it is spent. */
+function HeroPowerCoin({
+  heroClass,
+  used,
+  ready = false,
+  selected = false,
+}: {
+  heroClass: HeroClass;
+  used: boolean;
+  ready?: boolean;
+  selected?: boolean;
+}) {
+  return (
+    <span
+      className="pkst-power-coin"
+      data-used={used ? 'true' : 'false'}
+      data-ready={ready ? 'true' : 'false'}
+      data-selected={selected ? 'true' : 'false'}
+    >
+      <span className="pkst-power-coin__face">
+        <img src="/ui/power.webp" alt="" draggable={false} />
+        <img src={`/ui/powers/${heroClass}.webp`} alt="" draggable={false} className="pkst-power-coin__art" />
+      </span>
+      <span className="pkst-power-coin__face pkst-power-coin__face--back">
+        <img src="/ui/power-used.webp" alt="" draggable={false} />
+      </span>
+    </span>
+  );
+}
+
+/** The card in hand while it is dragged: it follows the pointer and leans into the movement. */
+function DraggedCard({ card, at, scale, rotated, cardRef }: { cardRef?: React.Ref<HTMLDivElement>; card: CardViewData; at: ScreenPoint; scale: number; rotated: boolean }) {
+  const lastRef = useRef(at);
+  const leanRef = useRef(0);
+  const travel = rotated ? at.y - lastRef.current.y : at.x - lastRef.current.x;
+  if (at !== lastRef.current) {
+    leanRef.current = Math.max(-26, Math.min(26, leanRef.current * 0.7 + travel * 0.9));
+    lastRef.current = at;
+  }
+  return (
+    <div
+      ref={cardRef}
+      className="pkst-dragged-card"
+      style={{ transform: `translate(${at.x}px, ${at.y}px) rotate(${rotated ? 90 : 0}deg) scale(${scale})` }}
+    >
+      <div style={{ transform: `translate(-50%, -50%) perspective(700px) rotateY(${leanRef.current}deg) rotate(${leanRef.current * 0.25}deg)` }}>
+        <CardView card={card} size="md" hoverable={false} playable />
+      </div>
+    </div>
+  );
+}
+
+function HeroPowerTip({ meta, above }: { meta: HeroPowerUiMeta; above: boolean }) {
+  return (
+    <span className={`pkst-tip pk-paper ${above ? 'bottom-[96px]' : 'top-[84px]'}`}>
+      <strong className="block font-[family-name:var(--pk-display)] text-[17px] font-normal">{meta.name}</strong>
+      <span className="text-[15px] font-semibold leading-tight">{meta.description}</span>
+    </span>
+  );
 }
 
 function HeroMedallion({
@@ -468,7 +803,9 @@ function HeroMedallion({
   const heroMeta = getHeroByClass(hero.class);
   const assets = getAssetsByDexId(heroMeta?.dexId ?? 25);
   const typeMeta = POKEMON_TYPE_META[hero.primary_type];
-  const heroAttack = hero.weapon ? hero.weapon.attack : 0;
+  const heroAttack = (hero.weapon ? hero.weapon.attack : 0) + (hero.temp_attack ?? 0);
+  // Overkill damage leaves the server's value below zero.
+  const shownHp = Math.max(0, hero.hp);
 
   return (
     <div
@@ -478,7 +815,7 @@ function HeroMedallion({
       data-targeted={targeted ? 'true' : 'false'}
       role="button"
       tabIndex={0}
-      aria-label={`${label} (${hero.class}, ${hero.hp}/${hero.max_hp} HP${hero.armor > 0 ? `, ${hero.armor} Armor` : ''})`}
+      aria-label={`${label} (${t(hero.class)}, ${t('{0} HP', `${shownHp}/${hero.max_hp}`)}${hero.armor > 0 ? t(', {0} Armor', hero.armor) : ''})`}
       onClick={onClick}
       onPointerDown={onPointerDown}
       onMouseEnter={onMouseEnter}
@@ -496,90 +833,49 @@ function HeroMedallion({
           data-testid="hero-damage-preview-badge"
           data-effectiveness={damagePreview.effectiveness}
           data-multiplier={damagePreview.multiplierLabel}
-          className="pointer-events-none absolute -top-9 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2.5 py-0.5 text-[10px] font-extrabold text-[#fff7e0] shadow-lg -translate-x-1/2"
+          className="pointer-events-none absolute -top-9 left-1/2 z-40 whitespace-nowrap rounded-lg border-2 border-[#f7c85c] bg-gradient-to-b from-[#b82918] to-[#7d150b] px-2.5 py-0.5 font-[family-name:var(--pk-display)] text-[14px] text-[#fff7e0] shadow-lg -translate-x-1/2"
         >
-          <span className="mr-1 font-mono">{damagePreview.multiplierLabel}</span>
+          <span className="mr-1">{damagePreview.multiplierLabel}</span>
           <span>
             {damagePreview.effectiveness === 'Immune'
-              ? '0 DMG · Immune'
-              : `${damagePreview.finalDamage} DMG · ${damagePreview.label}`}
+              ? t('0 DMG · Immune')
+              : `${t('{0} DMG', damagePreview.finalDamage)} · ${damagePreview.label}`}
           </span>
         </div>
       )}
 
-      {/* Sculpted Blizzard Cathedral-Arch Metallic Gold & Stone Frame SVG */}
-      <svg
-        viewBox="0 0 116 124"
-        className="pointer-events-none absolute -inset-1 z-10 h-[calc(100%+8px)] w-[calc(100%+8px)] overflow-visible"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={`hero-gold-${testId}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#fff3b0" />
-            <stop offset="30%" stopColor="#d99f32" />
-            <stop offset="68%" stopColor="#8c5a14" />
-            <stop offset="100%" stopColor="#422505" />
-          </linearGradient>
-        </defs>
-        {(canAttack || targetable || targeted) && (
-          <path
-            d="M58 3 C92 3, 111 28, 111 66 L111 112 C111 117, 106 121, 100 121 L16 121 C10 121, 5 117, 5 112 L5 66 C5 28, 24 3, 58 3 Z"
-            fill="none"
-            stroke={targeted ? '#f04a26' : '#7ae054'}
-            strokeWidth="5"
-          />
-        )}
-        <path
-          d="M58 6 C90 6, 108 30, 108 66 L108 110 C108 115, 104 118, 99 118 L17 118 C12 118, 8 115, 8 110 L8 66 C8 30, 26 6, 58 6 Z"
-          fill="none"
-          stroke={`url(#hero-gold-${testId})`}
-          strokeWidth="8.5"
-        />
-        <path
-          d="M58 6 C90 6, 108 30, 108 66 L108 110 C108 115, 104 118, 99 118 L17 118 C12 118, 8 115, 8 110 L8 66 C8 30, 26 6, 58 6 Z"
-          fill="none"
-          stroke="#2c1604"
-          strokeWidth="2"
-        />
-        {/* Top Ornamental Keystone Crest */}
-        <polygon
-          points="58,0 67,10 58,18 49,10"
-          fill={`url(#hero-gold-${testId})`}
-          stroke="#2c1604"
-          strokeWidth="1.8"
-        />
-        <circle cx="58" cy="10" r="3" fill={typeMeta.border} stroke="#2c1604" strokeWidth="1" />
-      </svg>
+      {(canAttack || targetable || targeted) && (
+        <span className="pkst-hero-ring" data-tone={targeted ? 'target' : 'ready'} aria-hidden="true" />
+      )}
 
-      {/* Recessed Cathedral-Arch Portrait Artwork with Elemental Aura */}
       <div
-        className="pkst-hero-portrait-clip relative h-[102px] w-[94px] overflow-hidden"
-        style={{
-          background: `radial-gradient(ellipse at 50% 38%, ${typeMeta.border}cc 0%, ${typeMeta.bg} 56%, #140b05 100%)`,
-        }}
+        className="pkst-hero-scene"
+        style={{ backgroundColor: typeMeta.bg, backgroundImage: `url('/ui/types/${hero.primary_type}.webp')` }}
       >
         <img
-          src={assets.officialArtworkRegular}
-          alt={heroMeta?.pokemonName ?? hero.class}
+          src={heroMeta?.trainerPortrait}
+          alt={heroMeta?.trainerName ?? hero.class}
           draggable={false}
-          className="h-full w-full scale-[1.18] object-contain object-center drop-shadow-[0_6px_8px_rgba(10,4,1,0.85)]"
         />
         {hero.frozen && (
           <div
             data-testid={`${testId}-frozen`}
-            className="pkst-hero-portrait-clip pointer-events-none absolute inset-0 border-2 border-[#74c0fc] bg-[#74c0fc]/30"
+            className="hs-token-frost"
           />
         )}
       </div>
+
+      <img src="/ui/hero.webp" alt="" draggable={false} className="pkst-hero-frame" />
+      <img src={assets.officialArtworkRegular} alt={heroMeta?.pokemonName ?? ''} draggable={false} className="pkst-hero-partner" />
 
       {/* Active Secrets Indicator Orbs */}
       {secretCount > 0 && (
         <div
           data-testid={`${testId}-secrets`}
-          title={`${secretCount} active Secret${secretCount === 1 ? '' : 's'}`}
-          className="pointer-events-none absolute -top-2 -right-2 z-30 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#fae082] bg-[#5c2b82] font-black text-[11px] text-[#fff8dc] shadow-lg"
+          title={t('{0} active Secret{1}', secretCount, secretCount === 1 ? '' : 's')}
+          className="pointer-events-none absolute -right-2 -top-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-[#fae082] bg-[#5c2b82] text-[#fff8dc] shadow-lg"
         >
-          ?
+          <GameIcon name="secret" className="h-5 w-5" />
         </div>
       )}
 
@@ -587,11 +883,9 @@ function HeroMedallion({
       {heroAttack > 0 && (
         <div
           data-testid={`${testId}-attack`}
-          className="pointer-events-none absolute -bottom-2 -left-3 z-30 flex h-9 w-9 items-center justify-center"
+          className="pointer-events-none absolute -bottom-3 -left-4 z-30 flex h-[50px] w-[50px] items-center justify-center"
         >
-          <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full drop-shadow-[0_3px_5px_rgba(0,0,0,0.85)]" aria-hidden="true">
-            <circle cx="20" cy="20" r="16.5" fill="#e59a1c" stroke="#361c04" strokeWidth="3" />
-          </svg>
+          <img src="/ui/attack.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
           <span className="hs-stat-text relative z-10 text-[20px] leading-none text-white">
             {heroAttack}
           </span>
@@ -601,32 +895,11 @@ function HeroMedallion({
       {/* Iconic Glossy Crimson Blood-Drop Health Gem (Bottom-Right) */}
       <div
         data-testid={`${testId}-hp`}
-        className="pointer-events-none absolute -bottom-2.5 -right-3.5 z-30 flex h-[46px] w-[42px] items-center justify-center"
+        className="pointer-events-none absolute -bottom-3 -right-3 z-30 flex h-[58px] w-[42px] items-center justify-center"
       >
-        <svg viewBox="0 0 40 46" className="absolute inset-0 h-full w-full drop-shadow-[0_4px_6px_rgba(0,0,0,0.88)]" aria-hidden="true">
-          <defs>
-            <radialGradient id={`hero-hp-${testId}`} cx="36%" cy="32%" r="68%">
-              <stop offset="0%" stopColor="#ff7a75" />
-              <stop offset="48%" stopColor="#d12019" />
-              <stop offset="100%" stopColor="#5e0705" />
-            </radialGradient>
-          </defs>
-          <path
-            d="M20 2 C27 14, 37 21, 37 29.5 C37 38.5, 29.5 44, 20 44 C10.5 44, 3 38.5, 3 29.5 C3 21, 13 14, 20 2 Z"
-            fill={`url(#hero-hp-${testId})`}
-            stroke="#360906"
-            strokeWidth="3"
-          />
-          <path
-            d="M12.5 25 C12.5 21, 15.5 16.5, 17.5 12.5"
-            fill="none"
-            stroke="rgba(255,232,232,0.58)"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
-        <span className="hs-stat-text relative z-10 mt-2 text-[22px] leading-none text-white">
-          {hero.hp}
+        <img src="/ui/health.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+        <span className="hs-stat-text relative z-10 mt-3.5 text-[24px] leading-none text-white">
+          {shownHp}
         </span>
       </div>
 
@@ -634,18 +907,11 @@ function HeroMedallion({
       {hero.armor > 0 && (
         <div
           data-testid={`${testId}-armor`}
-          title={`${hero.armor} Armor`}
-          className="pointer-events-none absolute -right-3.5 top-8 z-30 flex h-8 w-7 items-center justify-center"
+          title={t('{0} Armor', hero.armor)}
+          className="pointer-events-none absolute -right-3 top-5 z-30 flex h-[44px] w-[38px] items-center justify-center"
         >
-          <svg viewBox="0 0 32 36" className="absolute inset-0 h-full w-full drop-shadow-[0_3px_4px_rgba(0,0,0,0.85)]" aria-hidden="true">
-            <path
-              d="M16 2 L30 7 L28 21 C27 28, 22 32, 16 34 C10 32, 5 28, 4 21 L2 7 Z"
-              fill="#7c8a99"
-              stroke="#242b33"
-              strokeWidth="2.4"
-            />
-          </svg>
-          <span className="hs-stat-text relative z-10 text-[15px] leading-none text-white">
+          <img src="/ui/armor.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+          <span className="hs-stat-text relative z-10 text-[18px] leading-none text-white">
             {hero.armor}
           </span>
         </div>
@@ -654,10 +920,11 @@ function HeroMedallion({
       {/* Subtle Enemy Type Burst Indicator */}
       {isEnemy && hero.type_burst_charges > 0 && (
         <span
-          title={`Opponent Type Burst charges: ${hero.type_burst_charges}`}
-          className="pointer-events-none absolute -left-2.5 top-3 z-20 rounded-full border border-[#f0c76e] bg-[#4a2810] px-1.5 py-[0.5px] font-mono text-[9px] font-black text-[#fae18e] shadow"
+          title={t('Opponent Type Burst charges: {0}', hero.type_burst_charges)}
+          className="pointer-events-none absolute -left-4 top-3 z-20 flex items-center rounded-full border-2 border-[#f0c76e] bg-[#7c2411] py-px pl-1 pr-1.5 font-[family-name:var(--pk-display)] text-[13px] leading-none text-[#ffe9a8] shadow"
         >
-          ⚡{hero.type_burst_charges}
+          <GameIcon name="burst" className="h-3 w-3" />
+          {hero.type_burst_charges}
         </span>
       )}
     </div>
@@ -665,31 +932,70 @@ function HeroMedallion({
 }
 
 export const MatchPage: React.FC<MatchPageProps> = ({
-  match,
+  match: live,
   client = matchClient,
   audio = matchAudio,
   onReturnToLobby,
 }) => {
+  const auth = useAuthStore();
+  const yourCardBack = live.yourCardBack || auth.account?.equipped_card_back || 'classic';
+  const opponentCardBack = live.opponentCardBack || 'classic';
+  const fxRef = useRef<FxEngine | null>(null);
+  const fxLayerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<MatchAudioEngine>(audio);
+  audioRef.current = audio;
+  const minionRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const heroRefs = useRef<Record<PlayerId, HTMLDivElement | null>>({ P1: null, P2: null });
+  const [revealed, setRevealed] = useState<{ key: number; cardId: string } | null>(null);
+  const [director] = useState(
+    () =>
+      new TableDirector({
+        fx: () => fxRef.current,
+        stage: () => stageRef.current,
+        layer: () => fxLayerRef.current,
+        minion: (entityId) => minionRefs.current[entityId] ?? null,
+        hero: (player) => heroRefs.current[player],
+        placedCard: () => placingRef.current,
+        handCard: (entityId) =>
+          stageRef.current?.querySelector<HTMLElement>(`[data-testid="hand-slot-hand-${entityId}"]`) ?? null,
+        reveal: (cardId) => setRevealed((last) => ({ key: (last?.key ?? 0) + 1, cardId })),
+        fanfare: () => audioRef.current.playLegendaryEntrance(),
+        audio: () => audioRef.current,
+      }),
+  );
+  useEffect(() => () => director.dispose(), [director]);
+  const { shown: match, isCurrent } = useMatchPlayback(live, director);
+
   const viewerIdx = match.yourPlayerId === 'P1' ? 0 : 1;
   const opponentIdx = viewerIdx === 0 ? 1 : 0;
   const viewer = match.state.players[viewerIdx];
   const opponent = match.state.players[opponentIdx];
 
   const isMulliganPhase = match.state.phase === 'Mulligan';
-  const isYourTurn =
+  // The first turn adds cards to the hand while the opening hand is still being dealt
+  const mulliganHandSize = useRef(0);
+  if (isMulliganPhase) mulliganHandSize.current = viewer.hand?.length ?? 0;
+  const isYourTurnShown =
     match.state.active_player === match.yourPlayerId &&
     match.state.phase === 'Main' &&
     !match.ended;
+  // Input waits until the table shows the newest server state.
+  const isYourTurn = isYourTurnShown && isCurrent;
   const boardThemeId = useMemo(
     () => resolveBoardThemeId(match.boardTheme),
     [match.boardTheme],
   );
   const boardTheme = useMemo(() => getBoardTheme(boardThemeId), [boardThemeId]);
 
+  const { scale, rotated } = useStageFit();
   const [showPerfHud, setShowPerfHud] = useState(false);
-  const [isMuted, setIsMuted] = useState(() => audio.isMuted());
   const [typeBurstActive, setTypeBurstActive] = useState(false);
   const [mulliganReplace, setMulliganReplace] = useState<Set<number>>(() => new Set());
+  const [mulliganStep, setMulliganStep] = useState<'choosing' | 'sending' | 'dealing'>('choosing');
+  // A dropped card stays where it was let go until the server answers
+  const [placing, setPlacing] = useState<{ card: CardViewData; at: ScreenPoint; instanceId: string } | null>(null);
+  const placingRef = useRef<HTMLDivElement | null>(null);
   const [selection, setSelection] = useState<ActiveSelection | null>(null);
   const [chooseOnePending, setChooseOnePending] = useState<{
     handIndex: number;
@@ -701,12 +1007,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
   const [impactCallout, setImpactCallout] = useState<ImpactCallout | null>(null);
   const [ropeRemainingMs, setRopeRemainingMs] = useState<number | null>(null);
+  const [graceSeconds, setGraceSeconds] = useState(0);
   const [toyToast, setToyToast] = useState<string | null>(null);
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const boardDropRef = useRef<HTMLDivElement | null>(null);
-  const minionRefs = useRef<Record<number, HTMLDivElement | null>>({});
-  const heroRefs = useRef<Record<PlayerId, HTMLDivElement | null>>({ P1: null, P2: null });
   const attackDragRef = useRef<{
     attacker: TargetRef;
     attackPower: number;
@@ -716,10 +1020,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   } | null>(null);
   const lastProcessedUpdateRef = useRef<number>(0);
   const endedSoundPlayedRef = useRef<string | null>(null);
+  const matchStartSoundPlayedRef = useRef<string | null>(null);
+  const lastRopeTickSecRef = useRef<number | null>(null);
 
   // Reset per-match UI state when matchId changes
   useEffect(() => {
     setMulliganReplace(new Set());
+    setMulliganStep('choosing');
     setSelection(null);
     setChooseOnePending(null);
     setTypeBurstActive(false);
@@ -730,10 +1037,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
   // Auto-disarm Type Burst when charges run out or turn ends
   useEffect(() => {
-    if (viewer.hero.type_burst_charges <= 0 || !isYourTurn) {
+    if (viewer.hero.type_burst_charges <= 0 || !isYourTurnShown) {
       setTypeBurstActive(false);
     }
-  }, [viewer.hero.type_burst_charges, isYourTurn]);
+  }, [viewer.hero.type_burst_charges, isYourTurnShown]);
 
   // Clear selection whenever turn changes or match ends
   useEffect(() => {
@@ -744,26 +1051,66 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     }
   }, [isYourTurn]);
 
-  // Sync mute state
+  // Arena-themed Battle BGM + match start gong
   useEffect(() => {
-    return audio.subscribe(() => setIsMuted(audio.isMuted()));
+    if (match.ended) {
+      audio.stopBgm();
+      return;
+    }
+    audio.setBgm('battle', { boardTheme: boardThemeId });
+    if (matchStartSoundPlayedRef.current !== match.matchId) {
+      matchStartSoundPlayedRef.current = match.matchId;
+      audio.playMatchStart();
+    }
+  }, [audio, boardThemeId, match.ended, match.matchId]);
+
+  useEffect(() => {
+    return () => {
+      audio.stopBgm();
+    };
   }, [audio]);
 
-  // Burning 15s Turn Rope countdown ticker
+  const isHighTension =
+    !match.ended &&
+    (viewer.hero.hp <= 12 || opponent.hero.hp <= 12 || ropeRemainingMs !== null);
+
+  useEffect(() => {
+    audio.setBattleIntensity(isHighTension);
+  }, [audio, isHighTension]);
+
+  // Burning 15s Turn Rope countdown ticker + urgent tick cue
   useEffect(() => {
     if (!match.rope) {
       setRopeRemainingMs(null);
+      lastRopeTickSecRef.current = null;
       return;
     }
     const update = () => {
       if (!match.rope) return;
       const elapsed = Date.now() - match.rope.receivedAt;
-      setRopeRemainingMs(Math.max(0, match.rope.remainingMs - elapsed));
+      const remaining = Math.max(0, match.rope.remainingMs - elapsed);
+      setRopeRemainingMs(remaining);
+      const sec = Math.ceil(remaining / 1000);
+      if (sec > 0 && sec <= 15 && sec !== lastRopeTickSecRef.current && !match.ended) {
+        lastRopeTickSecRef.current = sec;
+        audio.playRopeTick();
+      }
     };
     update();
     const timer = window.setInterval(update, 200);
     return () => window.clearInterval(timer);
-  }, [match.rope]);
+  }, [audio, match.ended, match.rope]);
+
+  // Seconds the opponent has left to come back
+  useEffect(() => {
+    const absent = match.opponentDisconnected;
+    if (!absent) return;
+    const update = () =>
+      setGraceSeconds(Math.max(0, Math.ceil((absent.disconnectedAt + absent.graceMs - Date.now()) / 1000)));
+    update();
+    const timer = window.setInterval(update, 500);
+    return () => window.clearInterval(timer);
+  }, [match.opponentDisconnected]);
 
   // Process newly arrived server GameEvents for SFX & Super Effective impact callout
   useEffect(() => {
@@ -775,13 +1122,97 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     }
     lastProcessedUpdateRef.current = match.lastUpdatedAt;
 
+    const needsFallbackAudio = !director.wasAudioHandled(match.lastEvents);
+
     let playedSuper = false;
+    let playedResist = false;
+    let playedImmune = false;
     let playedAttack = false;
     let playedSummon = false;
     let playedCard = false;
     let playedHeroPower = false;
+    let playedHeal = false;
+    let playedShield = false;
+    let playedDeath = false;
+    let playedSecret = false;
+    let playedWeaponEquip = false;
+    let playedWeaponBreak = false;
+    let playedFatigue = false;
+    let playedBurn = false;
+    let playedDeathrattle = false;
+    let playedDraw = false;
+    let playedGuardActivate = false;
+    let playedTypeChange = false;
+    let playedInverseRoom = false;
 
     for (const ev of match.lastEvents) {
+      if ('TypeGuardActivated' in ev) {
+        if (needsFallbackAudio && !playedGuardActivate) {
+          audio.playTypeGuardActivate();
+          playedGuardActivate = true;
+        }
+        continue;
+      }
+      if ('TypeChanged' in ev) {
+        if (needsFallbackAudio && !playedTypeChange) {
+          audio.playTypeChange();
+          playedTypeChange = true;
+        }
+        continue;
+      }
+      if ('InverseRoomActivated' in ev) {
+        if (needsFallbackAudio && !playedInverseRoom) {
+          audio.playInverseRoom();
+          playedInverseRoom = true;
+        }
+        continue;
+      }
+      if ('TypeGuardTriggered' in ev) {
+        const p = ev.TypeGuardTriggered as {
+          attack_type: string;
+          defender_type: string;
+          effectiveness: string;
+          burst_canceled?: boolean;
+        };
+        if (p.burst_canceled) {
+          setImpactCallout({
+            id: match.lastUpdatedAt,
+            headline: t('Type Guard blocked Burst'),
+            multiplier: '×1',
+            detail: t('{0} resisted by {1}', t(p.attack_type), t(p.defender_type)),
+            tone: 'resist',
+          });
+          if (needsFallbackAudio && !playedResist) {
+            audio.playTypeGuardBlock();
+            playedResist = true;
+          }
+        } else if (p.effectiveness === 'Immune') {
+          setImpactCallout({
+            id: match.lastUpdatedAt,
+            headline: t('IMMUNE!'),
+            multiplier: '×0',
+            detail: t('{0} is immune to {1}', t(p.defender_type), t(p.attack_type)),
+            tone: 'immune',
+          });
+          if (needsFallbackAudio && !playedImmune) {
+            audio.playTypeGuardBlock();
+            audio.playImmune();
+            playedImmune = true;
+          }
+        } else if (p.effectiveness === 'NotVeryEffective') {
+          setImpactCallout({
+            id: match.lastUpdatedAt,
+            headline: t('NOT VERY EFFECTIVE'),
+            multiplier: '×0.5',
+            detail: t('{0} resisted by {1}', t(p.attack_type), t(p.defender_type)),
+            tone: 'resist',
+          });
+          if (needsFallbackAudio && !playedResist) {
+            audio.playTypeGuardBlock();
+            playedResist = true;
+          }
+        }
+      }
       if ('TypeBurstActivated' in ev) {
         const p = ev.TypeBurstActivated as {
           attack_type: string;
@@ -791,57 +1222,110 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         if (p.effectiveness === 'SuperEffective') {
           setImpactCallout({
             id: match.lastUpdatedAt,
-            headline: 'SUPER EFFECTIVE!',
+            headline: t('SUPER EFFECTIVE!'),
             multiplier: '×2',
-            detail: `${p.attack_type} crushes ${p.defender_type}`,
+            detail: t('{0} crushes {1}', t(p.attack_type), t(p.defender_type)),
             tone: 'super',
           });
-          if (!playedSuper) {
+          if (needsFallbackAudio && !playedSuper) {
             audio.playSuperEffective();
             playedSuper = true;
           }
         } else if (p.effectiveness === 'NotVeryEffective') {
           setImpactCallout({
             id: match.lastUpdatedAt,
-            headline: 'NOT VERY EFFECTIVE',
+            headline: t('NOT VERY EFFECTIVE'),
             multiplier: '×0.5',
-            detail: `${p.attack_type} resisted by ${p.defender_type}`,
+            detail: t('{0} resisted by {1}', t(p.attack_type), t(p.defender_type)),
             tone: 'resist',
           });
+          if (needsFallbackAudio && !playedResist) {
+            audio.playNotVeryEffective();
+            playedResist = true;
+          }
         } else if (p.effectiveness === 'Immune') {
           setImpactCallout({
             id: match.lastUpdatedAt,
-            headline: 'IMMUNE!',
+            headline: t('IMMUNE!'),
             multiplier: '×0',
-            detail: `${p.defender_type} is immune to ${p.attack_type}`,
+            detail: t('{0} is immune to {1}', t(p.defender_type), t(p.attack_type)),
             tone: 'immune',
           });
+          if (needsFallbackAudio && !playedImmune) {
+            audio.playImmune();
+            playedImmune = true;
+          }
         }
       } else if ('DamageDealt' in ev) {
         const p = ev.DamageDealt as { effectiveness?: string | null; amount: number };
         if (p.effectiveness === 'SuperEffective' && !playedSuper) {
           setImpactCallout({
             id: match.lastUpdatedAt,
-            headline: 'SUPER EFFECTIVE!',
+            headline: t('SUPER EFFECTIVE!'),
             multiplier: '×2',
-            detail: `${p.amount} Type Burst Damage!`,
+            detail: t('{0} Type Burst Damage!', p.amount),
             tone: 'super',
           });
-          audio.playSuperEffective();
+          if (needsFallbackAudio) audio.playSuperEffective();
           playedSuper = true;
-        } else if (!playedAttack && p.amount > 0) {
-          audio.playAttackHit();
+        } else if (needsFallbackAudio && !playedAttack && !playedSuper && !playedResist && p.amount > 0) {
+          audio.playAttackHit(p.amount);
           playedAttack = true;
         }
+      } else if (!needsFallbackAudio) {
+        continue;
       } else if ('MinionSummoned' in ev && !playedSummon) {
         audio.playSummonThud();
         playedSummon = true;
       } else if ('CardPlayed' in ev && !playedCard) {
-        audio.playCardFlip();
+        const p = ev.CardPlayed as { card_id?: string };
+        const playedCardMeta = p.card_id ? getCatalogCard(p.card_id) : undefined;
+        if (playedCardMeta && playedCardMeta.kind !== 'Minion') {
+          audio.playSpellCast(playedCardMeta.pokemonType);
+        } else {
+          audio.playCardPlay();
+        }
         playedCard = true;
+      } else if ('MinionEvolved' in ev) {
+        audio.playEvolve();
       } else if ('HeroPowerUsed' in ev && !playedHeroPower) {
         audio.playHeroPower();
         playedHeroPower = true;
+      } else if ('HealingApplied' in ev && !playedHeal) {
+        const p = ev.HealingApplied as { amount?: number };
+        if ((p.amount ?? 0) > 0) {
+          audio.playHeal();
+          playedHeal = true;
+        }
+      } else if ('DivineShieldPopped' in ev && !playedShield) {
+        audio.playShieldBreak();
+        playedShield = true;
+      } else if ('MinionDied' in ev && !playedDeath) {
+        audio.playMinionDeath();
+        playedDeath = true;
+      } else if ('SecretTriggered' in ev && !playedSecret) {
+        audio.playSecretTrigger();
+        playedSecret = true;
+      } else if ('WeaponEquipped' in ev && !playedWeaponEquip) {
+        audio.playWeaponEquip();
+        playedWeaponEquip = true;
+      } else if ('WeaponDestroyed' in ev && !playedWeaponBreak) {
+        audio.playWeaponBreak();
+        playedWeaponBreak = true;
+      } else if ('FatigueDamage' in ev && !playedFatigue) {
+        audio.playFatigue();
+        playedFatigue = true;
+      } else if ('CardBurned' in ev && !playedBurn) {
+        audio.playCardBurn();
+        playedBurn = true;
+      } else if ('DeathrattleTriggered' in ev && !playedDeathrattle) {
+        audio.playDeathrattle();
+        playedDeathrattle = true;
+      } else if ('CardDrawn' in ev && !playedDraw) {
+        audio.playCardDraw();
+        playedDraw = true;
+      } else if ('AbilityTriggered' in ev) {
+        audio.playAbilityTrigger();
       } else if ('TurnStarted' in ev) {
         const p = ev.TurnStarted as { player: PlayerId };
         if (p.player === match.yourPlayerId) {
@@ -849,7 +1333,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         }
       }
     }
-  }, [audio, match.lastEvents, match.lastUpdatedAt, match.yourPlayerId]);
+  }, [audio, director, match.lastEvents, match.lastUpdatedAt, match.yourPlayerId]);
+
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = window.setTimeout(() => setRevealed(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [revealed]);
+
+  const handleFxReady = useCallback(
+    (fx: FxEngine) => {
+      fxRef.current = fx;
+      if (!prefersReducedMotion()) boardAmbience(fx, boardThemeId);
+    },
+    [boardThemeId],
+  );
 
   // Auto-clear impact callout after animation completes
   useEffect(() => {
@@ -858,13 +1356,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     return () => window.clearTimeout(t);
   }, [impactCallout]);
 
-  // Play Victory / Defeat fanfare once on match end
+  // Play Victory / Draw / Defeat fanfare once on match end
   useEffect(() => {
     if (!match.ended) return;
     if (endedSoundPlayedRef.current === match.matchId) return;
     endedSoundPlayedRef.current = match.matchId;
     if (match.ended.winner === match.yourPlayerId) {
       audio.playVictoryFanfare();
+    } else if (match.ended.winner === null) {
+      audio.playDrawFanfare();
     } else {
       audio.playDefeatFanfare();
     }
@@ -922,7 +1422,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         viewer.cards_played_this_turn > 0 &&
         Boolean(cardView.keywords?.includes('Combo'));
       return {
-        instanceId: `hand-${cardInst.entity_id}-${idx}`,
+        instanceId: `hand-${cardInst.entity_id}`,
         card: cardView,
         playable,
         comboActive,
@@ -945,6 +1445,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       });
     }
     if (!selection) return [];
+    if (selection.kind === 'card' && selection.onto !== undefined) {
+      return validTargetsFor(match.validActions, {
+        kind: 'evolve',
+        handIndex: selection.handIndex,
+        onto: selection.onto,
+      });
+    }
     if (selection.kind === 'card') {
       return validTargetsFor(match.validActions, {
         kind: 'play_card',
@@ -961,12 +1468,26 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (selection.kind === 'hero_power') {
       return validTargetsFor(match.validActions, { kind: 'hero_power' });
     }
+    if (selection.kind === 'type_guard') {
+      return validTargetsFor(match.validActions, { kind: 'type_guard' });
+    }
     return [];
   }, [dragState, isYourTurn, match.validActions, selection]);
 
+  // Minions the selected card would evolve. Picking one always means evolving it.
+  const evolveBases = useMemo<number[]>(
+    () =>
+      isYourTurn && selection?.kind === 'card' && selection.onto === undefined
+        ? evolveBasesFor(match.validActions, selection.handIndex)
+        : [],
+    [isYourTurn, match.validActions, selection],
+  );
+
   const isTargetValid = useCallback(
-    (target: TargetRef): boolean => validTargets.some((t) => targetsEqual(t, target)),
-    [validTargets],
+    (target: TargetRef): boolean =>
+      validTargets.some((t) => targetsEqual(t, target)) ||
+      ('Minion' in target && evolveBases.includes(target.Minion)),
+    [evolveBases, validTargets],
   );
 
   // Helper to check if a given action supports Type Burst according to server validActions
@@ -1081,7 +1602,17 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         (va): va is ValidAction & { action: { PlayCard: Extract<ValidAction['action'], { PlayCard: unknown }>['PlayCard'] } } =>
           'PlayCard' in va.action && va.action.PlayCard.hand_index === handIndex,
       );
-      if (playActions.length === 0) return;
+      if (playActions.length === 0) {
+        // Affordable only as an evolution
+        setSelection({
+          kind: 'card',
+          handIndex,
+          instanceId: entry.instanceId,
+          card: entry.card,
+          chooseOneIndex: null,
+        });
+        return;
+      }
 
       // Check for Choose One (multiple distinct choose_one_index values)
       const chooseIndices = new Set<number>();
@@ -1091,6 +1622,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         }
       }
       if (chooseIndices.size >= 2) {
+        audio.playChoiceOpen();
         setChooseOnePending({
           handIndex,
           instanceId: entry.instanceId,
@@ -1128,7 +1660,60 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         });
       }
     },
-    [dispatchPlayCard, isYourTurn, match.validActions],
+    [audio, dispatchPlayCard, isYourTurn, match.validActions],
+  );
+
+  const evolveBaseAt = (handIndex: number, point: ScreenPoint): number | undefined =>
+    evolveBasesFor(match.validActions, handIndex).find((id) => {
+      const r = minionRefs.current[id]?.getBoundingClientRect();
+      return (
+        r && point.x >= r.left && point.x <= r.right && point.y >= r.top && point.y <= r.bottom
+      );
+    });
+
+  const dispatchEvolve = useCallback(
+    (handIndex: number, onto: number, target: TargetRef | null) => {
+      const matching = match.validActions.find(
+        ({ action }) =>
+          'Evolve' in action &&
+          action.Evolve.hand_index === handIndex &&
+          action.Evolve.onto === onto &&
+          (target === null
+            ? action.Evolve.target === null
+            : targetsEqual(action.Evolve.target, target)),
+      );
+      if (!matching || !('Evolve' in matching.action)) return;
+      const useBurst =
+        typeBurstActive &&
+        viewer.hero.type_burst_charges > 0 &&
+        matching.can_apply_type_effectiveness;
+      client.sendAction({
+        Evolve: { ...matching.action.Evolve, apply_type_effectiveness: useBurst },
+      });
+      if (useBurst) setTypeBurstActive(false);
+      setSelection(null);
+    },
+    [client, match.validActions, typeBurstActive, viewer.hero.type_burst_charges],
+  );
+
+  // Evolve at once, or ask for the Battlecry target first
+  const beginEvolve = useCallback(
+    (handIndex: number, entry: { instanceId: string; card: CardViewData }, onto: number) => {
+      const targets = validTargetsFor(match.validActions, { kind: 'evolve', handIndex, onto });
+      if (targets.length === 0) {
+        dispatchEvolve(handIndex, onto, null);
+        return;
+      }
+      setSelection({
+        kind: 'card',
+        handIndex,
+        instanceId: entry.instanceId,
+        card: entry.card,
+        chooseOneIndex: null,
+        onto,
+      });
+    },
+    [dispatchEvolve, match.validActions],
   );
 
   // Handle clicking a target (minion or hero)
@@ -1137,13 +1722,25 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       if (!selection || !isTargetValid(target)) return;
       if (selection.kind === 'attacker') {
         dispatchAttack(selection.attacker, target);
+      } else if (selection.kind === 'card' && selection.onto !== undefined) {
+        dispatchEvolve(selection.handIndex, selection.onto, target);
+      } else if (selection.kind === 'card' && 'Minion' in target && evolveBases.includes(target.Minion)) {
+        beginEvolve(selection.handIndex, selection, target.Minion);
       } else if (selection.kind === 'card') {
         dispatchPlayCard(selection.handIndex, target, selection.chooseOneIndex);
       } else if (selection.kind === 'hero_power') {
         dispatchHeroPower(target);
+      } else if (selection.kind === 'type_guard') {
+        client.sendAction({
+          ActivateTypeGuard: {
+            player: match.yourPlayerId,
+            target,
+          },
+        });
+        setSelection(null);
       }
     },
-    [dispatchAttack, dispatchHeroPower, dispatchPlayCard, isTargetValid, selection],
+    [audio, beginEvolve, client, dispatchAttack, dispatchEvolve, dispatchHeroPower, dispatchPlayCard, evolveBases, isTargetValid, match.yourPlayerId, selection],
   );
 
   // Global pointer tracking for drag-to-attack from friendly minions / hero
@@ -1154,6 +1751,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const point = { x: e.clientX, y: e.clientY };
       if (!cur.started && Math.hypot(point.x - cur.origin.x, point.y - cur.origin.y) >= 8) {
         cur.started = true;
+        audio.playTargetSelect();
       }
       if (cur.started) {
         setDragState({
@@ -1223,22 +1821,49 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [dispatchAttack, match.validActions, opponent.board, opponent.id]);
+  }, [audio, dispatchAttack, match.validActions, opponent.board, opponent.id]);
 
-  // Compute live Type Effectiveness preview for any enemy target
+  const inverseRoomTurns = match.state.inverse_type_turns ?? 0;
+  const opponentHasWeaknessAura = useMemo(
+    () => opponent.board.some((m) => !m.silenced && m.card_id === 'neutral_82'),
+    [opponent.board],
+  );
+
+  // Compute live Type Effectiveness preview for enemy Minion targets (heroes are defensively typeless x1)
   const getDamagePreviewForTarget = useCallback(
     (target: TargetRef, defenderType: PokemonType): TypeDamagePreview | null => {
+      if ('Hero' in target) {
+        return null;
+      }
       if (!typeBurstActive || viewer.hero.type_burst_charges <= 0) {
         return null;
       }
+      const enemyMinion = opponent.board.find((m) => m.entity_id === target.Minion);
+      const previewOptions = {
+        inverted: inverseRoomTurns > 0,
+        targetGuarded: Boolean(enemyMinion?.type_guard),
+        weaknessNegated: opponentHasWeaknessAura,
+      };
       // Active drag attacker
       if (dragState?.mode === 'attack' && dragState.pokemonType && dragState.attackPower !== undefined) {
-        return calculateTypeDamage(dragState.attackPower, dragState.pokemonType, defenderType, 0);
+        return calculateTypeDamage(
+          dragState.attackPower,
+          dragState.pokemonType,
+          defenderType,
+          0,
+          previewOptions,
+        );
       }
       // Active selection
       if (selection?.kind === 'attacker') {
         if (!isTargetValid(target)) return null;
-        return calculateTypeDamage(selection.attackPower, selection.pokemonType, defenderType, 0);
+        return calculateTypeDamage(
+          selection.attackPower,
+          selection.pokemonType,
+          defenderType,
+          0,
+          previewOptions,
+        );
       }
       if (selection?.kind === 'card') {
         if (!isTargetValid(target)) return null;
@@ -1247,13 +1872,25 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             ? extractDamageFromCardText(selection.card.text, 2)
             : extractDamageFromCardText(selection.card.text, selection.card.attack ?? 1);
         const bonus = selection.card.kind === 'Spell' ? viewerSpellDamage : 0;
-        return calculateTypeDamage(base, selection.card.pokemonType, defenderType, bonus);
+        return calculateTypeDamage(
+          base,
+          selection.card.pokemonType,
+          defenderType,
+          bonus,
+          previewOptions,
+        );
       }
       if (selection?.kind === 'hero_power') {
         if (!isTargetValid(target)) return null;
         const hpMeta = HERO_POWER_META[viewer.hero.class];
         if (!hpMeta.baseDamage) return null;
-        return calculateTypeDamage(hpMeta.baseDamage, viewer.hero.primary_type, defenderType, 0);
+        return calculateTypeDamage(
+          hpMeta.baseDamage,
+          viewer.hero.primary_type,
+          defenderType,
+          0,
+          previewOptions,
+        );
       }
       // Default preview when Type Burst is armed: use first attackable friendly minion or hero power
       const firstAttacker = viewer.board.find((m) =>
@@ -1265,18 +1902,28 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           firstAttacker.pokemon_type,
           defenderType,
           0,
+          previewOptions,
         );
       }
       const hpMeta = HERO_POWER_META[viewer.hero.class];
       if (hpMeta.baseDamage && canUseHeroPower(match.validActions)) {
-        return calculateTypeDamage(hpMeta.baseDamage, viewer.hero.primary_type, defenderType, 0);
+        return calculateTypeDamage(
+          hpMeta.baseDamage,
+          viewer.hero.primary_type,
+          defenderType,
+          0,
+          previewOptions,
+        );
       }
       return null;
     },
     [
       dragState,
+      inverseRoomTurns,
       isTargetValid,
       match.validActions,
+      opponent.board,
+      opponentHasWeaknessAura,
       selection,
       typeBurstActive,
       viewer.board,
@@ -1299,7 +1946,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       );
       if (formatted) items.push(formatted);
     }
-    return items.slice(-10).reverse();
+    return items.slice(-7).reverse();
   }, [match.eventLog, match.opponentNickname, match.yourPlayerId]);
 
   const viewerHeroPowerReady = isYourTurn && canUseHeroPower(match.validActions);
@@ -1307,12 +1954,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const opponentHeroPowerMeta = HERO_POWER_META[opponent.hero.class];
   const viewerHeroCanAttack =
     isYourTurn && canAttackWith(match.validActions, { Hero: viewer.id });
+  const viewerCanGuard =
+    isYourTurn && canActivateTypeGuard(match.validActions);
 
   const hasAnyOtherPlayableAction = useMemo(() => {
     if (!isYourTurn) return false;
     return match.validActions.some(
       (va) =>
         'PlayCard' in va.action ||
+        'Evolve' in va.action ||
         'Attack' in va.action ||
         'UseHeroPower' in va.action ||
         'ChooseDiscover' in va.action,
@@ -1321,10 +1971,25 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
   const handleToggleTypeBurst = () => {
     if (viewer.hero.type_burst_charges <= 0 || !isYourTurn) return;
+    setSelection((prev) => (prev?.kind === 'type_guard' ? null : prev));
     setTypeBurstActive((prev) => {
       const next = !prev;
       if (next) audio.playTypeBurstArm();
+      else audio.playTypeBurstDisarm();
       return next;
+    });
+  };
+
+  const handleToggleTypeGuard = () => {
+    if (!viewerCanGuard || viewer.hero.type_burst_charges <= 0) return;
+    setTypeBurstActive(false);
+    setSelection((prev) => {
+      if (prev?.kind === 'type_guard') {
+        audio.playTypeBurstDisarm();
+        return null;
+      }
+      audio.playTargetSelect();
+      return { kind: 'type_guard' };
     });
   };
 
@@ -1332,9 +1997,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (!viewerHeroPowerReady) return;
     const targets = validTargetsFor(match.validActions, { kind: 'hero_power' });
     if (targets.length > 0) {
-      setSelection((prev) =>
-        prev?.kind === 'hero_power' ? null : { kind: 'hero_power' },
-      );
+      setSelection((prev) => {
+        if (prev?.kind === 'hero_power') {
+          audio.playUiClick();
+          return null;
+        }
+        audio.playTargetSelect();
+        return { kind: 'hero_power' };
+      });
     } else {
       dispatchHeroPower(null);
     }
@@ -1343,26 +2013,58 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const handleConfirmMulligan = () => {
     const indices = Array.from(mulliganReplace).sort((a, b) => a - b);
     audio.playCardFlip();
-    client.sendAction({
-      Mulligan: {
-        player: match.yourPlayerId,
-        replace_indices: indices,
-      },
-    });
+    setMulliganStep('sending');
+    window.setTimeout(
+      () =>
+        client.sendAction({
+          Mulligan: { player: match.yourPlayerId, replace_indices: indices },
+        }),
+      indices.length > 0 && !prefersReducedMotion() ? MULLIGAN_AWAY_MS : 0,
+    );
   };
 
+  useEffect(() => {
+    if (!viewer.mulligan_done || mulliganStep !== 'sending') return;
+    setMulliganStep('dealing');
+  }, [mulliganStep, viewer.mulligan_done]);
+
+  useEffect(() => {
+    if (mulliganStep !== 'dealing') return;
+    const timer = window.setTimeout(
+      () => setMulliganStep('choosing'),
+      prefersReducedMotion() ? 0 : MULLIGAN_DEAL_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [mulliganStep]);
+
+  useEffect(() => {
+    if (!placing) return;
+    if (!viewer.hand?.some((c) => `hand-${c.entity_id}` === placing.instanceId)) {
+      setPlacing(null);
+      return;
+    }
+    // Refused by the server: the card goes back to the hand
+    const timer = window.setTimeout(() => setPlacing(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [placing, viewer.hand]);
+
   const handleReturnToLobby = () => {
+    audio.playUiClick();
     client.clearEndedMatch();
     void hydrateSession();
     onReturnToLobby?.();
   };
 
-  const handleToyTriggered = useCallback((event: ToyTriggerEvent) => {
-    setToyToast(`${event.toyName} (#${event.triggerCount})`);
-    window.setTimeout(() => {
-      setToyToast((prev) => (prev === `${event.toyName} (#${event.triggerCount})` ? null : prev));
-    }, 1800);
-  }, []);
+  const handleToyTriggered = useCallback(
+    (event: ToyTriggerEvent) => {
+      audio.playToyInteract(event.boardId);
+      setToyToast(`${event.toyName} (#${event.triggerCount})`);
+      window.setTimeout(() => {
+        setToyToast((prev) => (prev === `${event.toyName} (#${event.triggerCount})` ? null : prev));
+      }, 1800);
+    },
+    [audio],
+  );
 
   // Build 10-crystal Mana + Overload tray slots
   const manaSlots = useMemo(() => {
@@ -1386,6 +2088,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       ? match.state.pending_discover
       : null;
 
+  const discoverKey = pendingDiscover ? pendingDiscover.options.join('|') : null;
+  useEffect(() => {
+    if (discoverKey && !match.ended) {
+      audio.playChoiceOpen();
+    }
+  }, [audio, discoverKey, match.ended]);
+
   const ropePercent =
     ropeRemainingMs !== null ? Math.max(0, Math.min(100, (ropeRemainingMs / 15_000) * 100)) : 0;
 
@@ -1402,6 +2111,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     return null;
   }, [getDamagePreviewForTarget, hoveredTarget, opponent.board, opponent.hero, opponent.id, viewer.hero]);
 
+  // The minion under the dragged card, when dropping there evolves it
+  const dragEvolveBase =
+    dragState?.mode === 'play' && dragState.handIndex !== undefined
+      ? evolveBaseAt(dragState.handIndex, dragState.target)
+      : undefined;
+
   const isSelectingUntargetedCard =
     selection?.kind === 'card' && validTargets.length === 0;
 
@@ -1409,13 +2124,23 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     <div
       data-testid="active-match-stage"
       data-match-id={match.matchId}
-      className="pkst-match-shell fixed inset-0 z-40 flex items-center justify-center overflow-hidden text-[#f8ead0]"
+      data-catching-up={isYourTurnShown && !isCurrent ? 'true' : 'false'}
+      className="pkst-match-shell fixed inset-0 z-40 overflow-clip text-[#fff1cf]"
     >
-      {/* Strict 16:9 Blizzard Hearthstone Tabletop Arena */}
+      <div
+        className="pkst-match-surround"
+        style={{ backgroundImage: `url('${getBoardArtUrl(boardThemeId)}')` }}
+        aria-hidden="true"
+      />
       <div
         ref={stageRef}
         data-testid="match-tabletop-stage"
-        className="pkst-match-stage-frame relative aspect-video w-full max-h-screen max-w-[min(100vw,calc(100vh*16/9))] overflow-hidden"
+        className="pkst-match-stage-frame absolute left-1/2 top-1/2 overflow-clip"
+        style={{
+          width: STAGE_WIDTH,
+          height: STAGE_HEIGHT,
+          transform: `translate(-50%, -50%) rotate(${rotated ? 90 : 0}deg) scale(${scale})`,
+        }}
       >
         {/* Layer 1: Single Shared WebGL2 BattlefieldCanvas (strictly 1 <canvas>, 2D fallback on webglcontextlost) */}
         <BattlefieldCanvas
@@ -1425,61 +2150,47 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           hideChrome={!showPerfHud}
           onTogglePerfHud={() => setShowPerfHud((prev) => !prev)}
           onToyTriggered={handleToyTriggered}
+          onFxReady={handleFxReady}
           className="h-full w-full"
         />
 
         {/* Layer 2: Pixel-Exact 16:9 Blizzard Hearthstone Tabletop HUD */}
         <div className="pointer-events-none absolute inset-0 z-20">
-          {/* Classic Hearthstone Top-Left Opponent Nameplate & Subtle Turn Readout */}
-          <div className="pointer-events-auto absolute left-[1.4%] top-[2.4%] z-26 flex flex-col leading-tight">
-            <span className="pkst-player-nameplate text-[12px] tracking-wide">
-              {match.opponentNickname}
-            </span>
-            <span
-              data-testid="match-turn-badge"
-              className="mt-0.5 font-serif text-[10px] font-bold text-[#e6cf9c]/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
-            >
-              Turn {match.state.turn_number} · {isYourTurn ? 'Your Turn' : 'Enemy Turn'}
-            </span>
+          <div className="pointer-events-auto absolute left-4 top-3 z-26 flex w-[210px] flex-col gap-1">
+            <span className="pk-title text-[21px] leading-[1.05]">{match.opponentNickname}</span>
+            <span data-testid="match-turn-badge" className="text-[15px] font-semibold text-[#e6cf9c] [text-shadow:0_1px_3px_#000]">{t('Turn {0} · {1}', match.state.turn_number, isYourTurnShown ? t('Your Turn') : t('Enemy Turn'))}</span>
+            <PassiveStrip passives={opponent.active_passives} testId="opponent-passives-hud" isEnemy />
             <span data-testid="active-match-id" className="sr-only">
               {match.matchId}
             </span>
           </div>
 
-          {/* Classic Hearthstone Bottom-Left Player Nameplate */}
-          <div className="pointer-events-none absolute bottom-[2.4%] left-[1.4%] z-26 flex flex-col leading-tight">
-            <span className="pkst-player-nameplate text-[12px] tracking-wide">
-              You
-            </span>
-            <span className="font-serif text-[9.5px] font-semibold text-[#d9c497]/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-              {viewer.hero.class} Trainer
-            </span>
+          <div className="absolute bottom-3 left-4 z-26 flex w-[210px] flex-col gap-1">
+            <PassiveStrip passives={viewer.active_passives} testId="player-passives-hud" />
+            <span className="pk-title text-[21px] leading-tight">{t('You')}</span>
+            <span className="text-[15px] font-semibold text-[#e6cf9c] [text-shadow:0_1px_3px_#000]">{t('{0} Trainer', t(viewer.hero.class))}</span>
           </div>
 
-          {/* OPPONENT HAND CARD-BACKS (Ornate Hearthstone backs fanning from top-center edge) */}
           <div
             data-testid="opponent-hand-backs"
-            aria-label={`Opponent holds ${match.state.opponent_hand_count} cards`}
-            className="pointer-events-auto absolute -top-4 left-1/2 z-25 flex -translate-x-1/2 items-center"
+            aria-label={t('Opponent holds {0} cards', match.state.opponent_hand_count)}
+            className="pointer-events-auto absolute -top-[52px] left-1/2 z-25 flex -translate-x-1/2 items-end"
           >
             {Array.from({ length: Math.min(10, match.state.opponent_hand_count) }).map((_, i, arr) => {
-              const mid = (arr.length - 1) / 2;
-              const angle = (i - mid) * 3.2;
+              const offset = i - (arr.length - 1) / 2;
               return (
                 <div
                   key={i}
-                  className="pkst-card-back pkst-card-back-textured -ml-4 first:ml-0 h-[56px] w-[40px] rounded-[6px]"
-                  style={{
-                    backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
-                    transform: `rotate(${angle.toFixed(1)}deg)`,
-                  }}
+                  data-card-back={opponentCardBack}
+                  className="pkst-card-back -ml-5 h-[92px] w-[66px] rounded-[7px] first:ml-0"
+                  style={{ transform: `translateY(${-Math.abs(offset) * 3}px) rotate(${-offset * 3.4}deg)` }}
                 />
               );
             })}
           </div>
 
           {/* OPPONENT HERO (Top-Center sculpted cathedral-arch portrait) */}
-          <div className="pointer-events-auto absolute left-1/2 top-[5.2%] z-26 -translate-x-1/2">
+          <div className="pointer-events-auto absolute left-1/2 top-[52px] z-26 -translate-x-1/2">
             <HeroMedallion
               testId="opponent-hero-medallion"
               hero={opponent.hero}
@@ -1505,113 +2216,96 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
-          {/* OPPONENT WEAPON (Left of Opponent Hero, only when equipped) */}
           {opponent.hero.weapon && (
-            <div
-              data-testid="opponent-weapon-slot"
-              className="pointer-events-auto absolute right-[58.2%] top-[10.8%] z-26 flex h-[58px] w-[58px] flex-col items-center justify-center rounded-full border-[3px] border-[#d4a64a] bg-gradient-to-b from-[#5e3a1a] to-[#241306] text-center text-[#fff3d2] shadow-[0_6px_14px_rgba(0,0,0,0.82)]"
-            >
-              <span className="text-sm" aria-hidden="true">
-                ⚔
-              </span>
-              <span className="hs-stat-text text-[13px] leading-none text-white">
-                {opponent.hero.weapon.attack}/{opponent.hero.weapon.durability}
-              </span>
+            <div className="pointer-events-auto absolute left-[478px] top-[82px] z-26">
+              <WeaponMedal weapon={opponent.hero.weapon} testId="opponent-weapon-slot" />
             </div>
           )}
 
-          {/* OPPONENT 3D HERO POWER COIN (Right of Opponent Hero) */}
           <div
             data-testid="opponent-hero-power"
             data-used={opponent.hero.hero_power_used ? 'true' : 'false'}
-            title={`${opponentHeroPowerMeta.name}: ${opponentHeroPowerMeta.description}`}
-            className="pkst-hero-power-coin pointer-events-auto absolute left-[58.2%] top-[10.4%] z-26 flex h-[62px] w-[62px] items-center justify-center rounded-full"
+            tabIndex={0}
+            aria-label={`${opponentHeroPowerMeta.name}: ${opponentHeroPowerMeta.description}`}
+            className="group pointer-events-auto absolute left-[728px] top-[80px] z-26 h-[74px] w-[74px]"
           >
+            <HeroPowerCoin heroClass={opponent.hero.class} used={opponent.hero.hero_power_used} />
             {!opponent.hero.hero_power_used && (
-              <span className="pointer-events-none absolute -top-2.5 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-[#c9ebff] bg-gradient-to-b from-[#45a8ff] to-[#124aa3] shadow-md">
-                <span className="hs-stat-text text-[13px] leading-none text-white">2</span>
+              <span className="pk-mana-hex absolute -top-3 left-1/2 h-[30px] w-[27px] -translate-x-1/2 text-[17px]">
+                {opponentHeroPowerMeta.cost}
               </span>
             )}
-            <HeroPowerIcon
-              heroClass={opponent.hero.class}
-              used={opponent.hero.hero_power_used}
-              className="h-9 w-9 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
-            />
+            <HeroPowerTip meta={opponentHeroPowerMeta} above={false} />
           </div>
 
-          {/* OPPONENT MANA BADGE (Tucked into top-right stone border) */}
           <div
             data-testid="opponent-mana-deck"
-            title={`Opponent Mana ${opponent.mana}/${opponent.max_mana} · Deck ${match.state.opponent_deck_count}`}
-            className="pkst-mana-tray pointer-events-auto absolute left-[63.5%] top-[3.4%] z-26 flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
+            title={t('Opponent Mana {0}/{1} · Deck {2}', opponent.mana, opponent.max_mana, match.state.opponent_deck_count)}
+            className="pkst-mana-tray pointer-events-auto absolute left-[822px] top-[8px] z-26 flex items-center gap-1.5 rounded-full px-3 py-0.5"
           >
-            <span className="pkst-mana-gem !h-[14px] !w-[12px]" data-state="full" aria-hidden="true" />
-            <span className="hs-stat-text text-[13px] leading-none text-[#c5e8ff]">
+            <span className="pkst-mana-gem" data-state="full" aria-hidden="true" />
+            <span className="hs-stat-text text-[18px] text-[#d3eeff]">
               {opponent.mana}/{opponent.max_mana}
             </span>
           </div>
 
-          {/* OPPONENT 3D DECK STACK (Seated exact pixel-for-pixel in upper-right deck groove) */}
           <div
-            title={`Opponent Deck: ${match.state.opponent_deck_count} cards remaining`}
-            className="pointer-events-auto absolute left-[84.3%] top-[34%] z-24 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+            data-testid="opponent-deck-counter"
+            title={t('Opponent Deck: {0} cards remaining', match.state.opponent_deck_count)}
+            className="pointer-events-auto absolute left-[1086px] top-[250px] z-24 -translate-x-1/2 -translate-y-1/2"
           >
-            <div
-              className="pkst-card-back pkst-card-back-textured flex h-[96px] w-[42px] items-center justify-center rounded-[5px]"
-              style={{
-                backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
-                boxShadow:
-                  match.state.opponent_deck_count > 10
-                    ? '2px 2px 0 #8a642c, 4px 4px 0 #5c401a, 6px 6px 10px rgba(0,0,0,0.82)'
-                    : '2px 2px 0 #6e4e20, 4px 4px 8px rgba(0,0,0,0.75)',
-              }}
-            >
-              <span className="hs-stat-text rounded bg-black/55 px-1.5 py-0.5 text-[14px] leading-none text-[#ffe8a3]">
-                {match.state.opponent_deck_count}
-              </span>
-            </div>
+            <DeckStack count={match.state.opponent_deck_count} cardBack={opponentCardBack} />
           </div>
 
-          {/* LEFT RECESSED STONE ACTION HISTORY RAIL (Exact fit inside board's left stone groove) */}
           <aside
             data-testid="action-history-bar"
-            aria-label="Action history"
-            className="pkst-history-rail pointer-events-auto absolute bottom-[31.5%] left-[15.2%] top-[28.0%] z-25 flex w-[3.1%] flex-col items-center gap-1.5 overflow-y-auto py-1"
+            aria-label={t('Action history')}
+            className="pointer-events-auto absolute left-[195px] top-[218px] z-25 flex h-[300px] w-[48px] flex-col items-center gap-[3px]"
           >
             {historyEntries.map((entry) => (
               <div
                 key={entry.id}
                 data-testid="action-history-item"
-                title={`${entry.label} — ${entry.detail}`}
-                className={[
-                  'pkst-history-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border-2 text-xs transition-transform hover:scale-115',
-                  entry.tone === 'burst'
-                    ? 'border-[#ffcf48] text-[#fff6db]'
-                    : entry.tone === 'combat'
-                      ? 'border-[#e0583c] text-[#ffe2d6]'
-                      : 'border-[#4da3ff] text-[#dff0ff]',
-                ].join(' ')}
+                data-tone={entry.tone}
+                className="pkst-history-tile group"
               >
-                <span aria-hidden="true">{entry.icon}</span>
+                {entry.artwork && <img src={entry.artwork} alt="" draggable={false} />}
+                <GameIcon
+                  name={entry.icon}
+                  className={entry.artwork ? 'absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 drop-shadow-[0_0_2px_#000]' : 'h-5 w-5'}
+                />
+                <span className="pkst-tip pk-paper left-[48px] top-0">
+                  <strong className="block font-[family-name:var(--pk-display)] text-[16px] font-normal">{entry.label}</strong>
+                  <span className="text-[15px] font-semibold leading-tight">{entry.detail}</span>
+                </span>
               </div>
             ))}
           </aside>
+
+          {/* Inverse Room Banner */}
+          {inverseRoomTurns > 0 && (
+            <div
+              role="status"
+              data-testid="inverse-room-banner"
+              className="pointer-events-none absolute left-1/2 top-[178px] z-29 -translate-x-1/2 rounded-full border-2 border-[#d9a6ff] bg-[#361557]/90 px-4 py-1 font-[family-name:var(--pk-display)] text-[14px] tracking-wide text-[#f6e5ff] shadow-[0_0_16px_rgba(180,96,255,0.75)]"
+            >
+              {t('Inverse Room active')}
+            </div>
+          )}
 
           {/* Opponent Disconnected Banner */}
           {match.opponentDisconnected && (
             <div
               role="status"
               data-testid="match-opponent-disconnected"
-              className="pointer-events-auto absolute left-1/2 top-[22%] z-30 -translate-x-1/2 rounded-full border-2 border-[#e5b858] bg-[#4f2c12]/95 px-4 py-1 text-xs font-bold text-[#fff3cc] shadow-lg"
-            >
-              {match.opponentNickname} disconnected — waiting {match.opponentDisconnected.graceSeconds}s for reconnect…
-            </div>
+              className="pointer-events-auto absolute left-1/2 top-[22%] z-30 -translate-x-1/2 pk-message"
+            >{t('{0} disconnected — waiting {1}s for reconnect…', match.opponentNickname, graceSeconds)}</div>
           )}
 
           {/* OPPONENT 7-SLOT MINION ROW (Open sunlit sandstone battlefield) */}
           <div
             data-testid="opponent-board-row"
-            className="pointer-events-auto absolute left-1/2 top-[38.2%] z-24 flex min-h-[118px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2.5 px-2"
+            className="pointer-events-auto absolute left-1/2 top-[282px] z-24 flex h-[142px] w-[800px] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5"
           >
             {opponent.board.slice(0, 7).map((m) => {
               const targetRef: TargetRef = { Minion: m.entity_id };
@@ -1623,7 +2317,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   ref={(el) => {
                     minionRefs.current[m.entity_id] = el;
                   }}
-                  className="scale-[0.86] origin-center"
                 >
                   <MinionToken
                     minion={token}
@@ -1643,24 +2336,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             })}
           </div>
 
-          {/* 15s BURNING TURN ROPE (Burns directly along center sandstone crack) */}
           {match.rope && ropeRemainingMs !== null && (
-            <div
-              data-testid="turn-rope-bar"
-              role="status"
-              className="pointer-events-none absolute left-1/2 top-[49.8%] z-27 flex h-3 w-[56%] -translate-x-1/2 -translate-y-1/2 items-center rounded-full border border-[#8f5e24] bg-[#29170a]/85 px-1 shadow-md"
-            >
-              <div
-                className="h-1.5 rounded-full bg-gradient-to-r from-[#d9480f] via-[#f08c00] to-[#ffe066] transition-all duration-200"
-                style={{ width: `${ropePercent}%` }}
-              />
-              <span
-                className="pkst-rope-spark absolute h-4 w-4 rounded-full border-2 border-[#fff3bf] bg-[#ff6b00] shadow"
-                style={{ left: `calc(${ropePercent}% - 8px)`, top: '50%' }}
-              />
-              <span className="absolute -top-5 right-1 rounded bg-[#5c1e12]/95 px-2 py-0.5 font-mono text-[10px] font-black text-[#ffe8a3] shadow">
-                Rope: {Math.ceil(ropeRemainingMs / 1000)}s
-              </span>
+            <div data-testid="turn-rope-bar" role="status" className="pkst-rope absolute left-[250px] top-[353px] z-27 w-[730px]">
+              <div className="pkst-rope__cord" style={{ width: `${ropePercent}%` }} />
+              <span className="pkst-rope-spark" style={{ left: `${ropePercent}%` }} />
+              <span className="pk-title absolute -top-[30px] right-[56px] text-[19px]">{t('Rope: {0}s', Math.ceil(ropeRemainingMs / 1000))}</span>
             </div>
           )}
 
@@ -1677,10 +2357,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               }
             }}
             className={[
-              'pointer-events-auto absolute left-1/2 top-[56.8%] z-24 flex min-h-[118px] w-[56%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2.5 rounded-2xl px-2 transition-all duration-150',
-              isSelectingUntargetedCard || dragState?.mode === 'play'
-                ? 'cursor-pointer border-2 border-[#8ce99a]/90 bg-[#366b24]/25 shadow-[0_0_24px_rgba(116,207,78,0.45)]'
-                : 'border border-transparent bg-transparent',
+              'pkst-drop-zone pointer-events-auto absolute left-1/2 top-[426px] z-24 flex h-[142px] w-[800px] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5',
+              isSelectingUntargetedCard || dragState?.mode === 'play' ? 'cursor-pointer' : '',
             ].join(' ')}
           >
             {viewer.board.slice(0, 7).map((m) => {
@@ -1691,6 +2369,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 selection?.kind === 'attacker' &&
                 targetsEqual(selection.attacker, selfRef);
               const token = minionToTokenData(m, false, attackable);
+              const evolveCost =
+                selection?.kind === 'card' && evolveBases.includes(m.entity_id)
+                  ? Math.max(0, selection.card.cost - (getCatalogCard(m.card_id)?.cost ?? 0))
+                  : undefined;
 
               return (
                 <div
@@ -1698,12 +2380,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   ref={(el) => {
                     minionRefs.current[m.entity_id] = el;
                   }}
-                  className="scale-[0.86] origin-center"
                 >
                   <MinionToken
                     minion={token}
                     highlighted={isSelectedAttacker || validFriendlyTarget}
-                    targeted={validFriendlyTarget && targetsEqual(hoveredTarget, selfRef)}
+                    evolveCost={evolveCost}
+                    targeted={
+                      validFriendlyTarget &&
+                      (targetsEqual(hoveredTarget, selfRef) || dragEvolveBase === m.entity_id)
+                    }
                     onMouseEnter={() => setHoveredTarget(selfRef)}
                     onMouseLeave={() =>
                       setHoveredTarget((prev) =>
@@ -1720,16 +2405,19 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         return;
                       }
                       if (!attackable) return;
-                      setSelection((prev) =>
-                        prev?.kind === 'attacker' && targetsEqual(prev.attacker, selfRef)
-                          ? null
-                          : {
-                              kind: 'attacker',
-                              attacker: selfRef,
-                              attackPower: eMinion.attack,
-                              pokemonType: eMinion.pokemonType,
-                            },
-                      );
+                      setSelection((prev) => {
+                        if (prev?.kind === 'attacker' && targetsEqual(prev.attacker, selfRef)) {
+                          audio.playUiClick();
+                          return null;
+                        }
+                        audio.playTargetSelect();
+                        return {
+                          kind: 'attacker',
+                          attacker: selfRef,
+                          attackPower: eMinion.attack,
+                          pokemonType: eMinion.pokemonType,
+                        };
+                      });
                     }}
                     onPointerDown={(eMinion, e) => {
                       if (e.button !== 0 || !attackable) return;
@@ -1758,48 +2446,30 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             data-all-done={isYourTurn && !hasAnyOtherPlayableAction ? 'true' : 'false'}
             disabled={!isYourTurn || !canEndTurn(match.validActions)}
             onClick={() => {
+              audio.playEndTurn();
               setSelection(null);
               setChooseOnePending(null);
               client.sendAction({ EndTurn: { player: match.yourPlayerId } });
             }}
-            className="pkst-end-turn-btn pointer-events-auto absolute left-[80.7%] top-[48.8%] z-28 flex h-[40px] min-w-[96px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full px-3 text-[11px] uppercase tracking-wider"
+            className="pkst-end-turn-btn pointer-events-auto absolute left-[1040px] top-[357px] z-28 flex h-[78px] w-[142px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center px-2 text-[18px] leading-none"
           >
-            {isYourTurn ? 'End Turn' : 'Enemy Turn'}
+            {isYourTurnShown ? t('End Turn') : t('Enemy Turn')}
           </button>
 
-          {/* PLAYER 3D DECK STACK (Exact pixel-for-pixel fit in lower-right deck groove) */}
           <div
             data-testid="player-deck-counter"
-            title={`Your Deck: ${viewer.deck_count} cards remaining`}
-            className="pointer-events-auto absolute left-[84.3%] top-[63%] z-24 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center"
+            title={t('Your Deck: {0} cards remaining', viewer.deck_count)}
+            className="pointer-events-auto absolute left-[1086px] top-[464px] z-24 -translate-x-1/2 -translate-y-1/2"
           >
-            <div
-              className="pkst-card-back pkst-card-back-textured flex h-[96px] w-[42px] flex-col items-center justify-center rounded-[5px]"
-              style={{
-                backgroundImage: `url('/boards/hearthstone-cardback.jpg'), radial-gradient(circle at 50% 50%, #f5c742 0%, #9c6216 32%, #1d3c70 68%, #101e3a 100%)`,
-                boxShadow:
-                  viewer.deck_count > 10
-                    ? '2px 2px 0 #8a642c, 4px 4px 0 #5c401a, 6px 6px 10px rgba(0,0,0,0.82)'
-                    : '2px 2px 0 #6e4e20, 4px 4px 8px rgba(0,0,0,0.75)',
-              }}
-            >
-              <span className="hs-stat-text rounded bg-black/55 px-1.5 py-0.5 text-[14px] leading-none text-[#ffe8a3]">
-                {viewer.deck_count}
-              </span>
-              {viewer.deck_count === 0 && (
-                <span className="mt-1 rounded bg-[#6b140d]/95 px-1 text-[8px] font-bold text-[#ffb8ad]">
-                  -{viewer.fatigue_counter + 1}
-                </span>
-              )}
-            </div>
+            <DeckStack count={viewer.deck_count} fatigue={viewer.fatigue_counter + 1} cardBack={yourCardBack} />
           </div>
 
           {/* PLAYER HERO (Bottom-Center sculpted cathedral-arch portrait, cleanly below minions & above bottom hand) */}
-          <div className="pointer-events-auto absolute bottom-[17.4%] left-1/2 z-28 -translate-x-1/2">
+          <div className="pointer-events-auto absolute left-1/2 top-[492px] z-28 -translate-x-1/2">
             <HeroMedallion
               testId="player-hero-medallion"
               hero={viewer.hero}
-              label="You"
+              label={t('You')}
               isEnemy={false}
               secretCount={viewer.secret_count}
               targetable={isTargetValid({ Hero: viewer.id })}
@@ -1821,42 +2491,36 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 }
                 if (!viewerHeroCanAttack) return;
                 const heroRef: TargetRef = { Hero: viewer.id };
-                setSelection((prev) =>
-                  prev?.kind === 'attacker' && targetsEqual(prev.attacker, heroRef)
-                    ? null
-                    : {
-                        kind: 'attacker',
-                        attacker: heroRef,
-                        attackPower: viewer.hero.weapon?.attack ?? 1,
-                        pokemonType: viewer.hero.primary_type,
-                      },
-                );
+                setSelection((prev) => {
+                  if (prev?.kind === 'attacker' && targetsEqual(prev.attacker, heroRef)) {
+                    audio.playUiClick();
+                    return null;
+                  }
+                  audio.playTargetSelect();
+                  return {
+                    kind: 'attacker',
+                    attacker: heroRef,
+                    attackPower: (viewer.hero.weapon?.attack ?? 0) + (viewer.hero.temp_attack ?? 0),
+                    pokemonType: viewer.hero.weapon?.pokemon_type ?? viewer.hero.primary_type,
+                  };
+                });
               }}
             />
           </div>
 
-          {/* PLAYER TYPE BURST & WEAPON (Symmetrical LEFT of Player Hero, clear of HandArc) */}
-          <div className="pointer-events-auto absolute bottom-[20.2%] right-[58.2%] z-29 flex items-center gap-2">
+          <div className="pointer-events-auto absolute right-[728px] top-[508px] z-29 flex items-center gap-3">
             {viewer.hero.weapon && (
-              <div
-                data-testid="player-weapon-slot"
-                className="flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border-[3px] border-[#f0cb72] bg-gradient-to-b from-[#6e4620] to-[#2e1707] text-center text-[#fff6dc] shadow-[0_6px_14px_rgba(0,0,0,0.82)]"
-              >
-                <span className="text-sm" aria-hidden="true">
-                  ⚔
-                </span>
-                <span className="hs-stat-text text-[13px] leading-none text-white">
-                  {viewer.hero.weapon.attack}/{viewer.hero.weapon.durability}
-                </span>
-              </div>
+              <WeaponMedal weapon={viewer.hero.weapon} testId="player-weapon-slot" />
             )}
 
             <TypeBurstGauge
-              compact
               charges={viewer.hero.type_burst_charges}
               active={typeBurstActive}
               disabled={!isYourTurn}
               onToggle={handleToggleTypeBurst}
+              guardActive={selection?.kind === 'type_guard'}
+              canGuard={viewerCanGuard}
+              onToggleGuard={handleToggleTypeGuard}
             />
           </div>
 
@@ -1868,50 +2532,53 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             data-ready={viewerHeroPowerReady ? 'true' : 'false'}
             disabled={!viewerHeroPowerReady}
             onClick={handleHeroPowerClick}
-            title={`${viewerHeroPowerMeta.name} (${viewerHeroPowerMeta.cost} Mana): ${viewerHeroPowerMeta.description}`}
+            aria-label={t('{0} ({1} Mana): {2}', viewerHeroPowerMeta.name, viewerHeroPowerMeta.cost, viewerHeroPowerMeta.description)}
             className={[
-              'pkst-hero-power-coin pointer-events-auto absolute bottom-[19.6%] left-[58.2%] z-29 flex h-[66px] w-[66px] items-center justify-center rounded-full',
+              'group pointer-events-auto absolute left-[728px] top-[508px] z-29 h-[82px] w-[82px] rounded-full',
               viewerHeroPowerReady ? 'cursor-pointer' : 'cursor-not-allowed',
-              selection?.kind === 'hero_power' ? 'ring-4 ring-[#fae082] scale-106' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            ].join(' ')}
           >
-            {!viewer.hero.hero_power_used && (
-              <span className="pointer-events-none absolute -top-2.5 flex h-[24px] w-[24px] items-center justify-center rounded-full border-2 border-[#d0eeff] bg-gradient-to-b from-[#4db0ff] to-[#124ba8] shadow-md">
-                <span className="hs-stat-text text-[14px] leading-none text-white">
-                  {viewerHeroPowerMeta.cost}
-                </span>
-              </span>
-            )}
-            <HeroPowerIcon
+            <HeroPowerCoin
               heroClass={viewer.hero.class}
               used={viewer.hero.hero_power_used}
-              className="h-10 w-10 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]"
+              ready={viewerHeroPowerReady}
+              selected={selection?.kind === 'hero_power'}
             />
+            {!viewer.hero.hero_power_used && (
+              <span className="pk-mana-hex absolute -top-3 left-1/2 h-[33px] w-[30px] -translate-x-1/2 text-[19px]">
+                {viewerHeroPowerMeta.cost}
+              </span>
+            )}
+            <HeroPowerTip meta={viewerHeroPowerMeta} above />
           </button>
 
           {/* PLAYER FANNED HAND ARC (Bottom-Center — 100% inside 16:9 viewport, ZERO scroll/overlap, zooms cleanly on hover) */}
-          <div className="pointer-events-none absolute bottom-0 left-1/2 z-30 -translate-x-1/2">
+          <div className="pointer-events-none absolute -bottom-[66px] left-1/2 z-30 -translate-x-1/2">
             <HandArc
-              className="scale-[0.51] origin-bottom !pt-0 !pb-0"
+              className="origin-bottom scale-[0.74]"
               cards={handEntries}
               selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
-              draggingInstanceId={dragState?.instanceId ?? null}
+              draggingInstanceId={dragState?.instanceId ?? placing?.instanceId ?? null}
               cardSize="sm"
               onCardClick={(entry) => {
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
                 if (handIndex < 0) return;
+                if (!entry.playable) {
+                  if (isYourTurn) audio.playUiError();
+                  return;
+                }
                 if (selection?.kind === 'card' && selection.handIndex === handIndex) {
                   if (validTargets.length === 0) {
                     dispatchPlayCard(handIndex, null, selection.chooseOneIndex);
                   } else {
+                    audio.playUiClick();
                     setSelection(null);
                   }
                   return;
                 }
+                audio.playCardPickup();
                 beginPlayHandIndex(handIndex, entry, false);
               }}
               onDragStart={(entry, origin) => {
@@ -1920,6 +2587,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   (h) => h.instanceId === entry.instanceId,
                 );
                 if (handIndex < 0) return;
+                audio.playCardPickup();
                 beginPlayHandIndex(handIndex, entry, false);
                 setDragState({
                   mode: 'play',
@@ -1943,6 +2611,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 );
                 setDragState(null);
                 if (handIndex < 0 || !entry.playable) return;
+
+                const base = evolveBaseAt(handIndex, point);
+                if (base !== undefined) {
+                  beginEvolve(handIndex, entry, base);
+                  return;
+                }
 
                 const targets = validTargetsFor(match.validActions, {
                   kind: 'play_card',
@@ -1972,7 +2646,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 const stageEl = stageRef.current;
                 if (stageEl) {
                   const sr = stageEl.getBoundingClientRect();
-                  if (point.y <= sr.top + sr.height * 0.74) {
+                  const depth = rotated
+                    ? (sr.right - point.x) / sr.width
+                    : (point.y - sr.top) / sr.height;
+                  if (depth <= 0.74) {
+                    if (validTargetsFor(match.validActions, { kind: 'play_card', handIndex }).length === 0) {
+                      setPlacing({ card: entry.card, at: point, instanceId: entry.instanceId });
+                    }
                     beginPlayHandIndex(handIndex, entry, true);
                   }
                 }
@@ -1980,72 +2660,51 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
-          {/* PLAYER MANA CRYSTAL & OVERLOAD TRAY (Bottom-Right carved bronze Hearthstone tray, clear of 7-card hand) */}
           <div
             data-testid="mana-crystal-tray"
-            className="pkst-mana-tray pointer-events-auto absolute bottom-[2.2%] right-[12.2%] z-27 flex items-center gap-1.5 rounded-full px-2.5 py-1"
+            className="pkst-mana-tray pointer-events-auto absolute bottom-[10px] right-[12px] z-27 flex items-center gap-2 rounded-full px-3 py-1"
           >
-            <span
-              data-testid="mana-readout"
-              className="hs-stat-text text-[15px] leading-none text-[#c5e8ff]"
-            >
-              {viewer.mana}/{viewer.max_mana}
-            </span>
             {viewer.overloaded_mana > 0 && (
-              <span
-                data-testid="mana-overloaded-badge"
-                className="rounded border border-[#d4a654] bg-[#5c3c1e] px-1.5 py-[0.5px] text-[9px] font-bold text-[#ffd89b]"
-              >
-                🔒 {viewer.overloaded_mana} Locked
+              <span data-testid="mana-overloaded-badge" className="pkst-overload">
+                <GameIcon name="lock" className="h-3.5 w-3.5" /> {viewer.overloaded_mana} {t('Locked')}
               </span>
             )}
             {viewer.next_turn_overload > 0 && (
-              <span
-                data-testid="mana-next-overload-badge"
-                className="rounded border border-[#e07a3d] bg-[#632c14] px-1.5 py-[0.5px] text-[9px] font-bold text-[#ffd1b3]"
-              >
-                ⚡ Next: -{viewer.next_turn_overload}
-              </span>
+              <span data-testid="mana-next-overload-badge" className="pkst-overload">{t('Next: -{0}', viewer.next_turn_overload)}</span>
             )}
-            <div className="flex items-center gap-0.5" aria-label="Mana crystals">
+            <span data-testid="mana-readout" className="hs-stat-text text-[22px] text-[#d3eeff]">
+              {viewer.mana}/{viewer.max_mana}
+            </span>
+            <div className="flex items-center gap-px" aria-label={t('Mana crystals')}>
               {manaSlots.map((slotState, i) => (
                 <span
                   key={i}
                   data-testid={`mana-gem-${i}`}
                   data-state={slotState}
-                  className="pkst-mana-gem inline-flex items-center justify-center text-[8px] font-black text-[#fff3cc]"
+                  className="pkst-mana-gem inline-flex items-center justify-center text-[#fff3cc]"
                 >
-                  {slotState === 'locked' ? '🔒' : ''}
+                  {slotState === 'locked' && <GameIcon name="lock" className="h-2.5 w-2.5" />}
                 </span>
               ))}
             </div>
           </div>
 
-          {/* DISCREET HEARTHSTONE BRONZE CORNER ICON CONTROLS (Mute + Concede flag — zero big red box!) */}
-          <div className="pointer-events-auto absolute bottom-[2%] right-[1.2%] z-28 flex items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="match-audio-mute-btn"
-              aria-pressed={isMuted}
-              onClick={() => audio.toggleMute()}
-              title={isMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-[#c99a45]/85 bg-gradient-to-b from-[#3d2916] to-[#1f1309] text-xs text-[#fae8bc] shadow-lg transition-transform hover:scale-105 hover:brightness-115"
-            >
-              {isMuted ? '🔇' : '🔊'}
-            </button>
+          <div className="pointer-events-auto absolute right-3 top-3 z-28 flex items-center gap-2">
+            <AudioControl variant="match" audio={audio} />
 
             {!match.ended && (
               <button
                 type="button"
                 data-testid="match-concede-btn"
-                title="Concede Match"
-                aria-label="Concede"
-                onClick={() =>
-                  client.sendAction({ Concede: { player: match.yourPlayerId } })
-                }
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-[#c99a45]/85 bg-gradient-to-b from-[#5e2418] to-[#2e100a] text-xs text-[#fae8bc] shadow-lg transition-transform hover:scale-105 hover:brightness-115"
+                title={t('Concede Match')}
+                aria-label={t('Concede')}
+                onClick={() => {
+                  audio.playUiClick();
+                  client.sendAction({ Concede: { player: match.yourPlayerId } });
+                }}
+                className="pkst-stud"
               >
-                🏳
+                <GameIcon name="flag" className="h-5 w-5" />
               </button>
             )}
           </div>
@@ -2055,60 +2714,69 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             <div
               data-testid="type-burst-callout"
               data-tone={impactCallout.tone}
-              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[26%] z-40 rounded-lg border-2 border-[#fae187] bg-gradient-to-b from-[#b82918]/92 via-[#8c1d10]/92 to-[#541008]/92 px-3.5 py-1 text-center shadow-2xl"
+              className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[250px] z-40 text-center"
             >
-              <div className="hs-stat-text text-[15px] text-[#ffe066]">
+              <div className="pkst-callout-word">
                 {impactCallout.multiplier} {impactCallout.headline}
               </div>
-              <div className="font-serif text-[9.5px] font-bold text-[#fff4d6]">
-                {impactCallout.detail}
-              </div>
+              <div className="pk-title text-[20px]">{impactCallout.detail}</div>
             </div>
           )}
 
           {/* Subtle Corner Toy Toast */}
           {toyToast && (
-            <div className="pointer-events-none absolute bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[#c99a45] bg-[#f4e6ca]/95 px-3 py-0.5 text-[11px] font-bold text-[#3b2109] shadow">
+            <div className="pk-message pointer-events-none absolute left-1/2 top-[346px] z-30 -translate-x-1/2">
               {toyToast}
             </div>
           )}
         </div>
 
+        <div
+          ref={fxLayerRef}
+          data-opponent-card-back={opponentCardBack}
+          className="pointer-events-none absolute inset-0 z-[46]"
+          aria-hidden="true"
+        />
+
+        {revealed && !match.ended && (
+          <div key={revealed.key} className="pkst-reveal" aria-hidden="true">
+            {revealed.cardId === HIDDEN_CARD_ID ? (
+              <div
+                data-card-back={opponentCardBack}
+                className="pkst-card-back h-[300px] w-[212px] rounded-[18px]"
+              />
+            ) : (
+              <CardView card={cardIdToViewData(revealed.cardId)} size="lg" hoverable={false} />
+            )}
+          </div>
+        )}
+
         {/* OVERLAY 1: Mulligan Overlay */}
-        {isMulliganPhase && !match.ended && (
+        {(isMulliganPhase || mulliganStep === 'dealing') && !match.ended && (
           <div
             data-testid="mulligan-overlay"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1c0f06]/72 p-4 backdrop-blur-[2px]"
+            className="pkst-scrim z-30"
           >
-            <div className="pkst-parchment-modal flex max-w-[92%] flex-col items-center gap-4 rounded-2xl px-6 py-5 text-[#2b1a0e]">
-              <div className="text-center">
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#8f5b14]">
-                  Opening Hand · {boardTheme.name}
-                </p>
-                <h2 className="mt-0.5 font-serif text-xl font-black text-[#2b1a0e]">
-                  {viewer.mulligan_done
-                    ? 'Waiting for Opponent Mulligan…'
-                    : 'Choose Cards to Replace'}
-                </h2>
-                <p className="text-xs text-[#5a3b1b]">
-                  {viewer.mulligan_done
-                    ? 'Your opening hand is locked in.'
-                    : 'Click any card to mark it for replacement, then confirm your hand.'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                {(viewer.hand ?? []).map((cardInst, idx) => {
-                  const marked = mulliganReplace.has(idx);
+              <h2 className="pk-ribbon">
+                {mulliganStep === 'dealing'
+                  ? t('Your Opening Hand')
+                  : viewer.mulligan_done
+                    ? t('Waiting for Opponent Mulligan…')
+                    : t('Choose Cards to Replace')}
+              </h2>
+              <div className="flex items-center justify-center gap-8">
+                {(viewer.hand ?? []).slice(0, mulliganHandSize.current || undefined).map((cardInst, idx) => {
+                  const marked = !viewer.mulligan_done && mulliganReplace.has(idx);
                   const view = cardInstanceToViewData(cardInst);
                   return (
                     <div
                       key={`${cardInst.entity_id}-${idx}`}
                       data-testid={`mulligan-card-${idx}`}
                       data-marked-replace={marked ? 'true' : 'false'}
+                      data-leaving={marked && mulliganStep === 'sending' ? 'true' : undefined}
                       className="relative cursor-pointer transition-transform hover:-translate-y-1"
                       onClick={() => {
-                        if (viewer.mulligan_done) return;
+                        if (viewer.mulligan_done || mulliganStep !== 'choosing') return;
                         audio.playCardFlip();
                         setMulliganReplace((prev) => {
                           const next = new Set(prev);
@@ -2118,15 +2786,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         });
                       }}
                     >
-                      <CardView card={view} size="sm" hoverable={false} />
+                      <CardView card={view} size="lg" hoverable={false} />
                       {marked && (
                         <div
                           data-testid={`mulligan-replace-badge-${idx}`}
-                          className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-[#4a140c]/55"
+                          className="pkst-replace-mark"
                         >
-                          <span className="rotate-[-12deg] rounded-lg border-2 border-[#fae187] bg-[#9c2316] px-3 py-1 font-serif text-sm font-black uppercase tracking-wider text-[#fff6dc] shadow-lg">
-                            Replace
-                          </span>
+                          <span>{t('Replace')}</span>
                         </div>
                       )}
                     </div>
@@ -2134,18 +2800,19 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 })}
               </div>
 
-              {!viewer.mulligan_done && (
+              {!viewer.mulligan_done && mulliganStep === 'choosing' && (
+                <p className="text-[17px] font-semibold text-[#f3dcae]">
+                  {t('You keep every card if you do not choose within 75 seconds.')}
+                </p>
+              )}
+              {!viewer.mulligan_done && mulliganStep === 'choosing' && (
                 <button
                   type="button"
                   data-testid="mulligan-confirm-button"
                   onClick={handleConfirmMulligan}
-                  className="pkst-end-turn-btn cursor-pointer rounded-xl px-6 py-2.5 font-serif text-sm font-black uppercase tracking-wider"
-                >
-                  Confirm Mulligan
-                  {mulliganReplace.size > 0 ? ` (Replace ${mulliganReplace.size})` : ' (Keep All)'}
-                </button>
+                  className="pk-btn min-w-[260px] text-[20px]"
+                >{t('Confirm Mulligan{0}', mulliganReplace.size > 0 ? t(' (Replace {0})', mulliganReplace.size) : t(' (Keep All)'))}</button>
               )}
-            </div>
           </div>
         )}
 
@@ -2153,18 +2820,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         {pendingDiscover && !match.ended && (
           <div
             data-testid="discover-overlay"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1c0f06]/75 p-4 backdrop-blur-[2px]"
+            className="pkst-scrim z-30"
           >
-            <div className="pkst-parchment-modal flex max-w-[92%] flex-col items-center gap-4 rounded-2xl px-6 py-5 text-[#2b1a0e]">
-              <div className="text-center">
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#8f5b14]">
-                  Discover
-                </p>
-                <h2 className="font-serif text-xl font-black text-[#2b1a0e]">
-                  Choose One of Three Cards
-                </h2>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-5">
+              <h2 className="pk-ribbon">{t('Choose One of Three Cards')}</h2>
+              <div className="flex items-center justify-center gap-10">
                 {pendingDiscover.options.map((cardId, idx) => (
                   <div
                     key={`${cardId}-${idx}`}
@@ -2192,13 +2851,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         });
                       }
                     }}
-                    className="cursor-pointer transition-transform hover:-translate-y-2 focus:outline-none"
+                    className="cursor-pointer rounded-2xl transition-transform hover:-translate-y-2"
                   >
-                    <CardView card={cardIdToViewData(cardId)} size="md" hoverable={false} />
+                    <CardView card={cardIdToViewData(cardId)} size="lg" hoverable={false} />
                   </div>
                 ))}
               </div>
-            </div>
           </div>
         )}
 
@@ -2206,25 +2864,18 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         {chooseOnePending && !match.ended && (
           <div
             data-testid="choose-one-overlay"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#1c0f06]/75 p-4 backdrop-blur-[2px]"
+            className="pkst-scrim z-30"
           >
-            <div className="pkst-parchment-modal flex max-w-[540px] flex-col items-center gap-4 rounded-2xl px-6 py-5 text-[#2b1a0e]">
-              <div className="text-center">
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#2f7038]">
-                  Choose One · {chooseOnePending.card.name}
-                </p>
-                <h2 className="font-serif text-lg font-black text-[#2b1a0e]">
-                  Select Your Effect
-                </h2>
-              </div>
-
-              <div className="grid w-full grid-cols-2 gap-3">
+              <h2 className="pk-ribbon">{t('{0}: Choose One', chooseOnePending.card.name)}</h2>
+              <div className="flex items-center justify-center gap-8">
+                <CardView card={chooseOnePending.card} size="lg" hoverable={false} />
                 {chooseOnePending.options.map((optText, optIdx) => (
                   <button
                     key={optIdx}
                     type="button"
                     data-testid={`choose-one-option-${optIdx}`}
                     onClick={() => {
+                      audio.playCardFlip();
                       const targets = validTargetsFor(match.validActions, {
                         kind: 'play_card',
                         handIndex: chooseOnePending.handIndex,
@@ -2243,26 +2894,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         dispatchPlayCard(chooseOnePending.handIndex, null, optIdx);
                       }
                     }}
-                    className="cursor-pointer rounded-xl border-2 border-[#8f6a2e] bg-[#fbf2dc] p-4 text-left shadow transition hover:-translate-y-0.5 hover:border-[#6e4610] hover:bg-[#fff6df]"
+                    className="pk-wood pkst-choice"
                   >
-                    <div className="font-serif text-xs font-extrabold uppercase tracking-wider text-[#7a4b15]">
-                      Choice {optIdx + 1}
-                    </div>
-                    <p className="mt-1 text-xs font-bold leading-snug text-[#2b1a0e]">
-                      {optText}
-                    </p>
+                    {optText}
                   </button>
                 ))}
               </div>
 
               <button
                 type="button"
-                onClick={() => setChooseOnePending(null)}
-                className="cursor-pointer rounded-lg border border-[#9e7c48] bg-[#e8d5b0] px-3 py-1 text-xs font-bold text-[#3b2109]"
-              >
-                Cancel
-              </button>
-            </div>
+                onClick={() => {
+                  audio.playUiClick();
+                  setChooseOnePending(null);
+                }}
+                className="pk-btn pk-btn--stone"
+              >{t('Cancel')}</button>
           </div>
         )}
 
@@ -2270,99 +2916,154 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         {match.ended && (
           <div
             data-testid="post-match-modal"
-            className="absolute inset-0 z-40 flex items-center justify-center bg-[#1a0d05]/78 p-4 backdrop-blur-[2px]"
+            className="pkst-scrim z-40 !gap-3"
           >
-            <div className="pkst-parchment-modal flex w-full max-w-[460px] flex-col items-center gap-3.5 rounded-2xl px-6 py-5 text-center text-[#2b1a0e]">
-              <span
-                className={[
-                  'rounded-full border-2 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-widest',
-                  match.ended.winner === match.yourPlayerId
-                    ? 'border-[#c9963b] bg-[#fae8b4] text-[#6e4309]'
-                    : 'border-[#8f3d32] bg-[#f2d0c9] text-[#6e1c14]',
-                ].join(' ')}
-              >
-                {match.ended.reason.replace(/_/g, ' ')}
-              </span>
-
-              <h2
-                data-testid="post-match-banner"
-                className="font-serif text-3xl font-black text-[#2b1a0e]"
-              >
+            <div className="pkst-result" data-won={match.ended.winner === match.yourPlayerId ? 'true' : 'false'}>
+              <div className="pkst-result__rays" aria-hidden="true" />
+              <img src="/ui/crest.webp" alt="" draggable={false} className="pkst-result__crest" />
+              <div className="pkst-result__hero">
+                <HeroMedallion
+                  testId="result-hero"
+                  hero={viewer.hero}
+                  label={t('Your hero')}
+                  isEnemy={false}
+                  secretCount={0}
+                  targetable={false}
+                  targeted={false}
+                />
+              </div>
+              <h2 data-testid="post-match-banner" className="pkst-result__banner">
                 {match.ended.winner === match.yourPlayerId
-                  ? 'Victory!'
+                  ? t('Victory!')
                   : match.ended.winner === null
-                    ? 'Draw Match'
-                    : 'Defeat'}
+                    ? t('Draw Match')
+                    : t('Defeat')}
               </h2>
-
-              <p className="text-xs font-semibold text-[#5a3b1b]">
-                {match.ended.turnsPlayed} turns played · {match.ended.durationSecs}s on{' '}
-                {boardTheme.name}
-              </p>
-
-              {match.ended.reward && (
-                <div
-                  data-testid="post-match-reward-summary"
-                  className="w-full rounded-xl border-2 border-[#b88f4a] bg-[#fbf3df] p-3 text-left"
-                >
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-[#5a3b1b]">Gold Earned</span>
-                    <span
-                      data-testid="post-match-gold-earned"
-                      className="font-mono text-sm font-black text-[#8f5a0a]"
-                    >
-                      +{match.ended.reward.gold_earned} G
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs font-bold">
-                    <span className="text-[#5a3b1b]">New Gold Balance</span>
-                    <span
-                      data-testid="post-match-gold-balance"
-                      className="font-mono text-sm font-black text-[#2b1a0e]"
-                    >
-                      {match.ended.reward.new_gold_balance} G
-                    </span>
-                  </div>
-
-                  {match.ended.reward.quest_updates.length > 0 && (
-                    <div className="mt-2.5 border-t border-[#d8be92] pt-2">
-                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#7a4b15]">
-                        Quest Progress
-                      </div>
-                      <ul className="mt-1 flex flex-col gap-1">
-                        {match.ended.reward.quest_updates.map((q) => (
-                          <li
-                            key={q.id}
-                            className="flex items-center justify-between text-[11px] font-semibold text-[#3b2109]"
-                          >
-                            <span className="truncate pr-2">{q.description}</span>
-                            <span className="shrink-0 font-mono text-[10px]">
-                              {q.progress}/{q.target_count}
-                              {q.completed ? ' ✓' : ''}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                data-testid="post-match-return-lobby"
-                onClick={handleReturnToLobby}
-                className="pkst-end-turn-btn mt-1 w-full cursor-pointer rounded-xl px-5 py-2.5 font-serif text-sm font-black uppercase tracking-wider"
-              >
-                Return to Lobby
-              </button>
             </div>
+
+            <p className="text-[18px] font-semibold text-[#f3dcae] first-letter:uppercase">{t('{0} · {1} turns played on {2}', t(match.ended.reason === 'normal' ? 'normal##reason' : match.ended.reason).replace(/_/g, ' '), match.ended.turnsPlayed, boardTheme.name)}</p>
+
+            {match.ended.reward && (
+              <div data-testid="post-match-reward-summary" className="pk-wood flex w-[560px] flex-col gap-2 px-6 py-3">
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <span className="pk-coin !h-9 !w-9" aria-hidden="true" />
+                  <span data-testid="post-match-gold-earned" className="pk-gold-text text-[30px] leading-none">
+                    +{match.ended.reward.gold_earned} G
+                  </span>
+                  {(match.ended.reward.dust_earned ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 font-[family-name:var(--pk-display)] text-[24px] text-[#9edfff]">
+                      <span className="pk-dust !h-5 !w-5" aria-hidden="true" />
+                      +{match.ended.reward.dust_earned}
+                    </span>
+                  )}
+                  <span className="text-[17px] font-semibold text-[#e3c795]">
+                    {t('Balance')}{' '}
+                    <span data-testid="post-match-gold-balance">{match.ended.reward.new_gold_balance} G</span>
+                  </span>
+                </div>
+
+                {match.ended.metaOutcome?.kind === 'league' && match.ended.metaOutcome.won && (
+                  <div data-testid="post-match-league-outcome" className="pk-paper flex flex-col gap-1 px-3 py-2 text-center text-[15px] font-bold">
+                    <span>
+                      {match.ended.metaOutcome.hall_of_fame_inducted
+                        ? t('Inducted into the Pokemon League Hall of Fame!')
+                        : match.ended.metaOutcome.badge_earned
+                          ? t('Gym Badge Earned! +{0} Free Class Pack!', match.ended.metaOutcome.class_packs_awarded)
+                          : t('League Boss Defeated!')}
+                    </span>
+                    {match.ended.metaOutcome.elite_unlocked_now && (
+                      <span className="text-[#8a5108]">{t('Elite League Unlocked!')}</span>
+                    )}
+                  </div>
+                )}
+
+                {match.ended.metaOutcome?.kind === 'tower' && (
+                  <div data-testid="post-match-tower-outcome" className="pk-paper flex flex-col gap-1 px-3 py-2 text-center text-[15px] font-bold">
+                    {match.ended.metaOutcome.won ? (
+                      <span>
+                        {match.ended.metaOutcome.reached_standard_victory
+                          ? t('Floor 7 Conquered! Return to the Tower to claim Victory or enter Endless Mode (F8+).')
+                          : t('Floor {0} Cleared! Return to the Tower to draft your next cards & relic.', match.ended.metaOutcome.floor)}
+                      </span>
+                    ) : (
+                      <span>
+                        {t('Battle Tower run ended — Bonus +{0}G · +{1} Dust!', match.ended.metaOutcome.run_bonus_gold, match.ended.metaOutcome.run_bonus_dust)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {match.ended.metaOutcome?.kind === 'ranked' && (
+                  <div data-testid="post-match-ranked-outcome" className="pk-paper flex flex-col gap-1 px-3 py-2 text-center text-[15px] font-bold">
+                    <span>
+                      {t(match.ended.metaOutcome.tier.name)} · {match.ended.metaOutcome.new_rp} RP (
+                      {match.ended.metaOutcome.rp_delta >= 0
+                        ? `+${match.ended.metaOutcome.rp_delta}`
+                        : match.ended.metaOutcome.rp_delta}
+                      )
+                    </span>
+                    {match.ended.metaOutcome.promoted_tier && (
+                      <span className="text-[#2c7018]">
+                        {t('Promoted to {0}! (+{1}G · +{2} Dust)', t(match.ended.metaOutcome.promoted_tier.name), match.ended.metaOutcome.promotion_gold, match.ended.metaOutcome.promotion_dust)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {match.ended.metaOutcome?.kind === 'arena' && (
+                  <div data-testid="post-match-arena-outcome" className="pk-paper flex flex-col gap-1 px-3 py-2 text-center text-[15px] font-bold">
+                    <span>
+                      {t('Draft Arena Record: {0}W - {1}L', match.ended.metaOutcome.wins, match.ended.metaOutcome.losses)}
+                    </span>
+                    {match.ended.metaOutcome.run_finished && (
+                      <span className="text-[#2c7018]">
+                        {t(
+                          'Arena Run Complete! Bonus +{0}G · +{1} Dust',
+                          match.ended.metaOutcome.bonus_gold,
+                          match.ended.metaOutcome.bonus_dust,
+                        )}
+                        {match.ended.metaOutcome.class_packs_awarded > 0
+                          ? ` · ${t('+{0} Class Pack', match.ended.metaOutcome.class_packs_awarded)}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {match.ended.reward.quest_updates.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {match.ended.reward.quest_updates.map((q) => (
+                      <li key={q.id} className="pk-socket flex items-center justify-between gap-3 px-3 py-1 text-[16px] font-semibold">
+                        <span className="truncate">{serverText(q.description)}</span>
+                        <span className="flex shrink-0 items-center gap-1 font-[family-name:var(--pk-display)] text-[#ffdd72]">
+                          {q.progress}/{q.target_count}
+                          {q.completed && <GameIcon name="check" className="h-4 w-4 text-[#8ff06a]" />}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-testid="post-match-return-lobby"
+              onClick={handleReturnToLobby}
+              className="pk-btn min-w-[240px] text-[20px]"
+            >{t('Return to Lobby')}</button>
           </div>
         )}
       </div>
 
       {/* Curved SVG Targeting Arrow */}
-      {dragState && (
+      {dragState?.mode === 'play' && dragState.card && validTargets.length === 0 && dragEvolveBase === undefined && (
+        <DraggedCard card={dragState.card} at={dragState.target} scale={scale} rotated={rotated} />
+      )}
+      {placing && !dragState && (
+        <DraggedCard cardRef={placingRef} card={placing.card} at={placing.at} scale={scale} rotated={rotated} />
+      )}
+      {dragState && (dragState.mode === 'attack' || validTargets.length > 0) && (
         <TargetingArrow
           origin={dragState.origin}
           target={dragState.target}

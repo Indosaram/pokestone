@@ -26,7 +26,9 @@ test('Todo 17: Open 8 welcome packs, verify disabled Buy Standard Pack (<100G), 
 
   // 1. Register a fresh Fire trainer
   await expect(page.getByTestId('auth-page')).toBeVisible();
+  await page.getByTestId('onboarding-start-btn').click();
   await page.getByTestId('starter-class-fire').click();
+  await page.getByTestId('onboarding-next-btn').click();
   await page.getByTestId('nickname-input').fill('DeckMasterRed');
   await page.getByTestId('register-submit').click();
 
@@ -86,6 +88,7 @@ test('Todo 17: Open 8 welcome packs, verify disabled Buy Standard Pack (<100G), 
 
   // Verify unowned cards are visually dimmed and non-addable
   const unownedCards = page.locator('[data-testid^="collection-card-"][data-unowned="true"]');
+  await expect(unownedCards.first()).toBeVisible();
   const unownedCount = await unownedCards.count();
   expect(unownedCount).toBeGreaterThan(0);
   const firstUnowned = unownedCards.first();

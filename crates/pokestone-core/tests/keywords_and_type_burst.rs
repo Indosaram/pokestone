@@ -155,6 +155,7 @@ fn setup_sandbox_match(
         p.hand.clear();
         p.max_mana = 10;
         p.mana = 10;
+        p.hero.armor = 0;
     }
     engine.state.event_queue.clear();
     (engine, active, opp)
@@ -1051,7 +1052,6 @@ fn silence_strips_all_keywords_buffs_freeze_divine_shield_taunt_deathrattle_and_
         ),
         make_spell("buff", PokemonType::Normal, 1, vec![], 0),
         make_spell("freeze_one", PokemonType::Ice, 1, vec![], 0),
-        make_spell("silence_spell", PokemonType::Psychic, 0, vec![Keyword::Silence], 0),
         make_spell("fire_ping", PokemonType::Fire, 1, vec![], 0),
     ];
 
@@ -1072,7 +1072,6 @@ fn silence_strips_all_keywords_buffs_freeze_divine_shield_taunt_deathrattle_and_
         },
     );
     engine.register_card_effect("freeze_one", CardEffect::FreezeEnemies { all_enemies: false });
-    engine.register_card_effect("silence_spell", CardEffect::SilenceTarget);
     engine.register_card_effect(
         "fire_ping",
         CardEffect::DealDamage {
@@ -1101,17 +1100,9 @@ fn silence_strips_all_keywords_buffs_freeze_divine_shield_taunt_deathrattle_and_
     assert_eq!(engine.state.player(active).board[0].spell_damage, 2);
 
     // Silence the unit!
-    let sil_idx = add_card_to_hand(&mut engine, active, "silence_spell");
-    engine
-        .apply_action(GameAction::PlayCard {
-            player: active,
-            hand_index: sil_idx,
-            target: Some(TargetRef::Minion(unit)),
-            position: None,
-            choose_one_index: None,
-            apply_type_effectiveness: false,
-        })
-        .unwrap();
+    let unit_def = engine.card_def("super_unit").unwrap().clone();
+    let defs = std::collections::HashMap::from([(unit_def.id.clone(), unit_def)]);
+    pokestone_core::keywords::silence_minion(&mut engine.state, &defs, unit).unwrap();
 
     let m = &engine.state.player(active).board[0];
     assert!(m.silenced);
@@ -1526,43 +1517,51 @@ fn secrets_trigger_only_on_opponent_turn_explosive_trap_and_vaporize() {
 
 #[test]
 fn type_burst_allows_two_uses_and_rejects_third_without_mutating_state() {
-    let defs = vec![make_spell("flame", PokemonType::Fire, 1, vec![], 0)];
+    let defs = vec![
+        make_spell("flame", PokemonType::Fire, 1, vec![], 0),
+        make_minion("grass_dummy", None, PokemonType::Grass, 1, 1, 15, vec![], 0, 0),
+    ];
     let (mut engine, active, opp) = setup_sandbox_match(201, HeroClass::Fire, HeroClass::Grass, defs);
-    engine.state.player_mut(opp).hero.class = HeroClass::Grass;
-    engine.state.player_mut(opp).hero.primary_type = PokemonType::Grass;
     engine.register_card_effect("flame", CardEffect::DealDamage { amount: 2, freeze: false });
+    let grass = summon_ready_minion(&mut engine, opp, "grass_dummy");
 
     assert_eq!(engine.state.player(active).hero.type_burst_charges, 2);
 
-    // 1st activation: Fire -> Grass = x2 -> 4 damage (30 -> 26).
+    // 1st activation: Fire -> Grass minion = x2 -> 4 damage (15 -> 11).
     let i1 = add_card_to_hand(&mut engine, active, "flame");
     engine
         .apply_action(GameAction::PlayCard {
             player: active,
             hand_index: i1,
-            target: Some(TargetRef::Hero(opp)),
+            target: Some(TargetRef::Minion(grass)),
             position: None,
             choose_one_index: None,
             apply_type_effectiveness: true,
         })
         .unwrap();
     assert_eq!(engine.state.player(active).hero.type_burst_charges, 1);
-    assert_eq!(engine.state.player(opp).hero.hp, 26);
+    assert_eq!(
+        engine.state.player(opp).board.iter().find(|m| m.entity_id == grass).unwrap().health,
+        11
+    );
 
-    // 2nd activation: Fire -> Grass = x2 -> 4 damage (26 -> 22).
+    // 2nd activation: Fire -> Grass minion = x2 -> 4 damage (11 -> 7).
     let i2 = add_card_to_hand(&mut engine, active, "flame");
     engine
         .apply_action(GameAction::PlayCard {
             player: active,
             hand_index: i2,
-            target: Some(TargetRef::Hero(opp)),
+            target: Some(TargetRef::Minion(grass)),
             position: None,
             choose_one_index: None,
             apply_type_effectiveness: true,
         })
         .unwrap();
     assert_eq!(engine.state.player(active).hero.type_burst_charges, 0);
-    assert_eq!(engine.state.player(opp).hero.hp, 22);
+    assert_eq!(
+        engine.state.player(opp).board.iter().find(|m| m.entity_id == grass).unwrap().health,
+        7
+    );
 
     // 3rd activation MUST be rejected with NoTypeBurstCharges without mutating state!
     let i3 = add_card_to_hand(&mut engine, active, "flame");
@@ -1570,7 +1569,7 @@ fn type_burst_allows_two_uses_and_rejects_third_without_mutating_state() {
     let err = engine.apply_action(GameAction::PlayCard {
         player: active,
         hand_index: i3,
-        target: Some(TargetRef::Hero(opp)),
+        target: Some(TargetRef::Minion(grass)),
         position: None,
         choose_one_index: None,
         apply_type_effectiveness: true,
@@ -1722,7 +1721,7 @@ fn type_burst_aoe_uses_one_charge_for_all_per_target_multipliers() {
     // - Grass minion: 4 * 2 = 8 -> 2 HP
     // - Water minion: 4 / 2 = 2 -> 8 HP
     // - Normal minion: 4 * 1 = 4 -> 6 HP
-    // - Grass hero: 4 * 2 = 8 -> 22 HP
+    // - Grass hero (defensively typeless): 4 * 1 = 4 -> 26 HP
     assert_eq!(
         engine.state.player(opp).board.iter().find(|m| m.entity_id == grass).unwrap().health,
         2
@@ -1735,7 +1734,7 @@ fn type_burst_aoe_uses_one_charge_for_all_per_target_multipliers() {
         engine.state.player(opp).board.iter().find(|m| m.entity_id == normal).unwrap().health,
         6
     );
-    assert_eq!(engine.state.player(opp).hero.hp, 22);
+    assert_eq!(engine.state.player(opp).hero.hp, 26);
 }
 
 #[test]
@@ -2129,4 +2128,358 @@ fn type_burst_misdirection_recalculates_multiplier_against_redirected_target() {
             ..
         }
     )));
+}
+
+// ============================================================================
+// PART C: HERO TYPELESSNESS, TYPE GUARD, COUNTERPLAY CARDS & ENGINE FIXES
+// ============================================================================
+
+#[test]
+fn heroes_are_defensively_typeless_even_under_type_burst() {
+    let defs = vec![make_spell("flame_6", PokemonType::Fire, 3, vec![], 0)];
+    let (mut engine, active, opp) = setup_sandbox_match(301, HeroClass::Fire, HeroClass::Grass, defs);
+    engine.state.player_mut(opp).hero.class = HeroClass::Grass;
+    engine.state.player_mut(opp).hero.primary_type = PokemonType::Grass;
+    engine.register_card_effect("flame_6", CardEffect::DealDamage { amount: 6, freeze: false });
+
+    let idx = add_card_to_hand(&mut engine, active, "flame_6");
+    // Valid actions should NOT advertise Type Burst for a Hero target.
+    let hero_action = engine
+        .compute_valid_actions(active)
+        .into_iter()
+        .find(|va| {
+            matches!(
+                va.action,
+                GameAction::PlayCard {
+                    hand_index,
+                    target: Some(TargetRef::Hero(h)),
+                    ..
+                } if hand_index == idx && h == opp
+            )
+        })
+        .expect("spell can target enemy hero");
+    assert!(!hero_action.can_apply_type_effectiveness);
+
+    // Even if forced, Hero still takes exact neutral x1 damage (6, NOT 12).
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: idx,
+            target: Some(TargetRef::Hero(opp)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(opp).hero.hp, 24);
+}
+
+#[test]
+fn type_guard_cancels_enemy_burst_activates_resist_and_immune_and_expires_next_turn() {
+    let defs = vec![
+        make_minion("grass_tank", None, PokemonType::Grass, 3, 2, 10, vec![], 0, 0),
+        make_minion("ground_wall", None, PokemonType::Ground, 3, 2, 10, vec![], 0, 0),
+        make_minion("water_wall", None, PokemonType::Water, 3, 2, 10, vec![], 0, 0),
+        make_spell("fire_4", PokemonType::Fire, 1, vec![], 0),
+        make_spell("elec_4", PokemonType::Electric, 1, vec![], 0),
+    ];
+    let (mut engine, active, opp) = setup_sandbox_match(302, HeroClass::Grass, HeroClass::Fire, defs);
+    engine.register_card_effect("fire_4", CardEffect::DealDamage { amount: 4, freeze: false });
+    engine.register_card_effect("elec_4", CardEffect::DealDamage { amount: 4, freeze: false });
+
+    let grass = summon_ready_minion(&mut engine, active, "grass_tank");
+    let ground = summon_ready_minion(&mut engine, active, "ground_wall");
+    let water = summon_ready_minion(&mut engine, active, "water_wall");
+
+    // Guard grass (1 charge) and ground (2nd charge), then give water Type Guard via state for resist test.
+    engine
+        .apply_action(GameAction::ActivateTypeGuard {
+            player: active,
+            target: TargetRef::Minion(grass),
+        })
+        .unwrap();
+    engine
+        .apply_action(GameAction::ActivateTypeGuard {
+            player: active,
+            target: TargetRef::Minion(ground),
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(active).hero.type_burst_charges, 0);
+    engine.state.player_mut(active).board[2].type_guard = true;
+
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+
+    // 1. Enemy Fire Burst (4 -> would be 8) into Guarded Grass -> canceled to x1 (4 damage: 10 -> 6)!
+    let f1 = add_card_to_hand(&mut engine, opp, "fire_4");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: f1,
+            target: Some(TargetRef::Minion(grass)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == grass).unwrap().health,
+        6
+    );
+
+    // 2. Enemy Electric (4, NO burst!) into Guarded Ground -> x0 Immune (0 damage: 10 -> 10)!
+    let e1 = add_card_to_hand(&mut engine, opp, "elec_4");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: e1,
+            target: Some(TargetRef::Minion(ground)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == ground).unwrap().health,
+        10
+    );
+
+    // 3. Enemy Fire (4, NO burst!) into Guarded Water -> x0.5 Resisted (2 damage: 10 -> 8)!
+    let f2 = add_card_to_hand(&mut engine, opp, "fire_4");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: f2,
+            target: Some(TargetRef::Minion(water)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == water).unwrap().health,
+        8
+    );
+
+    // 4. End opponent's turn -> Type Guard expires at the start of active's next turn.
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    assert!(engine.state.player(active).board.iter().all(|m| !m.type_guard));
+}
+
+#[test]
+fn inverse_room_flips_matchups_including_immune_to_super_effective() {
+    let mut defs: Vec<_> = pokestone_core::CardDatabase::standard_core()
+        .all_cards()
+        .iter()
+        .map(|c| c.def.clone())
+        .collect();
+    defs.push(make_minion("dark_target", None, PokemonType::Dark, 2, 1, 10, vec![], 0, 0));
+    defs.push(make_spell("psy_3", PokemonType::Psychic, 1, vec![], 0));
+
+    let (mut engine, active, opp) = setup_sandbox_match(303, HeroClass::Esper, HeroClass::DarkPoison, defs);
+    engine.register_card_effect("psy_3", CardEffect::DealDamage { amount: 3, freeze: false });
+    let dark = summon_ready_minion(&mut engine, opp, "dark_target");
+
+    // Cast neutral_81 (Inverse Room): Psychic -> Dark (normally x0 Immune) becomes x2 Super Effective!
+    let inv_idx = add_card_to_hand(&mut engine, active, "neutral_81");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: inv_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.inverse_type_turns, 1);
+
+    let psy_idx = add_card_to_hand(&mut engine, active, "psy_3");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: psy_idx,
+            target: Some(TargetRef::Minion(dark)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(opp).board.iter().find(|m| m.entity_id == dark).unwrap().health,
+        4
+    );
+
+    // Ends cleanly when turn ends.
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    assert_eq!(engine.state.inverse_type_turns, 0);
+}
+
+#[test]
+fn resist_berry_weakness_policy_soak_conversion_rhyperior_and_spiritomb_work() {
+    let defs: Vec<_> = pokestone_core::CardDatabase::standard_core()
+        .all_cards()
+        .iter()
+        .map(|c| c.def.clone())
+        .collect();
+    let (mut engine, active, opp) = setup_sandbox_match(304, HeroClass::Grass, HeroClass::Fire, defs);
+
+    // 1. Spiritomb (neutral_83) removes 1 Type Energy from opponent.
+    assert_eq!(engine.state.player(opp).hero.type_burst_charges, 2);
+    let sp_idx = add_card_to_hand(&mut engine, active, "neutral_83");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: sp_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(opp).hero.type_burst_charges, 1);
+
+    // 2. Soak (neutral_78) changes a minion's type to Water; Conversion (neutral_79) changes friendly to Normal +2/+2.
+    let ally = summon_ready_minion(&mut engine, active, "grass_06"); // Chikorita 3/5 Grass
+    let soak_idx = add_card_to_hand(&mut engine, active, "neutral_78");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: soak_idx,
+            target: Some(TargetRef::Minion(ally)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == ally).unwrap().pokemon_type,
+        PokemonType::Water
+    );
+
+    let conv_idx = add_card_to_hand(&mut engine, active, "neutral_79");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: conv_idx,
+            target: Some(TargetRef::Minion(ally)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let ally_after = engine.state.player(active).board.iter().find(|m| m.entity_id == ally).unwrap();
+    assert_eq!(ally_after.pokemon_type, PokemonType::Normal);
+    assert_eq!((ally_after.attack, ally_after.health), (5, 7));
+
+    // 3. Resist Berry (neutral_76) cancels incoming Super Effective burst and draws a card.
+    let grass_m = summon_ready_minion(&mut engine, active, "grass_09"); // Exeggutor 5/6 Grass
+    let berry_idx = add_card_to_hand(&mut engine, active, "neutral_76");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: berry_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let hand_before = engine.state.player(active).hand.len();
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+
+    // Opp casts Ember (fire_03: 3 dmg) with Type Burst on Exeggutor (6 HP) -> Resist Berry cancels x2 to 3 dmg!
+    let ember_idx = add_card_to_hand(&mut engine, opp, "fire_03");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: ember_idx,
+            target: Some(TargetRef::Minion(grass_m)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == grass_m).unwrap().health,
+        3
+    );
+    assert_eq!(engine.state.player(active).hand.len(), hand_before + 1);
+
+    // 4. Rhyperior (neutral_82) Solid Rock aura prevents Super Effective bonus on friendly minions.
+    engine.state.player_mut(opp).hero.type_burst_charges = 2;
+    summon_ready_minion(&mut engine, active, "neutral_82");
+    let ember_idx2 = add_card_to_hand(&mut engine, opp, "fire_03");
+    let grass_m2 = summon_ready_minion(&mut engine, active, "grass_09");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: ember_idx2,
+            target: Some(TargetRef::Minion(grass_m2)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(active).board.iter().find(|m| m.entity_id == grass_m2).unwrap().health,
+        3,
+        "Rhyperior Solid Rock aura must cap Fire->Grass burst at x1 (3 dmg)"
+    );
+}
+
+#[test]
+fn shipped_deathrattles_water_totems_and_grass_hero_power_work_in_engine() {
+    let defs: Vec<_> = pokestone_core::CardDatabase::standard_core()
+        .all_cards()
+        .iter()
+        .map(|c| c.def.clone())
+        .collect();
+    let (mut engine, active, opp) = setup_sandbox_match(305, HeroClass::Grass, HeroClass::Water, defs);
+    engine.state.player_mut(active).hero.class = HeroClass::Grass;
+    engine.state.player_mut(active).hero.primary_type = PokemonType::Grass;
+
+    // 1. Grass Hero Power grants +1 Armor AND +1 temp_attack allowing immediate hero attack without weapon.
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: active,
+            target: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(active).hero.armor, 1);
+    assert_eq!(engine.state.player(active).hero.temp_attack, 1);
+    engine
+        .apply_action(GameAction::Attack {
+            player: active,
+            attacker: TargetRef::Hero(active),
+            defender: TargetRef::Hero(opp),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(opp).hero.hp, 29);
+
+    // 2. Shipped Deathrattle (water_05 Magikarp: Deathrattle draw a card) triggers without manual registration.
+    let karp = summon_ready_minion(&mut engine, active, "water_05");
+    let hand_before = engine.state.player(active).hand.len();
+    engine.state.player_mut(active).board.iter_mut().find(|m| m.entity_id == karp).unwrap().health = 0;
+    engine.resolve_deaths();
+    assert_eq!(engine.state.player(active).hand.len(), hand_before + 1);
+
+    // 3. Water Hero Power summons one of the 4 canonical WATER_TOTEM_IDS (not generic 1/1).
+    engine.state.player_mut(opp).hero.class = HeroClass::Water;
+    engine.state.player_mut(opp).hero.primary_type = PokemonType::Water;
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: opp,
+            target: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let totem = engine.state.player(opp).board.last().expect("water totem summoned");
+    assert!(
+        pokestone_core::cards::WATER_TOTEM_IDS.contains(&totem.card_id.as_str()),
+        "Water Hero Power must summon one of the 4 canonical Water Totems, got {}",
+        totem.card_id
+    );
 }

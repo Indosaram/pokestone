@@ -130,6 +130,21 @@ describe('PackOpener', () => {
     expect(onDone).toHaveBeenCalledWith(CUSTOM_PACK);
   });
 
+  it('holds a revealed card up when it is tapped and puts it down on the next tap', () => {
+    render(<PackOpener cards={CUSTOM_PACK} burstDurationMs={0} />);
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+    fireEvent.click(screen.getByTestId('pack-card-back-0'));
+    expect(screen.queryByTestId('pack-card-inspect')).toBeNull();
+
+    const front = screen.getByTestId('pack-card-front-0');
+    fireEvent.click(front.querySelector('[data-card-id]')!);
+    const inspect = screen.getByTestId('pack-card-inspect');
+    expect(inspect.querySelector('[data-card-id]')?.getAttribute('data-card-id')).toBe(CUSTOM_PACK[0].cardId);
+
+    fireEvent.click(inspect);
+    expect(screen.queryByTestId('pack-card-inspect')).toBeNull();
+  });
+
   it('supports drag-and-drop onto the ornate brass pedestal and demo mode badge', () => {
     render(<PackOpener demoMode burstDurationMs={0} />);
 

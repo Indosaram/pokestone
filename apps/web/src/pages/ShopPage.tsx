@@ -1,27 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { matchAudio } from '../audio/matchAudio';
 import type { CardViewData } from '../components/CardView';
 import { PackOpener } from '../components/PackOpener';
 import {
+  STARTER_CLASS_OPTIONS,
   getStarterClassOption,
   syncAccountEconomy,
   useAuthStore,
 } from '../state/authStore';
 import {
+  CLASS_PACK_COST_GOLD,
   CollectionApiError,
   LEGENDARY_PITY_THRESHOLD,
   PACK_COST_GOLD,
+  PACK_RATES,
   fetchCollection,
   generateIdempotencyKey,
+  getCatalogCard,
   openGachaPack,
   pulledCardToCardViewData,
+  rerollChallengeQuest,
   type CollectionResponse,
   type OpenPackResponse,
   type PackType,
   type PulledCard,
 } from '../state/collectionApi';
+import { serverText, t } from '../i18n';
 
 export interface ShopPageProps {
   onNavigateToDeckBuilder?: () => void;
+  onPackOpeningChange?: (opening: boolean) => void;
   fetchImpl?: typeof fetch;
   /** Optional override for PackOpener burst duration in tests. */
   burstDurationMs?: number;
@@ -29,16 +37,19 @@ export interface ShopPageProps {
 
 interface ActivePackState {
   packType: PackType;
+  targetClass?: string | null;
   cards: CardViewData[];
   pulled: PulledCard[];
   goldRefunded: number;
+  dustEarned: number;
   goldSpent: number;
 }
 
 export const ShopPage: React.FC<ShopPageProps> = ({
   onNavigateToDeckBuilder,
+  onPackOpeningChange,
   fetchImpl = fetch,
-  burstDurationMs = 120,
+  burstDurationMs = 1100,
 }) => {
   const auth = useAuthStore();
   const sessionToken = auth.sessionToken;
@@ -53,6 +64,10 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     refundedNames: string[];
   } | null>(null);
   const [lastPackNotice, setLastPackNotice] = useState<string | null>(null);
+  const [selectedClassPack, setSelectedClassPack] = useState<string>(
+    auth.account?.starter_class ?? 'fire',
+  );
+  const [rerollingQuestId, setRerollingQuestId] = useState<number | null>(null);
 
   const loadShopState = useCallback(async () => {
     if (!sessionToken) {
@@ -66,6 +81,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       setCollection(data);
       syncAccountEconomy({
         gold: data.gold,
+        ...(typeof data.dust === 'number' ? { dust: data.dust } : {}),
         welcome_packs_remaining: data.welcome_packs_remaining,
         pity_counter: data.pity_counter,
       });
@@ -73,7 +89,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not load the Tavern Pack Shop. Please try again.',
+          : t('Could not load the Pokémon Center Shop. Please try again.'),
       );
     } finally {
       setIsLoading(false);
@@ -84,13 +100,23 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     void loadShopState();
   }, [loadShopState]);
 
+  useEffect(() => {
+    onPackOpeningChange?.(activePack !== null);
+    return () => onPackOpeningChange?.(false);
+  }, [activePack, onPackOpeningChange]);
+
   const gold = collection?.gold ?? auth.account?.gold ?? 0;
+  const dust = collection?.dust ?? auth.account?.dust ?? 0;
   const welcomePacksRemaining =
     collection?.welcome_packs_remaining ?? auth.account?.welcome_packs_remaining ?? 0;
   const pityCounter = collection?.pity_counter ?? auth.account?.pity_counter ?? 0;
   const starterClassSlug = collection?.starter_class ?? auth.account?.starter_class ?? 'esper';
   const starterOption = getStarterClassOption(starterClassSlug);
   const quests = collection?.quests ?? [];
+  const challengeQuests = collection?.challenge_quests ?? [];
+  const classPackTickets = collection?.class_pack_tickets ?? {};
+  const selectedClassTickets = classPackTickets[selectedClassPack] ?? 0;
+  const selectedClassOption = getStarterClassOption(selectedClassPack);
 
   const ownedSummary = useMemo(() => {
     const items = collection?.cards ?? [];
@@ -114,16 +140,47 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   const packsUntilGuaranteed = Math.max(1, LEGENDARY_PITY_THRESHOLD - pityCounter);
   const canBuyStandard = gold >= PACK_COST_GOLD && !isOpening && activePack === null;
   const canOpenWelcome = welcomePacksRemaining > 0 && !isOpening && activePack === null;
+  const canBuyClassPack =
+    (selectedClassTickets > 0 || gold >= CLASS_PACK_COST_GOLD) && !isOpening && activePack === null;
+
+  const handleRerollQuest = async (questId: number) => {
+    if (!sessionToken || rerollingQuestId !== null) return;
+    setRerollingQuestId(questId);
+    setError(null);
+    try {
+      const res = await rerollChallengeQuest(sessionToken, questId, fetchImpl);
+      matchAudio.playUiClick();
+      setCollection((prev) => (prev ? { ...prev, challenge_quests: res.challenge_quests } : prev));
+    } catch (err) {
+      matchAudio.playUiError();
+      setError(err instanceof Error ? err.message : t('Could not reroll quest right now.'));
+    } finally {
+      setRerollingQuestId(null);
+    }
+  };
 
   const handleOpenPack = async (packType: PackType) => {
     if (!sessionToken || isOpening) return;
     if (packType === 'standard' && gold < PACK_COST_GOLD) {
-      setError(`You need at least ${PACK_COST_GOLD}G to buy a Standard Pack.`);
+      matchAudio.playUiError();
+      setError(t('You need at least {0}G to buy a Standard Pack.', PACK_COST_GOLD));
       return;
     }
     if (packType === 'welcome' && welcomePacksRemaining <= 0) {
-      setError('No starter welcome packs remaining.');
+      matchAudio.playUiError();
+      setError(t('No starter welcome packs remaining.'));
       return;
+    }
+    if (packType === 'class' && selectedClassTickets <= 0 && gold < CLASS_PACK_COST_GOLD) {
+      matchAudio.playUiError();
+      setError(t('You need at least {0}G to buy a Class Pack.', CLASS_PACK_COST_GOLD));
+      return;
+    }
+
+    if (packType === 'standard' || (packType === 'class' && selectedClassTickets <= 0)) {
+      matchAudio.playCoinClink();
+    } else {
+      matchAudio.playPackGrab();
     }
 
     setIsOpening(true);
@@ -137,6 +194,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         packType,
         idempotencyKey,
         fetchImpl,
+        packType === 'class' ? selectedClassPack : undefined,
       );
 
       const viewCards = res.cards.map((pulled, idx) => pulledCardToCardViewData(pulled, idx));
@@ -146,6 +204,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           ? {
               ...prev,
               gold: res.gold_balance,
+              ...(typeof res.dust_balance === 'number' ? { dust: res.dust_balance } : {}),
               welcome_packs_remaining: res.welcome_packs_remaining,
               pity_counter: res.pity_counter,
             }
@@ -153,22 +212,26 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       );
       syncAccountEconomy({
         gold: res.gold_balance,
+        ...(typeof res.dust_balance === 'number' ? { dust: res.dust_balance } : {}),
         welcome_packs_remaining: res.welcome_packs_remaining,
         pity_counter: res.pity_counter,
       });
 
       setActivePack({
         packType: res.pack_type,
+        targetClass: res.target_class,
         cards: viewCards,
         pulled: res.cards,
         goldRefunded: res.gold_refunded,
+        dustEarned: res.dust_earned ?? 0,
         goldSpent: res.gold_spent,
       });
 
       if (res.gold_refunded > 0) {
+        matchAudio.playCoinClink();
         const refundedNames = res.cards
           .filter((c) => c.is_duplicate_refund && c.refunded_gold > 0)
-          .map((c) => `${c.name} (+${c.refunded_gold}G)`);
+          .map((c) => `${getCatalogCard(c.card_id)?.name ?? c.name} (+${c.refunded_gold}G)`);
         setRefundToast({
           goldRefunded: res.gold_refunded,
           refundedNames,
@@ -191,10 +254,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           // Keep optimistic economy balance from OpenPackResponse.
         });
     } catch (err) {
+      matchAudio.playUiError();
       if (err instanceof CollectionApiError) {
         setError(err.message);
       } else {
-        setError('Could not open pack right now. Please try again.');
+        setError(t('Could not open pack right now. Please try again.'));
       }
     } finally {
       setIsOpening(false);
@@ -204,311 +268,351 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   const handlePackDone = () => {
     if (!activePack) return;
     const count = activePack.cards.length;
+    const dustSuffix = activePack.dustEarned > 0 ? ` (+${activePack.dustEarned} ${t('Dust')})` : '';
     setLastPackNotice(
       activePack.packType === 'welcome'
-        ? `Added ${count} Welcome Pack cards to your collection!`
-        : `Added ${count} Standard Pack cards to your collection!`,
+        ? `${t('Added {0} Welcome Pack cards to your collection!', count)}${dustSuffix}`
+        : activePack.packType === 'class'
+          ? `${t('Added {0} Class Pack cards to your collection!', count)}${dustSuffix}`
+          : `${t('Added {0} Standard Pack cards to your collection!', count)}${dustSuffix}`,
     );
     setActivePack(null);
   };
 
-  return (
-    <div
-      data-testid="shop-page"
-      className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-4 sm:p-5 text-[#2b1a0e]"
-    >
-      {/* Top Tavern Ledger Strip */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {/* Coin Purse */}
-        <div className="pkst-parchment-well flex items-center justify-between rounded-xl px-4 py-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#6e4b23]">
-              Coin Purse
-            </p>
-            <p
-              data-testid="shop-gold-balance"
-              className="mt-0.5 text-2xl font-black text-[#3b2109]"
-            >
-              {gold} G
-            </p>
-            <p className="text-[11px] text-[#664522]">100% gameplay-earned coins</p>
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#b57d1e] bg-gradient-to-b from-[#fae189] to-[#c98b1e] font-serif text-lg font-black text-[#472907] shadow-inner"
-          >
-            G
-          </div>
-        </div>
+  const refundMessage = refundToast && (
+    <div role="status" data-testid="duplicate-refund-toast" className="pk-message">
+      <span>
+        {t('Extra copies turned into')} <strong>+{refundToast.goldRefunded}G</strong>
+        {refundToast.refundedNames.length > 0 && `: ${refundToast.refundedNames.join(', ')}`}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          matchAudio.playUiClick();
+          setRefundToast(null);
+        }}
+        className="pk-link"
+      >{t('Close')}</button>
+    </div>
+  );
 
-        {/* 40-Pack Legendary Pity Counter */}
-        <div
-          data-testid="shop-pity-counter"
-          className="pkst-parchment-well flex flex-col justify-between rounded-xl px-4 py-3"
+  const goldBalance = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <span className="pk-coin !h-11 !w-11" aria-hidden="true" />
+        <span
+          data-testid="shop-gold-balance"
+          className="font-[family-name:var(--pk-display)] whitespace-nowrap text-[34px] leading-none max-sm:text-[26px]"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6e4b23]">
-              Legendary Pity Timer
-            </span>
-            <span className="rounded-full border border-[#b58432] bg-[#f8e7bc] px-2 py-0.5 font-mono text-xs font-extrabold text-[#5c3609]">
-              {pityCounter} / {LEGENDARY_PITY_THRESHOLD}
-            </span>
-          </div>
-          <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full border border-[#9d7539] bg-[#d9c196]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#c98820] to-[#e8b339] transition-all duration-300"
-              style={{ width: `${pityPercent}%` }}
-            />
-          </div>
-          <p className="mt-1.5 text-[11px] text-[#5e3e1c]">
-            Guaranteed Legendary in at most <strong>{packsUntilGuaranteed}</strong>{' '}
-            {packsUntilGuaranteed === 1 ? 'pack' : 'packs'}.
-          </p>
-        </div>
-
-        {/* Collection Ledger */}
-        <div
-          data-testid="shop-owned-summary"
-          className="pkst-parchment-well flex items-center justify-between rounded-xl px-4 py-3"
-        >
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#6e4b23]">
-              Owned Collection
-            </p>
-            <p className="mt-0.5 text-xl font-black text-[#3b2109]">
-              {ownedSummary.totalCopies}{' '}
-              <span className="text-xs font-semibold text-[#664522]">
-                cards ({ownedSummary.uniqueCards} unique)
-              </span>
-            </p>
-            <p className="text-[11px] text-[#664522]">
-              ★ Golden Shiny owned: <strong>{ownedSummary.goldenCopies}</strong>
-            </p>
-          </div>
-          {onNavigateToDeckBuilder && (
-            <button
-              type="button"
-              data-testid="shop-to-deckbuilder-button"
-              onClick={onNavigateToDeckBuilder}
-              className="pkst-secondary-button cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold"
-            >
-              Deck Builder →
-            </button>
-          )}
-        </div>
+          {gold} G
+        </span>
       </div>
+      <div className="flex items-center gap-2" data-testid="shop-dust-balance">
+        <span className="pk-dust" aria-hidden="true" />
+        <span className="font-[family-name:var(--pk-display)] whitespace-nowrap text-[24px] leading-none text-[#1e5c99]">
+          {dust} {t('Dust')}
+        </span>
+      </div>
+    </div>
+  );
 
-      {/* Inline Error / Refund Toast / Pack Confirmation */}
-      {error && (
-        <div
-          role="alert"
-          data-testid="shop-error"
-          className="pkst-wax-error flex items-center justify-between rounded-xl px-4 py-2.5 text-xs font-semibold"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="ml-3 cursor-pointer underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+  const pityMeter = (
+    <div data-testid="shop-pity-counter">
+      <h3 className="font-[family-name:var(--pk-display)] text-[21px]">{t('Next Legendary')}</h3>
+      <p className="text-[17px] font-semibold leading-tight">{packsUntilGuaranteed === 1 ? t('Guaranteed within 1 pack') : t('Guaranteed within {0} packs', packsUntilGuaranteed)}</p>
+      <span className="pkst-meter mt-1.5">
+        <span style={{ width: `${pityPercent}%` }} />
+        <b>
+          {pityCounter} / {LEGENDARY_PITY_THRESHOLD}
+        </b>
+      </span>
+    </div>
+  );
 
-      {refundToast && (
-        <div
-          role="status"
-          data-testid="duplicate-refund-toast"
-          className="pkst-wax-warning flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs font-bold"
-        >
-          <span>
-            Duplicate Auto-Refund: <strong>+{refundToast.goldRefunded}G</strong> returned to your
-            coin purse!{' '}
-            {refundToast.refundedNames.length > 0 && (
-              <span className="font-normal">({refundToast.refundedNames.join(', ')})</span>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={() => setRefundToast(null)}
-            className="cursor-pointer underline"
-          >
-            Close
-          </button>
-        </div>
-      )}
-
-      {lastPackNotice && !activePack && (
-        <div
-          role="status"
-          data-testid="pack-claimed-notice"
-          className="rounded-xl border border-[#8f6c31] bg-[#f8efd7] px-4 py-2 text-xs font-semibold text-[#472c12]"
-        >
-          {lastPackNotice}
-        </div>
-      )}
-
-      {/* Interactive 5-Card PackOpener Stage OR Shop Counter */}
-      {activePack ? (
+  if (activePack) {
+    return (
+      <div data-testid="shop-page" className="pk-stage flex flex-col">
         <div data-testid="shop-pack-opener-stage" className="flex flex-1 flex-col">
           <PackOpener
             cards={activePack.cards}
             packTitle={
               activePack.packType === 'welcome'
-                ? `${starterOption?.displayLabel ?? 'Starter'} Welcome Pack`
-                : 'Core Set Standard Booster Pack'
+                ? t('{0} Welcome Pack', starterOption?.displayLabel ?? t('Starter'))
+                : activePack.packType === 'class'
+                  ? t(
+                      '{0} Class Pack',
+                      getStarterClassOption(activePack.targetClass ?? selectedClassPack)?.displayLabel ??
+                        t('Class'),
+                    )
+                  : t('Standard Pack')
             }
-            doneLabel="Claim Cards"
+            doneLabel={t('Claim Cards')}
             burstDurationMs={burstDurationMs}
+            packArtUrl={activePack.packType === 'standard' ? '/scenes/pack-standard.webp' : undefined}
             onDone={handlePackDone}
+            className="flex-1"
           />
+          {refundMessage}
+          <div className="pk-paper mx-auto my-3 flex w-[min(620px,94%)] shrink-0 items-center justify-between gap-6 px-6 py-3 [&>:last-child]:w-[300px] max-sm:gap-4 max-sm:px-4 max-sm:[&>:last-child]:w-[210px]">
+            {goldBalance}
+            {pityMeter}
+          </div>
         </div>
-      ) : (
-        <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Welcome Packs Banner (Left 7 cols) */}
-          <section
-            data-testid="welcome-packs-banner"
-            className="pkst-parchment-well flex flex-col justify-between rounded-2xl p-5 lg:col-span-7"
-          >
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="rounded-full border border-[#b58330] bg-[#4a2b14] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#fae4a7]">
-                  Starter Welcome Gift
-                </span>
-                <span
-                  data-testid="welcome-packs-remaining"
-                  className="rounded-full border border-[#a97b2c] bg-[#f7e3b0] px-3 py-0.5 text-xs font-extrabold text-[#472909]"
-                >
-                  {welcomePacksRemaining} / 8 Remaining
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="shop-page" className="pk-stage flex flex-col gap-3 px-4 pb-4 pt-5">
+      {error && (
+        <div role="alert" data-testid="shop-error" className="pk-message pk-message--error">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              matchAudio.playUiClick();
+              setError(null);
+            }}
+            className="pk-link"
+          >{t('Dismiss')}</button>
+        </div>
+      )}
+      {refundMessage}
+      {lastPackNotice && (
+        <div role="status" data-testid="pack-claimed-notice" className="pk-message pk-message--good">
+          {lastPackNotice}
+        </div>
+      )}
+
+      <div className="mx-auto grid w-full max-w-[1280px] flex-1 grid-cols-1 gap-5 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="pk-wood flex flex-col items-center px-4 pb-6 lg:min-h-0">
+          <h2 className="pk-ribbon -mt-3">{t('Pack Shop')}</h2>
+          <div className="pk-scroll grid w-full flex-1 grid-cols-1 items-center gap-6 pt-4 md:grid-cols-3">
+            <section data-testid="welcome-packs-banner" className="flex flex-col items-center gap-3 text-center">
+              <div className="pkst-shelf">
+                <img src="/scenes/pack.webp" alt={t('Welcome Pack')} data-sold-out={welcomePacksRemaining === 0} />
+                <span data-testid="welcome-packs-remaining" className="pkst-shelf__tag">
+                  {welcomePacksRemaining} / 8
                 </span>
               </div>
-
-              <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
-                {starterOption && (
-                  <div className="pkst-spotlight-pedestal flex h-28 w-28 shrink-0 items-center justify-center rounded-full p-2">
-                    <img
-                      src={starterOption.hero.assets.officialArtworkRegular}
-                      alt={starterOption.hero.pokemonName}
-                      className="h-24 w-24 object-contain"
-                    />
-                  </div>
-                )}
-                <div>
-                  <h2 className="text-xl font-bold text-[#2b1a0e]">
-                    {welcomePacksRemaining > 0
-                      ? '8 Free Starter Welcome Packs'
-                      : 'All Welcome Packs Claimed!'}
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#55381c]">
-                    {welcomePacksRemaining > 0
-                      ? `Draws 5 cards from your ${starterOption?.displayLabel ?? starterClassSlug} class + Neutral pool with smart duplicate protection, guaranteeing a full legal 30-card starter deck.`
-                      : 'Your starter collection is ready! Head to the Deck Builder to forge your 30-card League deck, or earn coins in matches for Standard Packs.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#c4a168] pt-4">
-              <span className="text-xs font-semibold text-[#5a3b1b]">
+              <h3 className="pk-title text-[24px] leading-none">{t('Welcome Pack')}</h3>
+              <p className="min-h-[44px] max-w-[260px] text-[16px] font-semibold leading-tight text-[#f3dcae]">
                 {welcomePacksRemaining > 0
-                  ? 'Free · Guaranteed ≥1 Rare+ per pack · Shiny chance'
-                  : 'Welcome bonus complete'}
-              </span>
+                  ? t('5 {0} and Neutral cards. All 8 packs make a full deck.', starterOption?.displayLabel ?? starterClassSlug)
+                  : t('All opened. Your first deck is ready to build.')}
+              </p>
               {welcomePacksRemaining > 0 ? (
                 <button
                   type="button"
                   data-testid="open-welcome-pack-button"
                   disabled={!canOpenWelcome || isLoading}
                   onClick={() => void handleOpenPack('welcome')}
-                  className="pkst-bronze-button cursor-pointer rounded-xl px-5 py-2.5 text-sm font-extrabold"
+                  className="pk-btn min-w-[200px] text-[19px]"
                 >
-                  {isOpening ? 'Breaking Seal...' : 'Open Welcome Pack'}
+                  {isOpening ? t('Opening...') : t('Open for Free')}
                 </button>
               ) : (
                 onNavigateToDeckBuilder && (
                   <button
                     type="button"
                     data-testid="welcome-done-deckbuilder-button"
-                    onClick={onNavigateToDeckBuilder}
-                    className="pkst-bronze-button cursor-pointer rounded-xl px-5 py-2.5 text-sm font-extrabold"
-                  >
-                    Go to Deck Builder
-                  </button>
+                    onClick={() => {
+                      matchAudio.playUiSelect();
+                      onNavigateToDeckBuilder();
+                    }}
+                    className="pk-btn min-w-[200px] text-[19px]"
+                  >{t('Build a Deck')}</button>
                 )
               )}
-            </div>
-          </section>
-
-          {/* Standard Pack Counter + Quests (Right 5 cols) */}
-          <div className="flex flex-col gap-3.5 lg:col-span-5">
-            <section
-              data-testid="standard-pack-card"
-              className="pkst-parchment-well flex flex-col justify-between rounded-2xl p-5"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold text-[#2b1a0e]">Standard Booster Pack</h3>
-                  <span className="rounded-lg border border-[#a97b2c] bg-[#f7e3b0] px-2.5 py-0.5 text-xs font-black text-[#472909]">
-                    {PACK_COST_GOLD} G
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#55381c]">
-                  5 collectible cards across all 9 Pokemon classes + Neutral. Excess copies beyond
-                  deck cap automatically refund coins (5G–200G).
-                </p>
-              </div>
-
-              <div className="mt-4 flex flex-col gap-2">
-                <button
-                  type="button"
-                  data-testid="buy-standard-pack-button"
-                  disabled={!canBuyStandard || isLoading}
-                  onClick={() => void handleOpenPack('standard')}
-                  className="pkst-bronze-button w-full cursor-pointer rounded-xl px-4 py-2.5 text-sm font-extrabold"
-                >
-                  {isOpening ? 'Purchasing Pack...' : `Buy Standard Pack (${PACK_COST_GOLD}G)`}
-                </button>
-                {gold < PACK_COST_GOLD && (
-                  <p
-                    data-testid="insufficient-gold-hint"
-                    className="text-center text-[11px] font-semibold text-[#7a4b1e]"
-                  >
-                    Need {PACK_COST_GOLD - gold} more G — earn coins from matches, daily quests, or
-                    duplicate refunds.
-                  </p>
-                )}
-              </div>
             </section>
 
-            {/* Daily Quests Ledger */}
-            <section className="pkst-parchment-well flex-1 rounded-2xl p-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#6e4b23]">
-                Daily Tavern Quests
-              </h4>
-              {quests.length === 0 ? (
-                <p className="mt-2 text-xs text-[#664522]">
-                  Complete matches to earn repeatable 100G quest bounties.
-                </p>
-              ) : (
-                <ul className="mt-2 space-y-2">
-                  {quests.map((q) => (
-                    <li
-                      key={q.id}
-                      className="flex items-center justify-between rounded-lg border border-[#c7a56e] bg-[#fbf4e3] px-3 py-1.5 text-xs"
-                    >
-                      <span className="font-semibold text-[#3b2109]">{q.description}</span>
-                      <span className="font-mono text-[11px] font-bold text-[#7a4b12]">
-                        {q.progress}/{q.target_count} · +{q.reward_gold}G
+            <section data-testid="standard-pack-card" className="flex flex-col items-center gap-3 text-center">
+              <div className="pkst-shelf">
+                <img src="/scenes/pack-standard.webp" alt={t('Standard Pack')} />
+                <span className="pkst-shelf__tag">
+                  <span className="pk-coin" aria-hidden="true" /> {PACK_COST_GOLD}
+                </span>
+              </div>
+              <h3 className="pk-title text-[24px] leading-none">{t('Standard Pack')}</h3>
+              <p className="min-h-[44px] max-w-[260px] text-[16px] font-semibold leading-tight text-[#f3dcae]">
+                {gold < PACK_COST_GOLD ? (
+                  <span data-testid="insufficient-gold-hint">{t('{0} more gold needed. Earn it from matches and quests.', PACK_COST_GOLD - gold)}</span>
+                ) : (
+                  t('5 cards from every class + Pocket Dust.')
+                )}
+              </p>
+              <button
+                type="button"
+                data-testid="buy-standard-pack-button"
+                disabled={!canBuyStandard || isLoading}
+                onClick={() => void handleOpenPack('standard')}
+                className="pk-btn min-w-[200px] text-[19px]"
+              >
+                {isOpening ? t('Opening...') : t('Buy for {0} G', PACK_COST_GOLD)}
+              </button>
+            </section>
+
+            <section data-testid="class-pack-card" className="flex flex-col items-center gap-3 text-center">
+              <div className="pkst-shelf">
+                <img src="/scenes/pack.webp" alt={t('Class Pack')} />
+                <span className="pkst-shelf__tag">
+                  {selectedClassTickets > 0 ? (
+                    t('Free ×{0}', selectedClassTickets)
+                  ) : (
+                    <>
+                      <span className="pk-coin" aria-hidden="true" /> {CLASS_PACK_COST_GOLD}
+                    </>
+                  )}
+                </span>
+              </div>
+              <h3 className="pk-title text-[24px] leading-none">{t('Class Pack')}</h3>
+              <select
+                aria-label={t('Select Class Pack')}
+                data-testid="class-pack-selector"
+                value={selectedClassPack}
+                onChange={(e) => {
+                  matchAudio.playUiSelect();
+                  setSelectedClassPack(e.target.value);
+                }}
+                className="pk-input !py-1 max-w-[210px] text-center text-[15px]"
+              >
+                {STARTER_CLASS_OPTIONS.map((opt) => {
+                  const freeCount = classPackTickets[opt.slug] ?? 0;
+                  return (
+                    <option key={opt.slug} value={opt.slug}>
+                      {opt.displayLabel}
+                      {freeCount > 0 ? ` (${t('Free ×{0}', freeCount)})` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              <p className="min-h-[36px] max-w-[260px] text-[15px] font-semibold leading-tight text-[#f3dcae]">
+                {t('5 {0} & Neutral cards. Earn free packs from Gym Leaders!', selectedClassOption?.displayLabel ?? selectedClassPack)}
+              </p>
+              <button
+                type="button"
+                data-testid="buy-class-pack-button"
+                disabled={!canBuyClassPack || isLoading}
+                onClick={() => void handleOpenPack('class')}
+                className="pk-btn min-w-[200px] text-[19px]"
+              >
+                {isOpening
+                  ? t('Opening...')
+                  : selectedClassTickets > 0
+                    ? t('Open Free Ticket')
+                    : t('Buy for {0} G', CLASS_PACK_COST_GOLD)}
+              </button>
+            </section>
+          </div>
+        </div>
+
+        <aside className="pk-paper pk-scroll flex flex-col gap-4 overflow-y-auto px-6 py-5">
+          {goldBalance}
+
+          <div>
+            <h3 className="font-[family-name:var(--pk-display)] text-[21px]">{t('Quests')}</h3>
+            {quests.length === 0 ? (
+              <p className="text-[17px] font-semibold leading-snug">{t('Play matches to finish quests and earn gold.')}</p>
+            ) : (
+              <ul className="mt-1 flex flex-col gap-2.5">
+                {quests.map((q) => (
+                  <li key={q.id} className="text-[16px] font-semibold leading-tight">
+                    <span className="flex justify-between gap-2">
+                      <span>{serverText(q.description)}</span>
+                      <span className="shrink-0 font-[family-name:var(--pk-display)] text-[#8a5108]">+{q.reward_gold} G</span>
+                    </span>
+                    <span className="pkst-meter mt-1">
+                      <span style={{ width: `${Math.min(100, (q.progress / q.target_count) * 100)}%` }} />
+                      <b>
+                        {q.progress} / {q.target_count}
+                      </b>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {challengeQuests.length > 0 && (
+              <div className="mt-3 border-t border-[#c5a16a] pt-2.5">
+                <h4 className="font-[family-name:var(--pk-display)] text-[18px] text-[#5e3107]">
+                  {t('Challenge Quests')}
+                </h4>
+                <ul className="mt-1.5 flex flex-col gap-2.5">
+                  {challengeQuests.map((q) => (
+                    <li key={q.id} data-testid={`challenge-quest-${q.id}`} className="text-[15px] font-semibold leading-tight">
+                      <div className="flex items-start justify-between gap-2">
+                        <span>{serverText(q.description)}</span>
+                        <button
+                          type="button"
+                          data-testid={`reroll-quest-${q.id}`}
+                          disabled={rerollingQuestId === q.id}
+                          onClick={() => void handleRerollQuest(q.id)}
+                          className="pk-link shrink-0 text-[13px]"
+                        >
+                          {t('Reroll')}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between text-[13px] font-bold text-[#7c4d0f]">
+                        <span>+{q.reward_gold}G · +{q.reward_dust ?? 0} {t('Dust')}</span>
+                      </div>
+                      <span className="pkst-meter mt-1">
+                        <span style={{ width: `${Math.min(100, (q.progress / q.target_count) * 100)}%` }} />
+                        <b>
+                          {q.progress} / {q.target_count}
+                        </b>
                       </span>
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+
+          {pityMeter}
+
+          <details data-testid="shop-pack-rates" className="text-[16px] font-semibold leading-snug">
+            <summary className="cursor-pointer font-[family-name:var(--pk-display)] text-[21px] font-normal">
+              {t('Drop rates')}
+            </summary>
+            <table className="mt-1 w-full text-right tabular-nums">
+              <thead>
+                <tr>
+                  <th className="text-left">{t('Rarity')}</th>
+                  <th>{t('Per card')}</th>
+                  <th>{t('Golden share')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PACK_RATES.map(({ rarity, chance, golden }) => (
+                  <tr key={rarity}>
+                    <td className="text-left">{t(rarity)}</td>
+                    <td>{chance}%</td>
+                    <td>{golden}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-1.5">
+              {t('Rates before the guarantees: every pack has at least one Rare or better. Cards you still need come before extra copies.')}
+            </p>
+          </details>
+
+          <div data-testid="shop-owned-summary" className="mt-auto">
+            <p className="text-[17px] font-semibold leading-tight">{t('You own {0} cards ({1} different, {2} golden).', ownedSummary.totalCopies, ownedSummary.uniqueCards, ownedSummary.goldenCopies)}</p>
+            {onNavigateToDeckBuilder && (
+              <button
+                type="button"
+                data-testid="shop-to-deckbuilder-button"
+                onClick={() => {
+                  matchAudio.playUiSelect();
+                  onNavigateToDeckBuilder();
+                }}
+                className="pk-btn pk-btn--stone mt-3 w-full"
+              >{t('View Collection')}</button>
+            )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 };

@@ -19,7 +19,8 @@ use axum::{
     Json,
 };
 use rand::{rngs::OsRng, RngCore};
-use rusqlite::{params, OptionalExtension};
+use crate::db::{DbQuery, OptionalExt};
+use crate::db_params;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -105,8 +106,20 @@ pub struct AccountSummary {
     pub nickname: String,
     pub starter_class: String,
     pub gold: i64,
+    #[serde(default)]
+    pub dust: i64,
     pub welcome_packs_remaining: i64,
     pub pity_counter: i64,
+    #[serde(default)]
+    pub ranked_rp: i64,
+    #[serde(default)]
+    pub ranked_wins: i64,
+    #[serde(default)]
+    pub ranked_losses: i64,
+    #[serde(default)]
+    pub equipped_title: String,
+    #[serde(default)]
+    pub equipped_card_back: String,
     pub created_at: i64,
 }
 
@@ -405,12 +418,13 @@ pub async fn register_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction()?;
-            tx.execute(
+            let account_id: i64 = tx.query_row(
                 "INSERT INTO accounts (
                     public_id, nickname, starter_class, salt, secret_hash,
                     gold, welcome_packs_remaining, pity_counter, created_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, 0, 8, 0, ?6);",
-                params![
+                ) VALUES (?1, ?2, ?3, ?4, ?5, 0, 8, 0, ?6)
+                RETURNING id;",
+                db_params![
                     public_id_db,
                     nickname_db,
                     starter_class_db,
@@ -418,12 +432,12 @@ pub async fn register_handler(
                     secret_hash_hex,
                     now
                 ],
+                |r| r.get(0),
             )?;
-            let account_id = tx.last_insert_rowid();
             tx.execute(
                 "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4);",
-                params![session_token_hash, account_id, expires_at, now],
+                db_params![session_token_hash, account_id, expires_at, now],
             )?;
             tx.commit()?;
 
@@ -433,8 +447,14 @@ pub async fn register_handler(
                 nickname: nickname_db,
                 starter_class: starter_class_db,
                 gold: 0,
+                dust: 0,
                 welcome_packs_remaining: 8,
                 pity_counter: 0,
+                ranked_rp: 1000,
+                ranked_wins: 0,
+                ranked_losses: 0,
+                equipped_title: String::new(),
+                equipped_card_back: "classic".to_string(),
                 created_at: now,
             })
         })
@@ -487,10 +507,12 @@ pub async fn login_handler(
         .call(move |conn| {
             conn.query_row(
                 "SELECT id, public_id, nickname, starter_class, salt, secret_hash,
-                        gold, welcome_packs_remaining, pity_counter, created_at
+                        gold, welcome_packs_remaining, pity_counter, created_at,
+                        dust, ranked_rp, ranked_wins, ranked_losses,
+                        equipped_title, equipped_card_back
                  FROM accounts
                  WHERE public_id = ?1;",
-                params![public_id_owned],
+                db_params![public_id_owned],
                 |row| {
                     Ok((
                         AccountSummary {
@@ -499,12 +521,18 @@ pub async fn login_handler(
                             nickname: row.get(2)?,
                             starter_class: row.get(3)?,
                             gold: row.get(6)?,
+                            dust: row.get(10)?,
                             welcome_packs_remaining: row.get(7)?,
                             pity_counter: row.get(8)?,
+                            ranked_rp: row.get(11)?,
+                            ranked_wins: row.get(12)?,
+                            ranked_losses: row.get(13)?,
+                            equipped_title: row.get(14)?,
+                            equipped_card_back: row.get(15)?,
                             created_at: row.get(9)?,
                         },
-                        row.get::<_, String>(4)?,
-                        row.get::<_, String>(5)?,
+                        row.get::<String>(4)?,
+                        row.get::<String>(5)?,
                     ))
                 },
             )
@@ -539,7 +567,7 @@ pub async fn login_handler(
             conn.execute(
                 "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4);",
-                params![session_token_hash, account_id, expires_at, now],
+                db_params![session_token_hash, account_id, expires_at, now],
             )?;
             Ok(())
         })
@@ -576,11 +604,13 @@ pub async fn authenticate_session_token(
         .call(move |conn| {
             conn.query_row(
                 "SELECT a.id, a.public_id, a.nickname, a.starter_class,
-                        a.gold, a.welcome_packs_remaining, a.pity_counter, a.created_at
+                        a.gold, a.welcome_packs_remaining, a.pity_counter, a.created_at,
+                        a.dust, a.ranked_rp, a.ranked_wins, a.ranked_losses,
+                        a.equipped_title, a.equipped_card_back
                  FROM sessions s
                  INNER JOIN accounts a ON a.id = s.account_id
                  WHERE s.token_hash = ?1 AND s.expires_at > ?2;",
-                params![token_hash, now],
+                db_params![token_hash, now],
                 |row| {
                     Ok(AccountSummary {
                         id: row.get(0)?,
@@ -588,8 +618,14 @@ pub async fn authenticate_session_token(
                         nickname: row.get(2)?,
                         starter_class: row.get(3)?,
                         gold: row.get(4)?,
+                        dust: row.get(8)?,
                         welcome_packs_remaining: row.get(5)?,
                         pity_counter: row.get(6)?,
+                        ranked_rp: row.get(9)?,
+                        ranked_wins: row.get(10)?,
+                        ranked_losses: row.get(11)?,
+                        equipped_title: row.get(12)?,
+                        equipped_card_back: row.get(13)?,
                         created_at: row.get(7)?,
                     })
                 },

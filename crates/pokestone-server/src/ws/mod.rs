@@ -183,6 +183,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     });
 
     let conn_id = state.lobby.alloc_conn_id();
+    state.lobby.register_connection(conn_id, account.id);
     let active_match_id = state.lobby.active_match_for_account(account.id);
 
     let _ = out_tx.send(ServerMessage::Authenticated {
@@ -235,10 +236,19 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     ClientMessage::CreateRoom {
                         deck_id,
                         board_theme,
+                        mutators,
                     } => {
                         state
                             .lobby
-                            .create_room(&state, conn_id, &account, deck_id, board_theme, &out_tx)
+                            .create_room(
+                                &state,
+                                conn_id,
+                                &account,
+                                deck_id,
+                                board_theme,
+                                mutators,
+                                &out_tx,
+                            )
                             .await;
                     }
                     ClientMessage::JoinRoom { room_code, deck_id } => {
@@ -257,6 +267,22 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         state
                             .lobby
                             .queue_quick_match(
+                                &state,
+                                conn_id,
+                                &account,
+                                deck_id,
+                                board_theme,
+                                &out_tx,
+                            )
+                            .await;
+                    }
+                    ClientMessage::QueueRankedMatch {
+                        deck_id,
+                        board_theme,
+                    } => {
+                        state
+                            .lobby
+                            .queue_ranked_match(
                                 &state,
                                 conn_id,
                                 &account,
@@ -285,6 +311,42 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                 ai_class,
                                 &out_tx,
                             )
+                            .await;
+                    }
+                    ClientMessage::StartLeagueMatch {
+                        deck_id,
+                        boss_id,
+                        difficulty,
+                    } => {
+                        state
+                            .lobby
+                            .start_league_match(
+                                &state,
+                                conn_id,
+                                &account,
+                                deck_id,
+                                &boss_id,
+                                difficulty,
+                                &out_tx,
+                            )
+                            .await;
+                    }
+                    ClientMessage::StartTowerMatch { run_id } => {
+                        state
+                            .lobby
+                            .start_tower_match(&state, conn_id, &account, run_id, &out_tx)
+                            .await;
+                    }
+                    ClientMessage::StartArenaAiMatch { run_id } => {
+                        state
+                            .lobby
+                            .start_arena_ai_match(&state, conn_id, &account, run_id, &out_tx)
+                            .await;
+                    }
+                    ClientMessage::QueueArenaMatch { run_id } => {
+                        state
+                            .lobby
+                            .queue_arena_match(&state, conn_id, &account, run_id, &out_tx)
                             .await;
                     }
                     ClientMessage::GameAction { match_id, action } => {

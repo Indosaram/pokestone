@@ -8,12 +8,11 @@
     "rarity": "Common",
     "kind": "Minion",
     "cost": 1,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Deal 1 damage to a target.",
+    "keywords": [],
+    "text": "After you cast a spell, gain +1/+1.",
     "attack": 1,
-    "health": 2
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "esper_02",
@@ -28,16 +27,17 @@
       "SpellDamage"
     ],
     "text": "Spell Damage +1.",
-    "attack": 2,
-    "health": 2,
-    "spellDamage": 1
+    "attack": 3,
+    "health": 3,
+    "spellDamage": 1,
+    "evolvesFrom": 63
   },
   {
     "cardId": "esper_03",
-    "name": "Drowzee",
+    "name": "Ice Beam",
     "dexId": 96,
     "heroClass": "Esper",
-    "pokemonType": "Psychic",
+    "pokemonType": "Ice",
     "rarity": "Common",
     "kind": "Spell",
     "cost": 2,
@@ -56,22 +56,21 @@
     "kind": "Minion",
     "cost": 4,
     "keywords": [
-      "Battlecry",
-      "Freeze"
+      "Battlecry"
     ],
-    "text": "Battlecry: Freeze an enemy.",
-    "attack": 3,
-    "health": 5
+    "text": "Battlecry: If you control another Psychic Pokemon, draw a card.",
+    "attack": 5,
+    "health": 6
   },
   {
     "cardId": "esper_05",
-    "name": "Natu",
+    "name": "Calm Mind",
     "dexId": 177,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 2,
     "keywords": [],
     "text": "Draw 2 cards."
   },
@@ -93,7 +92,7 @@
   },
   {
     "cardId": "esper_07",
-    "name": "Mr. Mime",
+    "name": "Reflect",
     "dexId": 122,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
@@ -107,15 +106,15 @@
   },
   {
     "cardId": "esper_08",
-    "name": "Xatu",
+    "name": "Focus Blast",
     "dexId": 178,
     "heroClass": "Esper",
-    "pokemonType": "Psychic",
+    "pokemonType": "Fighting",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 4,
+    "cost": 5,
     "keywords": [],
-    "text": "Deal 6 damage to a target."
+    "text": "Deal 8 damage to a target."
   },
   {
     "cardId": "esper_09",
@@ -132,18 +131,19 @@
     ],
     "text": "Spell Damage +1. Battlecry: Draw a card.",
     "attack": 3,
-    "health": 3,
-    "spellDamage": 1
+    "health": 4,
+    "spellDamage": 1,
+    "evolvesFrom": 133
   },
   {
     "cardId": "esper_10",
-    "name": "Kirlia",
+    "name": "Hypnosis",
     "dexId": 281,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 1,
     "keywords": [
       "Freeze"
     ],
@@ -159,23 +159,24 @@
     "kind": "Minion",
     "cost": 5,
     "keywords": [
-      "SpellDamage",
-      "Battlecry"
+      "SpellDamage"
     ],
-    "text": "Spell Damage +2. Battlecry: Deal 2 damage.",
-    "attack": 4,
-    "health": 5,
-    "spellDamage": 2
+    "text": "Spell Damage +2. After you cast a spell, deal 2 damage to a random enemy.",
+    "attack": 5,
+    "health": 6,
+    "spellDamage": 2,
+    "evolvesFrom": 64,
+    "ongoing": true
   },
   {
     "cardId": "esper_12",
-    "name": "Gardevoir",
+    "name": "Psystrike",
     "dexId": 282,
     "heroClass": "Esper",
     "pokemonType": "Psychic",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 7,
+    "cost": 6,
     "keywords": [],
     "text": "Deal 4 damage to all enemy minions."
   },
@@ -193,7 +194,7 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Gain 4 Armor and draw a card.",
-    "attack": 4,
+    "attack": 5,
     "health": 7
   },
   {
@@ -228,7 +229,7 @@
     ],
     "text": "Spell Damage +2. Battlecry: Deal 4 damage to all enemies.",
     "attack": 7,
-    "health": 7,
+    "health": 8,
     "spellDamage": 2
   },
   {
@@ -244,8 +245,8 @@
       "Taunt"
     ],
     "text": "Taunt.",
-    "attack": 1,
-    "health": 3
+    "attack": 2,
+    "health": 4
   },
   {
     "cardId": "steel_rock_02",
@@ -260,9 +261,10 @@
       "Taunt",
       "Battlecry"
     ],
-    "text": "Taunt. Battlecry: Gain 2 Armor.",
-    "attack": 2,
-    "health": 5
+    "text": "Taunt. Battlecry: If you control another Rock Pokemon, gain 4 Armor.",
+    "attack": 3,
+    "health": 6,
+    "evolvesFrom": 74
   },
   {
     "cardId": "steel_rock_03",
@@ -276,13 +278,14 @@
     "keywords": [
       "Taunt"
     ],
-    "text": "Taunt.",
-    "attack": 2,
-    "health": 7
+    "text": "Taunt. Whenever this takes damage, gain +1 Attack.",
+    "attack": 3,
+    "health": 7,
+    "ongoing": true
   },
   {
     "cardId": "steel_rock_04",
-    "name": "Aron",
+    "name": "Rock Throw",
     "dexId": 304,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
@@ -294,7 +297,7 @@
   },
   {
     "cardId": "steel_rock_05",
-    "name": "Lairon",
+    "name": "Iron Blade",
     "dexId": 305,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
@@ -302,19 +305,19 @@
     "kind": "Weapon",
     "cost": 3,
     "keywords": [],
-    "text": "Equip a 3/2 Iron Blade.",
+    "text": "Equip a 3/3 Iron Blade.",
     "attack": 3,
-    "health": 2
+    "health": 3
   },
   {
     "cardId": "steel_rock_06",
-    "name": "Beldum",
+    "name": "Harden",
     "dexId": 374,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 2,
     "keywords": [],
     "text": "Gain 5 Armor. Draw a card."
   },
@@ -323,17 +326,18 @@
     "name": "Golem",
     "dexId": 76,
     "heroClass": "SteelRock",
-    "pokemonType": "Rock",
+    "pokemonType": "Ground",
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 5,
     "keywords": [
-      "Taunt",
-      "Deathrattle"
+      "Taunt"
     ],
-    "text": "Taunt. Deathrattle: Deal 1 damage to all minions.",
-    "attack": 4,
-    "health": 7
+    "text": "Taunt. Whenever this takes damage, gain 2 Armor.",
+    "attack": 5,
+    "health": 7,
+    "evolvesFrom": 75,
+    "ongoing": true
   },
   {
     "cardId": "steel_rock_08",
@@ -347,23 +351,24 @@
     "keywords": [
       "Rush"
     ],
-    "text": "Rush.",
+    "text": "Rush. After you play another Steel Pokemon, gain +1/+1.",
     "attack": 4,
-    "health": 3
+    "health": 5,
+    "ongoing": true
   },
   {
     "cardId": "steel_rock_09",
-    "name": "Metang",
+    "name": "Meteor Hammer",
     "dexId": 375,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Rare",
     "kind": "Weapon",
-    "cost": 5,
+    "cost": 4,
     "keywords": [],
-    "text": "Equip a 5/2 Meteor Hammer.",
+    "text": "Equip a 5/3 Meteor Hammer.",
     "attack": 5,
-    "health": 2
+    "health": 3
   },
   {
     "cardId": "steel_rock_10",
@@ -397,17 +402,18 @@
     ],
     "text": "Taunt. Battlecry: Gain 5 Armor.",
     "attack": 5,
-    "health": 9
+    "health": 8,
+    "evolvesFrom": 95
   },
   {
     "cardId": "steel_rock_12",
-    "name": "Aggron",
+    "name": "Heavy Slam",
     "dexId": 306,
     "heroClass": "SteelRock",
     "pokemonType": "Steel",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 5,
+    "cost": 4,
     "keywords": [],
     "text": "Destroy a target enemy minion."
   },
@@ -444,7 +450,7 @@
     ],
     "text": "Taunt. Divine Shield. Battlecry: Gain 8 Armor.",
     "attack": 4,
-    "health": 10
+    "health": 8
   },
   {
     "cardId": "steel_rock_15",
@@ -472,12 +478,11 @@
     "rarity": "Common",
     "kind": "Minion",
     "cost": 1,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Deal 1 damage to the enemy hero.",
+    "keywords": [],
+    "text": "After you cast a spell, deal 1 damage to a random enemy.",
     "attack": 2,
-    "health": 1
+    "health": 2,
+    "ongoing": true
   },
   {
     "cardId": "fire_02",
@@ -493,17 +498,18 @@
     ],
     "text": "Rush.",
     "attack": 4,
-    "health": 3
+    "health": 4,
+    "evolvesFrom": 4
   },
   {
     "cardId": "fire_03",
-    "name": "Vulpix",
+    "name": "Ember",
     "dexId": 37,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 2,
+    "cost": 1,
     "keywords": [],
     "text": "Deal 3 damage to a target."
   },
@@ -519,9 +525,10 @@
     "keywords": [
       "Rush"
     ],
-    "text": "Rush.",
+    "text": "Rush. After you play another Fire Pokemon, gain +1/+1.",
     "attack": 3,
-    "health": 2
+    "health": 2,
+    "ongoing": true
   },
   {
     "cardId": "fire_05",
@@ -536,12 +543,12 @@
       "Charge"
     ],
     "text": "Charge.",
-    "attack": 3,
+    "attack": 4,
     "health": 2
   },
   {
     "cardId": "fire_06",
-    "name": "Cyndaquil",
+    "name": "Flamethrower",
     "dexId": 155,
     "heroClass": "Fire",
     "pokemonType": "Fire",
@@ -549,11 +556,11 @@
     "kind": "Spell",
     "cost": 3,
     "keywords": [],
-    "text": "Deal 5 damage to the enemy hero."
+    "text": "Deal 6 damage to the enemy hero."
   },
   {
     "cardId": "fire_07",
-    "name": "Ninetales",
+    "name": "Fire Spin",
     "dexId": 38,
     "heroClass": "Fire",
     "pokemonType": "Fire",
@@ -563,7 +570,7 @@
     "keywords": [
       "Secret"
     ],
-    "text": "Secret: When an enemy attacks, deal 2 damage to all enemies."
+    "text": "Secret: When an enemy attacks, deal 3 damage to all enemies."
   },
   {
     "cardId": "fire_08",
@@ -579,7 +586,8 @@
     ],
     "text": "Charge.",
     "attack": 5,
-    "health": 3
+    "health": 5,
+    "evolvesFrom": 77
   },
   {
     "cardId": "fire_09",
@@ -590,16 +598,15 @@
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 4,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Deal 2 damage to a target.",
+    "keywords": [],
+    "text": "At the end of your turn, deal 2 damage to a random enemy.",
     "attack": 4,
-    "health": 4
+    "health": 4,
+    "ongoing": true
   },
   {
     "cardId": "fire_10",
-    "name": "Flareon",
+    "name": "Flame Fang",
     "dexId": 136,
     "heroClass": "Fire",
     "pokemonType": "Fire",
@@ -607,9 +614,9 @@
     "kind": "Weapon",
     "cost": 3,
     "keywords": [],
-    "text": "Equip a 3/2 Flame Fang.",
+    "text": "Equip a 3/3 Flame Fang.",
     "attack": 3,
-    "health": 2
+    "health": 3
   },
   {
     "cardId": "fire_11",
@@ -624,19 +631,20 @@
       "Rush",
       "Battlecry"
     ],
-    "text": "Rush. Battlecry: Deal 3 damage to the enemy hero.",
+    "text": "Rush. Battlecry: Draw a card. If you control another Fire Pokemon, deal 4 damage to the enemy hero.",
     "attack": 6,
-    "health": 5
+    "health": 6,
+    "evolvesFrom": 58
   },
   {
     "cardId": "fire_12",
-    "name": "Typhlosion",
+    "name": "Heat Wave",
     "dexId": 157,
     "heroClass": "Fire",
     "pokemonType": "Fire",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 5,
+    "cost": 4,
     "keywords": [],
     "text": "Deal 3 damage to all enemies."
   },
@@ -645,7 +653,7 @@
     "name": "Blaziken",
     "dexId": 257,
     "heroClass": "Fire",
-    "pokemonType": "Fire",
+    "pokemonType": "Fighting",
     "rarity": "Epic",
     "kind": "Minion",
     "cost": 6,
@@ -681,7 +689,7 @@
     "pokemonType": "Fire",
     "rarity": "Legendary",
     "kind": "Minion",
-    "cost": 9,
+    "cost": 8,
     "keywords": [
       "Charge",
       "Battlecry"
@@ -709,7 +717,7 @@
   },
   {
     "cardId": "electric_02",
-    "name": "Voltorb",
+    "name": "Charge",
     "dexId": 100,
     "heroClass": "Electric",
     "pokemonType": "Electric",
@@ -731,13 +739,14 @@
     "keywords": [
       "DivineShield"
     ],
-    "text": "Divine Shield.",
+    "text": "Divine Shield. After you cast a spell, gain +1/+1.",
     "attack": 2,
-    "health": 2
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "electric_04",
-    "name": "Flaaffy",
+    "name": "Helping Hand",
     "dexId": 180,
     "heroClass": "Electric",
     "pokemonType": "Electric",
@@ -759,7 +768,7 @@
     "keywords": [
       "Battlecry"
     ],
-    "text": "Battlecry: Give a friendly minion +1/+1.",
+    "text": "Battlecry: If you control another Electric Pokemon, draw a card.",
     "attack": 3,
     "health": 2
   },
@@ -775,13 +784,14 @@
     "keywords": [
       "DivineShield"
     ],
-    "text": "Divine Shield.",
+    "text": "Divine Shield. After you play another Electric Pokemon, gain +1/+1.",
     "attack": 3,
-    "health": 3
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "electric_07",
-    "name": "Raichu",
+    "name": "Volt Blade",
     "dexId": 26,
     "heroClass": "Electric",
     "pokemonType": "Electric",
@@ -791,25 +801,25 @@
     "keywords": [
       "Lifesteal"
     ],
-    "text": "Lifesteal. Equip a 4/2 Volt Blade.",
+    "text": "Lifesteal. Equip a 4/3 Volt Blade.",
     "attack": 4,
-    "health": 2
+    "health": 3
   },
   {
     "cardId": "electric_08",
-    "name": "Magneton",
+    "name": "Magnetic Flux",
     "dexId": 82,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 4,
+    "cost": 3,
     "keywords": [],
     "text": "Give a friendly minion +4/+4 and Divine Shield."
   },
   {
     "cardId": "electric_09",
-    "name": "Electrode",
+    "name": "Volt Switch",
     "dexId": 101,
     "heroClass": "Electric",
     "pokemonType": "Electric",
@@ -819,7 +829,7 @@
     "keywords": [
       "Secret"
     ],
-    "text": "Secret: When an enemy attacks, summon a 1/1 Pichu."
+    "text": "Secret: When an enemy attacks, summon two 1/1 Pichus."
   },
   {
     "cardId": "electric_10",
@@ -830,12 +840,11 @@
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 4,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Summon a 1/1 Pichu.",
-    "attack": 4,
-    "health": 4
+    "keywords": [],
+    "text": "At the end of your turn, summon a 1/1 Pichu.",
+    "attack": 3,
+    "health": 4,
+    "ongoing": true
   },
   {
     "cardId": "electric_11",
@@ -852,17 +861,18 @@
     ],
     "text": "Charge. Divine Shield.",
     "attack": 4,
-    "health": 4
+    "health": 3,
+    "evolvesFrom": 133
   },
   {
     "cardId": "electric_12",
-    "name": "Ampharos",
+    "name": "Electric Terrain",
     "dexId": 181,
     "heroClass": "Electric",
     "pokemonType": "Electric",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 5,
+    "cost": 3,
     "keywords": [],
     "text": "Give all friendly minions +2/+2."
   },
@@ -880,15 +890,15 @@
       "Battlecry"
     ],
     "text": "Divine Shield. Battlecry: Give all friendly minions +1/+1.",
-    "attack": 5,
-    "health": 6
+    "attack": 4,
+    "health": 4
   },
   {
     "cardId": "electric_14",
     "name": "Zapdos",
     "dexId": 145,
     "heroClass": "Electric",
-    "pokemonType": "Electric",
+    "pokemonType": "Flying",
     "rarity": "Legendary",
     "kind": "Minion",
     "cost": 8,
@@ -898,7 +908,7 @@
       "Deathrattle"
     ],
     "text": "Divine Shield. Taunt. Deathrattle: Equip a 5/3 Thunder Lance.",
-    "attack": 6,
+    "attack": 5,
     "health": 6
   },
   {
@@ -909,14 +919,14 @@
     "pokemonType": "Electric",
     "rarity": "Legendary",
     "kind": "Minion",
-    "cost": 7,
+    "cost": 8,
     "keywords": [
       "DivineShield",
       "Battlecry"
     ],
     "text": "Divine Shield. Battlecry: Summon two 1/1 Pichus and give all friendly minions +1/+1.",
-    "attack": 5,
-    "health": 7
+    "attack": 6,
+    "health": 6
   },
   {
     "cardId": "fairy_01",
@@ -932,11 +942,12 @@
     ],
     "text": "Battlecry: Restore 2 Health to a target.",
     "attack": 1,
-    "health": 3
+    "health": 3,
+    "evolvesFrom": 173
   },
   {
     "cardId": "fairy_02",
-    "name": "Jigglypuff",
+    "name": "Baby-Doll Eyes",
     "dexId": 39,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
@@ -958,19 +969,20 @@
     "keywords": [
       "Lifesteal"
     ],
-    "text": "Lifesteal.",
+    "text": "Lifesteal. After you play another Fairy Pokemon, gain +1/+1.",
     "attack": 1,
-    "health": 2
+    "health": 2,
+    "ongoing": true
   },
   {
     "cardId": "fairy_04",
-    "name": "Igglybuff",
+    "name": "Sweet Kiss",
     "dexId": 174,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 2,
+    "cost": 1,
     "keywords": [
       "Silence"
     ],
@@ -985,12 +997,11 @@
     "rarity": "Common",
     "kind": "Minion",
     "cost": 2,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Restore 3 Health to your hero.",
+    "keywords": [],
+    "text": "After another friendly Pokemon evolves, draw a card.",
     "attack": 1,
-    "health": 4
+    "health": 4,
+    "ongoing": true
   },
   {
     "cardId": "fairy_06",
@@ -1004,19 +1015,19 @@
     "keywords": [
       "Battlecry"
     ],
-    "text": "Battlecry: Give a friendly minion +0/+3.",
+    "text": "Battlecry: If you control another Fairy Pokemon, give all friendly minions +1/+1.",
     "attack": 3,
     "health": 4
   },
   {
     "cardId": "fairy_07",
-    "name": "Clefable",
+    "name": "Moonblast",
     "dexId": 36,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 4,
     "keywords": [],
     "text": "Destroy a target enemy minion."
   },
@@ -1030,12 +1041,12 @@
     "kind": "Minion",
     "cost": 4,
     "keywords": [
-      "Taunt",
-      "Battlecry"
+      "Taunt"
     ],
-    "text": "Taunt. Battlecry: Restore 3 Health to all friendly characters.",
+    "text": "Taunt. At the end of your turn, restore 1 Health to all friendly characters.",
     "attack": 3,
-    "health": 6
+    "health": 6,
+    "ongoing": true
   },
   {
     "cardId": "fairy_09",
@@ -1052,19 +1063,20 @@
     ],
     "text": "Lifesteal. Battlecry: Draw a card.",
     "attack": 3,
-    "health": 5
+    "health": 4,
+    "evolvesFrom": 175
   },
   {
     "cardId": "fairy_10",
-    "name": "Granbull",
+    "name": "Dazzling Gleam",
     "dexId": 210,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 5,
+    "cost": 4,
     "keywords": [],
-    "text": "Deal 2 damage to all enemy minions and restore 2 Health to all friendly characters."
+    "text": "Deal 3 damage to all enemy minions and restore 3 Health to all friendly characters."
   },
   {
     "cardId": "fairy_11",
@@ -1081,26 +1093,27 @@
     ],
     "text": "Divine Shield. Lifesteal.",
     "attack": 5,
-    "health": 7
+    "health": 5,
+    "evolvesFrom": 176
   },
   {
     "cardId": "fairy_12",
-    "name": "Florges",
+    "name": "Floral Healing",
     "dexId": 671,
     "heroClass": "Fairy",
     "pokemonType": "Fairy",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 6,
+    "cost": 4,
     "keywords": [],
-    "text": "Restore 8 Health to all friendly characters."
+    "text": "Restore 6 Health to all friendly characters and draw a card."
   },
   {
     "cardId": "fairy_13",
     "name": "Mimikyu",
     "dexId": 778,
     "heroClass": "Fairy",
-    "pokemonType": "Fairy",
+    "pokemonType": "Ghost",
     "rarity": "Epic",
     "kind": "Minion",
     "cost": 5,
@@ -1127,8 +1140,8 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Restore 6 Health to all friendly characters and give them +1/+2.",
-    "attack": 6,
-    "health": 9
+    "attack": 5,
+    "health": 8
   },
   {
     "cardId": "fairy_15",
@@ -1150,7 +1163,7 @@
   },
   {
     "cardId": "dark_poison_01",
-    "name": "Ekans",
+    "name": "Poison Sting",
     "dexId": 23,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
@@ -1174,9 +1187,10 @@
     "keywords": [
       "Stealth"
     ],
-    "text": "Stealth.",
+    "text": "Stealth. After you cast a spell, gain +1 Attack.",
     "attack": 2,
-    "health": 1
+    "health": 2,
+    "ongoing": true
   },
   {
     "cardId": "dark_poison_03",
@@ -1191,18 +1205,18 @@
       "Poisonous"
     ],
     "text": "Poisonous.",
-    "attack": 1,
-    "health": 3
+    "attack": 2,
+    "health": 4
   },
   {
     "cardId": "dark_poison_04",
-    "name": "Koffing",
+    "name": "Smog",
     "dexId": 109,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 2,
+    "cost": 1,
     "keywords": [],
     "text": "Deal 1 damage to all enemy minions. Draw a card."
   },
@@ -1218,9 +1232,10 @@
     "keywords": [
       "Stealth"
     ],
-    "text": "Stealth.",
+    "text": "Stealth. After you play another Dark Pokemon, gain +1/+1.",
     "attack": 3,
-    "health": 2
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "dark_poison_06",
@@ -1234,9 +1249,9 @@
     "keywords": [
       "Combo"
     ],
-    "text": "Combo: Deal 2 damage.",
+    "text": "Combo: Deal 2 damage and draw a card.",
     "attack": 3,
-    "health": 3
+    "health": 5
   },
   {
     "cardId": "dark_poison_07",
@@ -1252,8 +1267,8 @@
       "Rush"
     ],
     "text": "Poisonous. Rush.",
-    "attack": 3,
-    "health": 4
+    "attack": 4,
+    "health": 5
   },
   {
     "cardId": "dark_poison_08",
@@ -1269,12 +1284,13 @@
       "Taunt"
     ],
     "text": "Poisonous. Taunt.",
-    "attack": 4,
-    "health": 6
+    "attack": 5,
+    "health": 6,
+    "evolvesFrom": 88
   },
   {
     "cardId": "dark_poison_09",
-    "name": "Weezing",
+    "name": "Sludge Bomb",
     "dexId": 110,
     "heroClass": "DarkPoison",
     "pokemonType": "Poison",
@@ -1286,15 +1302,17 @@
   },
   {
     "cardId": "dark_poison_10",
-    "name": "Umbreon",
+    "name": "Night Blade",
     "dexId": 197,
     "heroClass": "DarkPoison",
     "pokemonType": "Dark",
     "rarity": "Rare",
     "kind": "Weapon",
     "cost": 4,
-    "keywords": [],
-    "text": "Equip a 3/4 Night Blade.",
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal. Equip a 3/4 Night Blade.",
     "attack": 3,
     "health": 4
   },
@@ -1313,7 +1331,7 @@
     ],
     "text": "Stealth. Combo: Draw 2 cards.",
     "attack": 5,
-    "health": 4
+    "health": 5
   },
   {
     "cardId": "dark_poison_12",
@@ -1328,9 +1346,9 @@
       "Stealth",
       "Battlecry"
     ],
-    "text": "Stealth. Battlecry: Deal 2 damage to the enemy hero.",
+    "text": "Stealth. Battlecry: If you control another Dark Pokemon, deal 4 damage to the enemy hero.",
     "attack": 5,
-    "health": 3
+    "health": 4
   },
   {
     "cardId": "dark_poison_13",
@@ -1346,8 +1364,9 @@
       "Combo"
     ],
     "text": "Rush. Combo: Destroy a target enemy minion.",
-    "attack": 5,
-    "health": 4
+    "attack": 6,
+    "health": 5,
+    "evolvesFrom": 215
   },
   {
     "cardId": "dark_poison_14",
@@ -1363,8 +1382,8 @@
       "Battlecry"
     ],
     "text": "Stealth. Battlecry: Deal 3 damage to all enemy minions and Freeze them.",
-    "attack": 6,
-    "health": 6
+    "attack": 5,
+    "health": 5
   },
   {
     "cardId": "dark_poison_15",
@@ -1390,12 +1409,13 @@
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Common",
-    "kind": "Spell",
+    "kind": "Minion",
     "cost": 1,
-    "keywords": [
-      "Overload"
-    ],
-    "text": "Deal 3 damage. Overload: (1)."
+    "keywords": [],
+    "text": "After you play another Water Pokemon, gain +1/+1.",
+    "attack": 2,
+    "health": 2,
+    "ongoing": true
   },
   {
     "cardId": "water_02",
@@ -1410,8 +1430,9 @@
       "Taunt"
     ],
     "text": "Taunt.",
-    "attack": 3,
-    "health": 4
+    "attack": 2,
+    "health": 6,
+    "evolvesFrom": 7
   },
   {
     "cardId": "water_03",
@@ -1427,7 +1448,7 @@
     ],
     "text": "Spell Damage +1.",
     "attack": 2,
-    "health": 2,
+    "health": 3,
     "spellDamage": 1
   },
   {
@@ -1444,7 +1465,7 @@
     ],
     "text": "Battlecry: Summon a 0/2 Poliwag Totem.",
     "attack": 2,
-    "health": 3
+    "health": 4
   },
   {
     "cardId": "water_05",
@@ -1460,27 +1481,25 @@
     ],
     "text": "Deathrattle: Draw a card.",
     "attack": 1,
-    "health": 2
+    "health": 4
   },
   {
     "cardId": "water_06",
-    "name": "Totodile",
+    "name": "Water Gun",
     "dexId": 158,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Common",
-    "kind": "Minion",
-    "cost": 2,
+    "kind": "Spell",
+    "cost": 1,
     "keywords": [
       "Overload"
     ],
-    "text": "Overload: (1).",
-    "attack": 3,
-    "health": 3
+    "text": "Deal 4 damage. Overload: (1)."
   },
   {
     "cardId": "water_07",
-    "name": "Golduck",
+    "name": "Surf",
     "dexId": 55,
     "heroClass": "Water",
     "pokemonType": "Water",
@@ -1490,7 +1509,7 @@
     "keywords": [
       "Overload"
     ],
-    "text": "Deal 3 damage to all enemy minions. Overload: (2)."
+    "text": "Deal 3 damage to all enemy minions. Overload: (1)."
   },
   {
     "cardId": "water_08",
@@ -1502,20 +1521,21 @@
     "kind": "Minion",
     "cost": 4,
     "keywords": [
-      "Windfury",
       "SpellDamage"
     ],
-    "text": "Windfury. Spell Damage +1.",
-    "attack": 3,
-    "health": 4,
-    "spellDamage": 1
+    "text": "Spell Damage +1. After you cast a spell, deal 2 damage to a random enemy.",
+    "attack": 4,
+    "health": 6,
+    "spellDamage": 1,
+    "evolvesFrom": 120,
+    "ongoing": true
   },
   {
     "cardId": "water_09",
     "name": "Lapras",
     "dexId": 131,
     "heroClass": "Water",
-    "pokemonType": "Water",
+    "pokemonType": "Ice",
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 5,
@@ -1525,20 +1545,20 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Freeze an enemy.",
-    "attack": 4,
+    "attack": 5,
     "health": 6
   },
   {
     "cardId": "water_10",
-    "name": "Vaporeon",
+    "name": "Life Dew",
     "dexId": 134,
     "heroClass": "Water",
     "pokemonType": "Water",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 1,
     "keywords": [],
-    "text": "Restore 6 Health to a target."
+    "text": "Restore 8 Health to a target."
   },
   {
     "cardId": "water_11",
@@ -1554,12 +1574,13 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Deal 3 damage to a target.",
-    "attack": 6,
-    "health": 6
+    "attack": 5,
+    "health": 7,
+    "evolvesFrom": 8
   },
   {
     "cardId": "water_12",
-    "name": "Feraligatr",
+    "name": "Hydro Hammer",
     "dexId": 160,
     "heroClass": "Water",
     "pokemonType": "Water",
@@ -1569,9 +1590,9 @@
     "keywords": [
       "Windfury"
     ],
-    "text": "Windfury. Equip a 2/6 Hydro Hammer.",
-    "attack": 2,
-    "health": 6
+    "text": "Windfury. Equip a 3/5 Hydro Hammer.",
+    "attack": 3,
+    "health": 5
   },
   {
     "cardId": "water_13",
@@ -1582,12 +1603,11 @@
     "rarity": "Epic",
     "kind": "Minion",
     "cost": 6,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Restore 5 Health to all friendly characters.",
+    "keywords": [],
+    "text": "At the end of your turn, restore 2 Health to all friendly characters.",
     "attack": 4,
-    "health": 8
+    "health": 7,
+    "ongoing": true
   },
   {
     "cardId": "water_14",
@@ -1621,8 +1641,8 @@
       "Battlecry",
       "Overload"
     ],
-    "text": "Battlecry: Deal 4 damage to all enemies and summon a Horsea Totem. Overload: (2).",
-    "attack": 8,
+    "text": "Battlecry: Deal 3 damage to all enemies and summon a Horsea Totem. Overload: (2).",
+    "attack": 7,
     "health": 9
   },
   {
@@ -1651,15 +1671,17 @@
     "kind": "Minion",
     "cost": 3,
     "keywords": [
-      "Stealth"
+      "Stealth",
+      "Battlecry"
     ],
-    "text": "Stealth.",
+    "text": "Stealth. Battlecry: If you control another Ghost Pokemon, draw a card.",
     "attack": 4,
-    "health": 3
+    "health": 4,
+    "evolvesFrom": 92
   },
   {
     "cardId": "ghost_03",
-    "name": "Misdreavus",
+    "name": "Astonish",
     "dexId": 200,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
@@ -1697,16 +1719,17 @@
     "keywords": [
       "Taunt"
     ],
-    "text": "Taunt.",
+    "text": "Taunt. After another friendly Pokemon faints, gain +1/+1.",
     "attack": 1,
-    "health": 3
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "ghost_06",
-    "name": "Litwick",
+    "name": "Will-O-Wisp",
     "dexId": 607,
     "heroClass": "Ghost",
-    "pokemonType": "Ghost",
+    "pokemonType": "Fire",
     "rarity": "Common",
     "kind": "Spell",
     "cost": 4,
@@ -1725,9 +1748,11 @@
     "keywords": [
       "Lifesteal"
     ],
-    "text": "Lifesteal.",
-    "attack": 4,
-    "health": 4
+    "text": "Lifesteal. After another friendly Pokemon faints, gain +1/+1.",
+    "attack": 3,
+    "health": 4,
+    "evolvesFrom": 353,
+    "ongoing": true
   },
   {
     "cardId": "ghost_08",
@@ -1744,7 +1769,8 @@
     ],
     "text": "Taunt. Lifesteal.",
     "attack": 4,
-    "health": 6
+    "health": 7,
+    "evolvesFrom": 355
   },
   {
     "cardId": "ghost_09",
@@ -1764,25 +1790,25 @@
   },
   {
     "cardId": "ghost_10",
-    "name": "Lampent",
+    "name": "Curse",
     "dexId": 608,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 2,
     "keywords": [],
     "text": "Draw 2 cards and take 2 damage."
   },
   {
     "cardId": "ghost_11",
-    "name": "Mismagius",
+    "name": "Destiny Bond",
     "dexId": 429,
     "heroClass": "Ghost",
     "pokemonType": "Ghost",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 6,
+    "cost": 5,
     "keywords": [],
     "text": "Destroy a target enemy minion and restore 3 Health to your hero."
   },
@@ -1797,12 +1823,12 @@
     "cost": 7,
     "keywords": [
       "Taunt",
-      "Lifesteal",
       "Battlecry"
     ],
-    "text": "Taunt. Lifesteal. Battlecry: Deal 2 damage to all enemy minions.",
+    "text": "Taunt. Battlecry: Deal 2 damage to all enemy minions.",
     "attack": 5,
-    "health": 8
+    "health": 6,
+    "evolvesFrom": 356
   },
   {
     "cardId": "ghost_13",
@@ -1817,10 +1843,11 @@
       "SpellDamage",
       "Lifesteal"
     ],
-    "text": "Spell Damage +2. Lifesteal.",
+    "text": "Spell Damage +1. Lifesteal. After you cast a spell, deal 2 damage to a random enemy.",
     "attack": 5,
     "health": 5,
-    "spellDamage": 2
+    "spellDamage": 1,
+    "ongoing": true
   },
   {
     "cardId": "ghost_14",
@@ -1836,8 +1863,8 @@
       "Battlecry"
     ],
     "text": "Lifesteal. Battlecry: Deal 3 damage to all minions and draw 2 cards.",
-    "attack": 8,
-    "health": 8
+    "attack": 7,
+    "health": 7
   },
   {
     "cardId": "ghost_15",
@@ -1859,25 +1886,25 @@
   },
   {
     "cardId": "grass_01",
-    "name": "Bulbasaur",
+    "name": "Growth",
     "dexId": 1,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 1,
+    "cost": 0,
     "keywords": [],
     "text": "Gain 1 Mana Crystal this turn only."
   },
   {
     "cardId": "grass_02",
-    "name": "Ivysaur",
+    "name": "Ingrain",
     "dexId": 2,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 3,
+    "cost": 2,
     "keywords": [],
     "text": "Gain an empty Mana Crystal."
   },
@@ -1890,16 +1917,15 @@
     "rarity": "Common",
     "kind": "Minion",
     "cost": 1,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Restore 1 Health to your hero.",
-    "attack": 2,
-    "health": 2
+    "keywords": [],
+    "text": "After you play another Grass Pokemon, gain +1/+1.",
+    "attack": 1,
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "grass_04",
-    "name": "Gloom",
+    "name": "Razor Leaf",
     "dexId": 44,
     "heroClass": "Grass",
     "pokemonType": "Grass",
@@ -1925,7 +1951,7 @@
     ],
     "text": "Choose One: Give all friendly minions +1/+1; or Gain 3 Armor.",
     "attack": 2,
-    "health": 3
+    "health": 4
   },
   {
     "cardId": "grass_06",
@@ -1937,19 +1963,19 @@
     "kind": "Minion",
     "cost": 3,
     "keywords": [
-      "Taunt",
-      "Battlecry"
+      "Taunt"
     ],
-    "text": "Taunt. Battlecry: Gain 2 Armor.",
-    "attack": 2,
-    "health": 4
+    "text": "Taunt. At the end of your turn, restore 2 Health to your hero.",
+    "attack": 3,
+    "health": 5,
+    "ongoing": true
   },
   {
     "cardId": "grass_07",
-    "name": "Vileplume",
+    "name": "Earth Power",
     "dexId": 45,
     "heroClass": "Grass",
-    "pokemonType": "Grass",
+    "pokemonType": "Ground",
     "rarity": "Rare",
     "kind": "Spell",
     "cost": 4,
@@ -1987,7 +2013,7 @@
       "ChooseOne"
     ],
     "text": "Taunt. Choose One: Gain 4 Armor; or Draw a card.",
-    "attack": 4,
+    "attack": 5,
     "health": 6
   },
   {
@@ -2002,9 +2028,10 @@
     "keywords": [
       "Taunt"
     ],
-    "text": "Taunt.",
+    "text": "Taunt. At the end of your turn, gain +1/+1.",
     "attack": 3,
-    "health": 6
+    "health": 5,
+    "ongoing": true
   },
   {
     "cardId": "grass_11",
@@ -2037,18 +2064,18 @@
       "ChooseOne"
     ],
     "text": "Charge. Choose One: Give all friendly minions +1/+1; or Deal 2 damage.",
-    "attack": 6,
-    "health": 4
+    "attack": 5,
+    "health": 6
   },
   {
     "cardId": "grass_13",
-    "name": "Leafeon",
+    "name": "Grassy Terrain",
     "dexId": 470,
     "heroClass": "Grass",
     "pokemonType": "Grass",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 5,
+    "cost": 4,
     "keywords": [],
     "text": "Give all friendly minions +2/+2 and gain 3 Armor."
   },
@@ -2066,8 +2093,8 @@
       "ChooseOne"
     ],
     "text": "Choose One: Gain 2 Mana Crystals and draw 2 cards; or Restore 8 Health to all friendly characters.",
-    "attack": 5,
-    "health": 7
+    "attack": 6,
+    "health": 8
   },
   {
     "cardId": "grass_15",
@@ -2096,9 +2123,10 @@
     "kind": "Minion",
     "cost": 1,
     "keywords": [],
-    "text": "A nimble Bug minion.",
+    "text": "After another friendly Pokemon evolves, gain +1/+1.",
     "attack": 1,
-    "health": 2
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "neutral_02",
@@ -2114,7 +2142,8 @@
     ],
     "text": "Taunt.",
     "attack": 0,
-    "health": 4
+    "health": 5,
+    "evolvesFrom": 10
   },
   {
     "cardId": "neutral_03",
@@ -2146,7 +2175,7 @@
     ],
     "text": "Rush.",
     "attack": 2,
-    "health": 1
+    "health": 2
   },
   {
     "cardId": "neutral_05",
@@ -2161,8 +2190,9 @@
       "Rush"
     ],
     "text": "Rush.",
-    "attack": 3,
-    "health": 3
+    "attack": 4,
+    "health": 3,
+    "evolvesFrom": 16
   },
   {
     "cardId": "neutral_06",
@@ -2178,7 +2208,7 @@
     ],
     "text": "Deathrattle: Deal 1 damage to the enemy hero.",
     "attack": 2,
-    "health": 1
+    "health": 2
   },
   {
     "cardId": "neutral_07",
@@ -2194,7 +2224,8 @@
     ],
     "text": "Rush.",
     "attack": 4,
-    "health": 2
+    "health": 3,
+    "evolvesFrom": 19
   },
   {
     "cardId": "neutral_08",
@@ -2206,9 +2237,10 @@
     "kind": "Minion",
     "cost": 2,
     "keywords": [],
-    "text": "A fierce Flying attacker.",
+    "text": "After you play another Flying Pokemon, gain +1/+1.",
     "attack": 3,
-    "health": 2
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "neutral_09",
@@ -2287,7 +2319,7 @@
       "SpellDamage"
     ],
     "text": "Spell Damage +1.",
-    "attack": 1,
+    "attack": 2,
     "health": 3,
     "spellDamage": 1
   },
@@ -2321,7 +2353,7 @@
     ],
     "text": "Battlecry: Gain 1 Mana Crystal this turn only.",
     "attack": 2,
-    "health": 1
+    "health": 2
   },
   {
     "cardId": "neutral_16",
@@ -2337,7 +2369,7 @@
     ],
     "text": "Rush.",
     "attack": 3,
-    "health": 2
+    "health": 3
   },
   {
     "cardId": "neutral_17",
@@ -2349,9 +2381,10 @@
     "kind": "Minion",
     "cost": 2,
     "keywords": [],
-    "text": "A sturdy Fighting brawler.",
+    "text": "Whenever this takes damage, gain +1 Attack.",
     "attack": 2,
-    "health": 3
+    "health": 3,
+    "ongoing": true
   },
   {
     "cardId": "neutral_18",
@@ -2364,8 +2397,9 @@
     "cost": 4,
     "keywords": [],
     "text": "A powerhouse Fighting minion.",
-    "attack": 4,
-    "health": 5
+    "attack": 5,
+    "health": 6,
+    "evolvesFrom": 66
   },
   {
     "cardId": "neutral_19",
@@ -2380,7 +2414,7 @@
       "Charge"
     ],
     "text": "Charge.",
-    "attack": 3,
+    "attack": 4,
     "health": 2
   },
   {
@@ -2573,9 +2607,10 @@
     "kind": "Minion",
     "cost": 3,
     "keywords": [],
-    "text": "An eager Dragon hatchling.",
-    "attack": 3,
-    "health": 4
+    "text": "After you play another Dragon Pokemon, gain +1/+1.",
+    "attack": 4,
+    "health": 4,
+    "ongoing": true
   },
   {
     "cardId": "neutral_32",
@@ -2609,7 +2644,8 @@
     "text": "Spell Damage +1. Battlecry: Draw a card.",
     "attack": 3,
     "health": 4,
-    "spellDamage": 1
+    "spellDamage": 1,
+    "evolvesFrom": 11
   },
   {
     "cardId": "neutral_34",
@@ -2642,8 +2678,9 @@
       "DivineShield"
     ],
     "text": "Rush. Divine Shield.",
-    "attack": 5,
-    "health": 4
+    "attack": 3,
+    "health": 4,
+    "evolvesFrom": 17
   },
   {
     "cardId": "neutral_36",
@@ -2659,7 +2696,8 @@
     ],
     "text": "Charge.",
     "attack": 4,
-    "health": 3
+    "health": 4,
+    "evolvesFrom": 21
   },
   {
     "cardId": "neutral_37",
@@ -2675,8 +2713,9 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Deal 1 damage to all enemy minions.",
-    "attack": 4,
-    "health": 4
+    "attack": 3,
+    "health": 4,
+    "evolvesFrom": 27
   },
   {
     "cardId": "neutral_38",
@@ -2693,7 +2732,8 @@
     ],
     "text": "Stealth. Battlecry: Deal 2 damage.",
     "attack": 4,
-    "health": 3
+    "health": 3,
+    "evolvesFrom": 50
   },
   {
     "cardId": "neutral_39",
@@ -2710,7 +2750,8 @@
     ],
     "text": "Stealth. Battlecry: Gain 1 Mana Crystal this turn.",
     "attack": 4,
-    "health": 4
+    "health": 4,
+    "evolvesFrom": 52
   },
   {
     "cardId": "neutral_40",
@@ -2724,9 +2765,11 @@
     "keywords": [
       "Rush"
     ],
-    "text": "Rush.",
+    "text": "Rush. Whenever this takes damage, gain +2 Attack.",
     "attack": 5,
-    "health": 3
+    "health": 3,
+    "evolvesFrom": 56,
+    "ongoing": true
   },
   {
     "cardId": "neutral_41",
@@ -2742,7 +2785,8 @@
     ],
     "text": "Windfury.",
     "attack": 4,
-    "health": 4
+    "health": 6,
+    "evolvesFrom": 84
   },
   {
     "cardId": "neutral_42",
@@ -2759,7 +2803,8 @@
     ],
     "text": "Battlecry: Deal 2 damage and Freeze the target.",
     "attack": 3,
-    "health": 5
+    "health": 5,
+    "evolvesFrom": 86
   },
   {
     "cardId": "neutral_43",
@@ -2770,12 +2815,12 @@
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 4,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Deal 2 damage to a target.",
+    "keywords": [],
+    "text": "After another friendly Pokemon faints, gain +1/+1.",
     "attack": 4,
-    "health": 4
+    "health": 4,
+    "evolvesFrom": 104,
+    "ongoing": true
   },
   {
     "cardId": "neutral_44",
@@ -2821,12 +2866,12 @@
     "kind": "Minion",
     "cost": 5,
     "keywords": [
-      "Taunt",
-      "Battlecry"
+      "Taunt"
     ],
-    "text": "Taunt. Battlecry: Restore 4 Health to your hero.",
+    "text": "Taunt. After another friendly Pokemon evolves, draw a card.",
     "attack": 2,
-    "health": 8
+    "health": 8,
+    "ongoing": true
   },
   {
     "cardId": "neutral_47",
@@ -2837,12 +2882,11 @@
     "rarity": "Rare",
     "kind": "Minion",
     "cost": 5,
-    "keywords": [
-      "Battlecry"
-    ],
-    "text": "Battlecry: Summon a 1/1 Pichu.",
-    "attack": 4,
-    "health": 5
+    "keywords": [],
+    "text": "At the end of your turn, summon a 1/1 Pichu.",
+    "attack": 3,
+    "health": 5,
+    "ongoing": true
   },
   {
     "cardId": "neutral_48",
@@ -2923,10 +2967,11 @@
       "SpellDamage",
       "Battlecry"
     ],
-    "text": "Spell Damage +1. Battlecry: Draw a card.",
-    "attack": 4,
+    "text": "Spell Damage +1. Battlecry: If you control another Dragon Pokemon, draw a card.",
+    "attack": 5,
     "health": 5,
-    "spellDamage": 1
+    "spellDamage": 1,
+    "evolvesFrom": 147
   },
   {
     "cardId": "neutral_53",
@@ -2942,8 +2987,8 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Give all friendly minions +1/+1.",
-    "attack": 5,
-    "health": 7
+    "attack": 4,
+    "health": 6
   },
   {
     "cardId": "neutral_54",
@@ -2976,7 +3021,8 @@
     ],
     "text": "Rush. Windfury.",
     "attack": 6,
-    "health": 6
+    "health": 6,
+    "evolvesFrom": 67
   },
   {
     "cardId": "neutral_56",
@@ -2992,8 +3038,9 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Gain 4 Armor.",
-    "attack": 5,
-    "health": 7
+    "attack": 4,
+    "health": 7,
+    "evolvesFrom": 111
   },
   {
     "cardId": "neutral_57",
@@ -3039,12 +3086,12 @@
     "kind": "Minion",
     "cost": 7,
     "keywords": [
-      "Taunt",
-      "Battlecry"
+      "Taunt"
     ],
-    "text": "Taunt. Battlecry: Restore 4 Health to your hero.",
+    "text": "Taunt. At the end of your turn, restore 3 Health to your hero.",
     "attack": 5,
-    "health": 10
+    "health": 8,
+    "ongoing": true
   },
   {
     "cardId": "neutral_60",
@@ -3061,7 +3108,8 @@
     ],
     "text": "Divine Shield. Rush.",
     "attack": 5,
-    "health": 5
+    "health": 5,
+    "evolvesFrom": 123
   },
   {
     "cardId": "neutral_61",
@@ -3093,7 +3141,7 @@
     ],
     "text": "Battlecry: Deal 2 damage to all enemy minions.",
     "attack": 5,
-    "health": 5
+    "health": 4
   },
   {
     "cardId": "neutral_63",
@@ -3127,7 +3175,7 @@
       "Rush"
     ],
     "text": "Divine Shield. Lifesteal. Rush.",
-    "attack": 5,
+    "attack": 4,
     "health": 5
   },
   {
@@ -3145,8 +3193,8 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Freeze all enemies.",
-    "attack": 6,
-    "health": 7
+    "attack": 5,
+    "health": 6
   },
   {
     "cardId": "neutral_66",
@@ -3162,8 +3210,8 @@
       "Freeze"
     ],
     "text": "Battlecry: Deal 2 damage to all enemies and Freeze them.",
-    "attack": 6,
-    "health": 7
+    "attack": 4,
+    "health": 5
   },
   {
     "cardId": "neutral_67",
@@ -3179,8 +3227,9 @@
       "Battlecry"
     ],
     "text": "Divine Shield. Battlecry: Deal 3 damage to a target and draw a card.",
-    "attack": 7,
-    "health": 7
+    "attack": 6,
+    "health": 5,
+    "evolvesFrom": 148
   },
   {
     "cardId": "neutral_68",
@@ -3196,8 +3245,8 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Restore 6 Health to all friendly characters and gain 5 Armor.",
-    "attack": 6,
-    "health": 10
+    "attack": 5,
+    "health": 8
   },
   {
     "cardId": "neutral_69",
@@ -3209,12 +3258,11 @@
     "kind": "Minion",
     "cost": 9,
     "keywords": [
-      "Lifesteal",
       "Battlecry"
     ],
-    "text": "Lifesteal. Battlecry: Restore 5 Health to all friendly characters and deal 3 damage to all enemies.",
-    "attack": 7,
-    "health": 8
+    "text": "Battlecry: Restore 5 Health to all friendly characters and deal 3 damage to all enemies.",
+    "attack": 5,
+    "health": 6
   },
   {
     "cardId": "neutral_70",
@@ -3230,8 +3278,8 @@
       "Battlecry"
     ],
     "text": "Rush. Battlecry: Deal 3 damage to all enemy minions.",
-    "attack": 8,
-    "health": 6
+    "attack": 6,
+    "health": 5
   },
   {
     "cardId": "neutral_71",
@@ -3249,7 +3297,7 @@
     ],
     "text": "Divine Shield. Lifesteal. Battlecry: Restore 4 Health to your hero.",
     "attack": 5,
-    "health": 7
+    "health": 6
   },
   {
     "cardId": "neutral_72",
@@ -3282,8 +3330,8 @@
       "Battlecry"
     ],
     "text": "Taunt. Battlecry: Deal 4 damage to all minions and gain 6 Armor.",
-    "attack": 9,
-    "health": 9
+    "attack": 8,
+    "health": 7
   },
   {
     "cardId": "neutral_74",
@@ -3299,8 +3347,8 @@
       "Battlecry"
     ],
     "text": "Windfury. Battlecry: Destroy a target enemy minion.",
-    "attack": 8,
-    "health": 8
+    "attack": 5,
+    "health": 5
   },
   {
     "cardId": "neutral_75",
@@ -3317,7 +3365,117 @@
       "Battlecry"
     ],
     "text": "Divine Shield. Taunt. Battlecry: Give all friendly minions +2/+2, draw 2 cards, and gain 5 Armor.",
-    "attack": 10,
-    "health": 10
+    "attack": 6,
+    "health": 6
+  },
+  {
+    "cardId": "neutral_76",
+    "name": "Resist Berry",
+    "dexId": 213,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Common",
+    "kind": "Secret",
+    "cost": 1,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When an enemy deals Super Effective damage, cancel the bonus and draw a card."
+  },
+  {
+    "cardId": "neutral_77",
+    "name": "Weakness Policy",
+    "dexId": 202,
+    "heroClass": "Neutral",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 1,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: After a friendly minion takes Super Effective damage, gain 1 Type Energy and draw 2 cards."
+  },
+  {
+    "cardId": "neutral_78",
+    "name": "Soak",
+    "dexId": 184,
+    "heroClass": "Neutral",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Change a minion's type to Water. Draw a card."
+  },
+  {
+    "cardId": "neutral_79",
+    "name": "Conversion",
+    "dexId": 233,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Change a friendly minion's type to Normal and give it +2/+2."
+  },
+  {
+    "cardId": "neutral_80",
+    "name": "Wide Guard",
+    "dexId": 226,
+    "heroClass": "Neutral",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Give all friendly minions Type Guard. Draw a card."
+  },
+  {
+    "cardId": "neutral_81",
+    "name": "Inverse Room",
+    "dexId": 687,
+    "heroClass": "Neutral",
+    "pokemonType": "Psychic",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Invert type matchups this turn. Draw a card."
+  },
+  {
+    "cardId": "neutral_82",
+    "name": "Rhyperior",
+    "dexId": 464,
+    "heroClass": "Neutral",
+    "pokemonType": "Ground",
+    "rarity": "Epic",
+    "kind": "Minion",
+    "cost": 7,
+    "keywords": [
+      "Taunt"
+    ],
+    "text": "Taunt. Friendly minions cannot take Super Effective damage.",
+    "attack": 5,
+    "health": 8,
+    "evolvesFrom": 112,
+    "ongoing": true
+  },
+  {
+    "cardId": "neutral_83",
+    "name": "Spiritomb",
+    "dexId": 442,
+    "heroClass": "Neutral",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Minion",
+    "cost": 4,
+    "keywords": [
+      "Battlecry"
+    ],
+    "text": "Battlecry: Remove 1 Type Energy from the opponent.",
+    "attack": 4,
+    "health": 5
   }
 ]

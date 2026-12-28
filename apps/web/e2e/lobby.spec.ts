@@ -18,7 +18,9 @@ async function registerAndEnterLobby(
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByTestId('auth-page')).toBeVisible();
+  await page.getByTestId('onboarding-start-btn').click();
   await page.getByTestId(`starter-class-${starterSlug}`).click();
+  await page.getByTestId('onboarding-next-btn').click();
   await page.getByTestId('nickname-input').fill(nickname);
   await page.getByTestId('register-submit').click();
 
@@ -28,7 +30,7 @@ async function registerAndEnterLobby(
 
   await expect(page.getByTestId('trainer-hall')).toBeVisible();
   await expect(page.getByTestId('lobby-page')).toBeVisible();
-  await expect(page.getByTestId('lobby-connection-status')).toContainText('Tavern Table Online', {
+  await expect(page.getByTestId('lobby-connection-status')).toContainText('Pokémon Center Online', {
     timeout: 10_000,
   });
 }
@@ -142,7 +144,7 @@ test('Todo 18: Two-context Room Code PvP lobby flow, invalid room code toast, 9-
     await expect(pageB.getByTestId('lobby-error-toast')).toBeVisible();
     await expect(pageB.getByTestId('lobby-error-toast')).toContainText(/ZZZZZZ|does not exist/i);
     await expect(pageB.getByTestId('lobby-page')).toBeVisible();
-    await expect(pageB.getByTestId('lobby-connection-status')).toContainText('Tavern Table Online');
+    await expect(pageB.getByTestId('lobby-connection-status')).toContainText('Pokémon Center Online');
     logs.push('Verified invalid room code shows non-blocking error toast in Context B without leaving lobby.');
 
     // 6. Context B joins with the real 6-char Room Code -> BOTH clients enter active match state!

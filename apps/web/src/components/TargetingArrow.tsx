@@ -2,6 +2,7 @@ import React from 'react';
 import type { ScreenPoint } from './HandArc';
 import type { TypeDamagePreview } from './typeEffectiveness';
 import './cards.css';
+import { t } from '../i18n';
 
 export interface TargetingArrowProps {
   origin: ScreenPoint;
@@ -64,98 +65,24 @@ export const TargetingArrow: React.FC<TargetingArrowProps> = ({
     >
       <svg className="h-full w-full overflow-visible">
         <defs>
-          <linearGradient id="hs-arrow-shaft-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id="hs-arrow-shaft-grad" gradientUnits="userSpaceOnUse" x1={origin.x} y1={origin.y} x2={target.x} y2={target.y}>
             <stop offset="0%" stopColor={primaryStroke} stopOpacity="0.4" />
             <stop offset="55%" stopColor={primaryStroke} stopOpacity="0.95" />
             <stop offset="100%" stopColor={secondaryStroke} stopOpacity="1" />
           </linearGradient>
-          <filter id="hs-arrow-shadow" x="-20%" y="-20%" width="140%" height="140%">
+          <filter id="hs-arrow-shadow" filterUnits="userSpaceOnUse" x="-100" y="-300" width="5000" height="5000">
             <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#1c0d04" floodOpacity="0.65" />
           </filter>
         </defs>
 
-        {/* Origin Bronze Anchor Ring */}
-        <circle
-          cx={origin.x}
-          cy={origin.y}
-          r="9"
-          fill={primaryStroke}
-          stroke={secondaryStroke}
-          strokeWidth="2.5"
-          opacity="0.88"
-        />
+        <path d={pathD} fill="none" stroke="#240c04" strokeWidth="30" strokeDasharray="17 9" className="hs-arrow-shaft" opacity="0.7" />
+        <path d={pathD} fill="none" stroke="url(#hs-arrow-shaft-grad)" strokeWidth="23" strokeDasharray="17 9" className="hs-arrow-shaft" filter="url(#hs-arrow-shadow)" />
+        <path d={pathD} fill="none" stroke={secondaryStroke} strokeWidth="6" strokeDasharray="17 9" className="hs-arrow-shaft" opacity="0.85" />
 
-        {/* Forged Curved Arrow Outer Silhouette */}
-        <path
-          d={pathD}
-          fill="none"
-          stroke="#2b1407"
-          strokeWidth="14"
-          strokeLinecap="round"
-          strokeDasharray="16 10"
-          opacity="0.58"
-        />
-
-        {/* Forged Curved Arrow Primary Segmented Shaft */}
-        <path
-          d={pathD}
-          fill="none"
-          stroke="url(#hs-arrow-shaft-grad)"
-          strokeWidth="9"
-          strokeLinecap="round"
-          strokeDasharray="16 10"
-          filter="url(#hs-arrow-shadow)"
-        />
-
-        {/* Inner Gold Highlight Thread */}
-        <path
-          d={pathD}
-          fill="none"
-          stroke={secondaryStroke}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray="12 14"
-          opacity="0.85"
-        />
-
-        {/* Sculpted Arrowhead */}
-        <g transform={`translate(${target.x}, ${target.y}) rotate(${angleDeg})`}>
-          <polygon
-            points="6,0 -18,-13 -12,0 -18,13"
-            fill={primaryStroke}
-            stroke={secondaryStroke}
-            strokeWidth="2.2"
-            strokeLinejoin="round"
-            filter="url(#hs-arrow-shadow)"
-          />
-        </g>
-
-        {/* Sculpted Targeting Reticle at Cursor/Target */}
-        <g transform={`translate(${target.x}, ${target.y})`}>
-          <circle
-            className="hs-reticle-ring"
-            cx="0"
-            cy="0"
-            r="24"
-            fill="none"
-            stroke={primaryStroke}
-            strokeWidth="3.2"
-            strokeDasharray="10 6"
-          />
-          <circle
-            cx="0"
-            cy="0"
-            r="14"
-            fill="none"
-            stroke={secondaryStroke}
-            strokeWidth="2"
-            opacity="0.92"
-          />
-          <line x1="-30" y1="0" x2="-17" y2="0" stroke={secondaryStroke} strokeWidth="2.6" strokeLinecap="round" />
-          <line x1="17" y1="0" x2="30" y2="0" stroke={secondaryStroke} strokeWidth="2.6" strokeLinecap="round" />
-          <line x1="0" y1="-30" x2="0" y2="-17" stroke={secondaryStroke} strokeWidth="2.6" strokeLinecap="round" />
-          <line x1="0" y1="17" x2="0" y2="30" stroke={secondaryStroke} strokeWidth="2.6" strokeLinecap="round" />
-          <circle cx="0" cy="0" r="3.5" fill={secondaryStroke} />
+        <g transform={`translate(${target.x}, ${target.y}) rotate(${angleDeg})`} filter="url(#hs-arrow-shadow)">
+          <path d="M14 0 L-34 -34 L-22 0 L-34 34 Z" fill={primaryStroke} stroke="#240c04" strokeWidth="9" strokeLinejoin="round" />
+          <path d="M14 0 L-34 -34 L-22 0 L-34 34 Z" fill={primaryStroke} stroke={secondaryStroke} strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="M8 0 L-29 -27 L-19 0 Z" fill={secondaryStroke} opacity="0.45" />
         </g>
       </svg>
 
@@ -174,8 +101,8 @@ export const TargetingArrow: React.FC<TargetingArrowProps> = ({
           </span>
           <span>
             {damagePreview.effectiveness === 'Immune'
-              ? '0 DMG (Immune)'
-              : `${damagePreview.finalDamage} DMG`}
+              ? t('0 DMG (Immune)')
+              : t('{0} DMG', damagePreview.finalDamage)}
           </span>
         </div>
       )}

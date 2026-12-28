@@ -187,6 +187,7 @@ fn push_board_minion(
         silenced: false,
         summoning_sick: false,
         attacks_this_turn: 0,
+        type_guard: false,
         summon_seq: seq,
     });
     eid
@@ -355,11 +356,10 @@ fn ai_fuzz_100_seeded_matches_across_all_9_classes() {
 // ============================================================================
 
 #[test]
-fn ai_activates_type_burst_x2_for_exact_face_lethal() {
-    // P1 (Fire) has a 5/4 Fire minion on board and 1 Type Burst charge.
-    // P2 (Grass) has 10 HP and 0 armor.
-    // Normal attack deals 5 (not lethal); Fire -> Grass x2 deals 10 (EXACT LETHAL).
-    let mut engine = setup_puzzle_engine(1001, HeroClass::Fire, HeroClass::Grass, 20, 10);
+fn ai_does_not_waste_type_burst_on_typeless_enemy_hero() {
+    // Heroes are defensively typeless (x1). Even with Fire minion vs Grass Hero,
+    // AI attacks normally without wasting a Type Energy charge on the hero.
+    let mut engine = setup_puzzle_engine(1001, HeroClass::Fire, HeroClass::Grass, 20, 5);
     engine.state.player_mut(PlayerId::P1).hero.type_burst_charges = 1;
     let attacker_id = push_board_minion(
         &mut engine,
@@ -371,7 +371,6 @@ fn ai_activates_type_burst_x2_for_exact_face_lethal() {
         vec![],
     );
 
-    let turn_before = engine.state.turn_number;
     let action = choose_action(&engine, PlayerId::P1);
     assert_eq!(
         action,
@@ -379,29 +378,29 @@ fn ai_activates_type_burst_x2_for_exact_face_lethal() {
             player: PlayerId::P1,
             attacker: TargetRef::Minion(attacker_id),
             defender: TargetRef::Hero(PlayerId::P2),
-            apply_type_effectiveness: true,
+            apply_type_effectiveness: false,
         },
-        "AI must activate apply_type_effectiveness: true for x2 Fire->Grass lethal"
+        "AI must not waste Type Burst on a defensively typeless Hero"
     );
 
-    engine.apply_action(action).expect("apply lethal burst");
-    assert_eq!(engine.state.turn_number, turn_before);
+    engine.apply_action(action).expect("apply lethal attack");
     assert_eq!(
         engine.state.phase,
         GamePhase::GameOver {
             winner: Some(PlayerId::P1)
         }
     );
-    assert_eq!(engine.state.player(PlayerId::P1).hero.type_burst_charges, 0);
+    assert_eq!(engine.state.player(PlayerId::P1).hero.type_burst_charges, 1);
 }
 
 #[test]
-fn ai_finds_two_step_type_burst_lethal_and_wins_same_turn() {
-    // P1 has a 4/4 Fire minion and a 3/3 Normal minion; 1 Type Burst charge.
-    // P2 (Grass) has 11 HP. Normal damage = 7 < 11; Fire x2 (8) + Normal (3) = 11 (exact lethal).
-    let mut engine = setup_puzzle_engine(1002, HeroClass::Fire, HeroClass::Grass, 20, 11);
+fn ai_activates_type_burst_x2_on_high_threat_grass_minion() {
+    // P1 (Fire) has a 4/4 Fire minion and 1 Type Burst charge.
+    // P2 has a 5/8 Grass Taunt minion on board.
+    // Normal attack deals 4 (doesn't kill); Fire -> Grass x2 deals 8 (clean kill!).
+    let mut engine = setup_puzzle_engine(1002, HeroClass::Fire, HeroClass::Grass, 20, 20);
     engine.state.player_mut(PlayerId::P1).hero.type_burst_charges = 1;
-    push_board_minion(
+    let fire_id = push_board_minion(
         &mut engine,
         PlayerId::P1,
         "fire_09",
@@ -410,44 +409,30 @@ fn ai_finds_two_step_type_burst_lethal_and_wins_same_turn() {
         4,
         vec![],
     );
-    push_board_minion(
+    let grass_taunt = push_board_minion(
         &mut engine,
-        PlayerId::P1,
-        "neutral_01",
-        PokemonType::Normal,
-        3,
-        3,
-        vec![],
+        PlayerId::P2,
+        "grass_11",
+        PokemonType::Grass,
+        5,
+        8,
+        vec![Keyword::Taunt],
     );
 
-    let start_turn = engine.state.turn_number;
-    let mut used_type_burst = false;
-
-    for _ in 0..5 {
-        if matches!(engine.state.phase, GamePhase::GameOver { .. }) {
-            break;
-        }
-        let action = choose_action(&engine, PlayerId::P1);
-        if matches!(
-            action,
-            GameAction::Attack {
-                apply_type_effectiveness: true,
-                ..
-            }
-        ) {
-            used_type_burst = true;
-        }
-        engine.apply_action(action).expect("apply lethal step");
-    }
-
-    assert!(used_type_burst, "AI must activate Type Burst x2");
-    assert_eq!(engine.state.turn_number, start_turn, "must win on exact same turn");
+    let action = choose_action(&engine, PlayerId::P1);
     assert_eq!(
-        engine.state.phase,
-        GamePhase::GameOver {
-            winner: Some(PlayerId::P1)
-        }
+        action,
+        GameAction::Attack {
+            player: PlayerId::P1,
+            attacker: TargetRef::Minion(fire_id),
+            defender: TargetRef::Minion(grass_taunt),
+            apply_type_effectiveness: true,
+        },
+        "AI must activate Type Burst x2 on Fire minion to kill the 5/8 Grass Taunt"
     );
+    engine.apply_action(action).expect("apply burst trade");
+    assert!(engine.state.player(PlayerId::P2).board.is_empty());
+    assert_eq!(engine.state.player(PlayerId::P1).hero.type_burst_charges, 0);
 }
 
 #[test]

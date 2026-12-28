@@ -95,9 +95,9 @@ pub fn can_minion_attack_now(minion: &MinionInstance) -> Result<bool, EngineErro
     }
 }
 
-/// Validates whether a hero with an equipped weapon can declare an attack right now.
+/// Validates whether a hero with an equipped weapon or temporary attack can declare an attack right now.
 ///
-/// Returns `(weapon_attack, weapon_pokemon_type, weapon_keywords)`.
+/// Returns `(total_attack, attack_pokemon_type, weapon_keywords)`.
 pub fn can_hero_attack_now(
     hero: &HeroState,
 ) -> Result<(i32, PokemonType, Vec<Keyword>), EngineError> {
@@ -106,26 +106,34 @@ pub fn can_hero_attack_now(
             "frozen hero cannot attack".to_string(),
         ));
     }
-    let weapon = hero
-        .weapon
-        .as_ref()
-        .ok_or_else(|| EngineError::IllegalAction("hero has no weapon equipped".to_string()))?;
-    if weapon.attack <= 0 || weapon.durability == 0 {
+    let (weapon_attack, atk_type, keywords, max_attacks) = match hero.weapon.as_ref() {
+        Some(weapon) if weapon.durability > 0 => {
+            let max_atk = if weapon.keywords.contains(&Keyword::Windfury) {
+                2
+            } else {
+                1
+            };
+            (
+                weapon.attack.max(0),
+                weapon.pokemon_type,
+                weapon.keywords.clone(),
+                max_atk,
+            )
+        }
+        _ => (0, hero.primary_type, Vec::new(), 1),
+    };
+    let total_attack = weapon_attack + hero.temp_attack.max(0);
+    if total_attack <= 0 {
         return Err(EngineError::IllegalAction(
-            "hero weapon cannot attack".to_string(),
+            "hero has no attack power".to_string(),
         ));
     }
-    let max_attacks = if weapon.keywords.contains(&Keyword::Windfury) {
-        2
-    } else {
-        1
-    };
     if hero.attacks_this_turn >= max_attacks {
         return Err(EngineError::IllegalAction(
             "hero has already attacked this turn".to_string(),
         ));
     }
-    Ok((weapon.attack, weapon.pokemon_type, weapon.keywords.clone()))
+    Ok((total_attack, atk_type, keywords))
 }
 
 /// Validates that `defender` is a legal combat target for `attacker_owner`,
@@ -226,15 +234,17 @@ pub fn freeze_target(state: &mut GameState, target: TargetRef) -> bool {
     }
 }
 
-/// Computes total active Spell Damage `+N` from all non-silenced minions on `player`'s board.
+/// Computes total active Spell Damage `+N` from all non-silenced minions on `player`'s board
+/// plus any active `PassiveSpellDamage` modifiers.
 pub fn total_spell_damage(state: &GameState, player: PlayerId) -> i32 {
-    state
-        .player(player)
+    let p = state.player(player);
+    let board_sd: i32 = p
         .board
         .iter()
         .filter(|m| !m.silenced)
         .map(|m| m.spell_damage)
-        .sum()
+        .sum();
+    board_sd + crate::modifiers::passive_spell_damage(&p.active_passives)
 }
 
 /// Applies Hearthstone Silence to a board minion:
@@ -259,6 +269,7 @@ pub fn silence_minion(
             m.stealth = false;
             m.frozen = false;
             m.spell_damage = 0;
+            m.type_guard = false;
             m.silenced = true;
 
             if let Some(def) = card_defs.get(&m.card_id) {
@@ -267,6 +278,7 @@ pub fn silence_minion(
                 m.attack = base_atk;
                 m.max_health = base_hp;
                 m.health = m.health.min(m.max_health);
+                m.pokemon_type = def.pokemon_type;
             }
             return Ok(true);
         }

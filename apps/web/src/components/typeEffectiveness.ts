@@ -1,4 +1,5 @@
 import type { CardClass, PokemonType } from '../assets/manifest';
+import { t } from '../i18n';
 
 export type Effectiveness =
   | 'SuperEffective'
@@ -118,8 +119,19 @@ export const TYPE_CHART_MATRIX: readonly (readonly Effectiveness[])[] = [
 export function getEffectiveness(
   attackType: PokemonType,
   defenderType: PokemonType,
+  inverted = false,
 ): Effectiveness {
-  return TYPE_CHART_MATRIX[TYPE_INDEX[attackType]][TYPE_INDEX[defenderType]];
+  const base = TYPE_CHART_MATRIX[TYPE_INDEX[attackType]][TYPE_INDEX[defenderType]];
+  if (!inverted) return base;
+  switch (base) {
+    case 'SuperEffective':
+      return 'NotVeryEffective';
+    case 'NotVeryEffective':
+    case 'Immune':
+      return 'SuperEffective';
+    case 'Neutral':
+      return 'Neutral';
+  }
 }
 
 export function getMultiplier(eff: Effectiveness): 2 | 1 | 0.5 | 0 {
@@ -151,21 +163,29 @@ export function getMultiplierLabel(eff: Effectiveness): 'x2' | 'x1' | 'x0.5' | '
 export function getEffectivenessLabel(eff: Effectiveness): string {
   switch (eff) {
     case 'SuperEffective':
-      return 'Super Effective!';
+      return t('Super Effective!');
     case 'Neutral':
-      return 'Neutral';
+      return t('Neutral##effect');
     case 'NotVeryEffective':
-      return 'Not Very Effective';
+      return t('Not Very Effective');
     case 'Immune':
-      return 'Immune';
+      return t('Immune');
   }
 }
 
+export interface TypeDamageOptions {
+  inverted?: boolean;
+  targetGuarded?: boolean;
+  weaknessNegated?: boolean;
+}
+
 /**
- * Computes exact damage under 2-charge Type Effectiveness activation.
- * Matches `pokestone-core::type_chart::apply_type_damage`:
+ * Computes exact damage under 2-charge Type Effectiveness activation (Minion targets only).
+ * Matches `pokestone-core::damage::resolve_damage_for_target`:
  * - total = Math.max(0, baseDamage + spellDamage)
  * - If total === 0 => finalDamage = 0
+ * - Guarded target cancels SuperEffective burst to x1 Neutral, activates x0.5 / x0, or -1 (min 1)
+ * - Solid Rock aura (`weaknessNegated`) cancels SuperEffective to x1 Neutral
  * - SuperEffective => total * 2
  * - Neutral => total
  * - NotVeryEffective => Math.max(1, Math.floor(total / 2)) (floor min 1)
@@ -176,18 +196,31 @@ export function calculateTypeDamage(
   attackType: PokemonType,
   defenderType: PokemonType,
   spellDamage = 0,
+  options: TypeDamageOptions = {},
 ): TypeDamagePreview {
-  const effectiveness = getEffectiveness(attackType, defenderType);
-  const multiplier = getMultiplier(effectiveness);
-  const multiplierLabel = getMultiplierLabel(effectiveness);
-  const label = getEffectivenessLabel(effectiveness);
+  const rawEff = getEffectiveness(attackType, defenderType, Boolean(options.inverted));
   const total = Math.max(0, Math.trunc(baseDamage) + Math.trunc(spellDamage));
 
+  let effectiveness: Effectiveness = rawEff;
+  let label = getEffectivenessLabel(rawEff);
   let finalDamage: number;
+
   if (total <= 0) {
     finalDamage = 0;
+  } else if (options.targetGuarded && rawEff === 'SuperEffective') {
+    effectiveness = 'Neutral';
+    label = t('Guarded (Burst Canceled)');
+    finalDamage = total;
+  } else if (options.targetGuarded && rawEff === 'Neutral') {
+    effectiveness = 'Neutral';
+    label = t('Type Guard');
+    finalDamage = Math.max(1, total - 1);
+  } else if (options.weaknessNegated && rawEff === 'SuperEffective') {
+    effectiveness = 'Neutral';
+    label = t('Weakness Negated');
+    finalDamage = total;
   } else {
-    switch (effectiveness) {
+    switch (rawEff) {
       case 'SuperEffective':
         finalDamage = total * 2;
         break;
@@ -202,6 +235,9 @@ export function calculateTypeDamage(
         break;
     }
   }
+
+  const multiplier = getMultiplier(effectiveness);
+  const multiplierLabel = getMultiplierLabel(effectiveness);
 
   return {
     baseDamage,
@@ -223,24 +259,24 @@ export const POKEMON_TYPE_META: Record<
   PokemonType,
   { label: string; bg: string; border: string; text: string; crest: string }
 > = {
-  Normal: { label: 'Normal', bg: '#7d7463', border: '#c4b89f', text: '#fffaf0', crest: '◎' },
-  Fire: { label: 'Fire', bg: '#b83b1d', border: '#f2a65a', text: '#fff7ed', crest: '🔥' },
-  Water: { label: 'Water', bg: '#1e5f99', border: '#8cc4eb', text: '#f0f8ff', crest: '💧' },
-  Electric: { label: 'Electric', bg: '#b58110', border: '#f7d96f', text: '#fffbeb', crest: '⚡' },
-  Grass: { label: 'Grass', bg: '#2f7038', border: '#95c97a', text: '#f4fbf2', crest: '🍃' },
-  Ice: { label: 'Ice', bg: '#377f94', border: '#b3e3ee', text: '#f0fbfd', crest: '❄' },
-  Fighting: { label: 'Fighting', bg: '#8f2d24', border: '#d98a73', text: '#fff5f2', crest: '✊' },
-  Poison: { label: 'Poison', bg: '#6e3575', border: '#c28ec9', text: '#fbf4fc', crest: '☠' },
-  Ground: { label: 'Ground', bg: '#916734', border: '#dbbe86', text: '#fffaf0', crest: '⛰' },
-  Flying: { label: 'Flying', bg: '#4e6f9c', border: '#b6cce8', text: '#f5f9ff', crest: '🪶' },
-  Psychic: { label: 'Psychic', bg: '#9c3667', border: '#e69cbe', text: '#fff3f8', crest: '✦' },
-  Bug: { label: 'Bug', bg: '#617a26', border: '#bdd177', text: '#f8fced', crest: '❖' },
-  Rock: { label: 'Rock', bg: '#786240', border: '#c7b28b', text: '#fcf8f0', crest: '◆' },
-  Ghost: { label: 'Ghost', bg: '#4d3b6e', border: '#a994cc', text: '#f6f2fc', crest: '☽' },
-  Dragon: { label: 'Dragon', bg: '#3d4c8c', border: '#99a9e6', text: '#f2f5ff', crest: '⚜' },
-  Dark: { label: 'Dark', bg: '#423632', border: '#9c8a80', text: '#f7f3f0', crest: '☾' },
-  Steel: { label: 'Steel', bg: '#5a6875', border: '#bcc7d1', text: '#f5f8fa', crest: '⛨' },
-  Fairy: { label: 'Fairy', bg: '#a35674', border: '#ebbad0', text: '#fff5f9', crest: '✧' },
+  Normal: { label: t('Normal'), bg: '#7d7463', border: '#c4b89f', text: '#fffaf0', crest: '◎' },
+  Fire: { label: t('Fire'), bg: '#b83b1d', border: '#f2a65a', text: '#fff7ed', crest: '🔥' },
+  Water: { label: t('Water'), bg: '#1e5f99', border: '#8cc4eb', text: '#f0f8ff', crest: '💧' },
+  Electric: { label: t('Electric'), bg: '#b58110', border: '#f7d96f', text: '#fffbeb', crest: '⚡' },
+  Grass: { label: t('Grass'), bg: '#2f7038', border: '#95c97a', text: '#f4fbf2', crest: '🍃' },
+  Ice: { label: t('Ice'), bg: '#377f94', border: '#b3e3ee', text: '#f0fbfd', crest: '❄' },
+  Fighting: { label: t('Fighting'), bg: '#8f2d24', border: '#d98a73', text: '#fff5f2', crest: '✊' },
+  Poison: { label: t('Poison'), bg: '#6e3575', border: '#c28ec9', text: '#fbf4fc', crest: '☠' },
+  Ground: { label: t('Ground'), bg: '#916734', border: '#dbbe86', text: '#fffaf0', crest: '⛰' },
+  Flying: { label: t('Flying'), bg: '#4e6f9c', border: '#b6cce8', text: '#f5f9ff', crest: '🪶' },
+  Psychic: { label: t('Psychic'), bg: '#9c3667', border: '#e69cbe', text: '#fff3f8', crest: '✦' },
+  Bug: { label: t('Bug'), bg: '#617a26', border: '#bdd177', text: '#f8fced', crest: '❖' },
+  Rock: { label: t('Rock'), bg: '#786240', border: '#c7b28b', text: '#fcf8f0', crest: '◆' },
+  Ghost: { label: t('Ghost'), bg: '#4d3b6e', border: '#a994cc', text: '#f6f2fc', crest: '☽' },
+  Dragon: { label: t('Dragon'), bg: '#3d4c8c', border: '#99a9e6', text: '#f2f5ff', crest: '⚜' },
+  Dark: { label: t('Dark'), bg: '#423632', border: '#9c8a80', text: '#f7f3f0', crest: '☾' },
+  Steel: { label: t('Steel'), bg: '#5a6875', border: '#bcc7d1', text: '#f5f8fa', crest: '⛨' },
+  Fairy: { label: t('Fairy'), bg: '#a35674', border: '#ebbad0', text: '#fff5f9', crest: '✧' },
 };
 
 /**
@@ -259,7 +295,7 @@ export const HERO_CLASS_THEME: Record<
   }
 > = {
   Esper: {
-    label: 'Esper',
+    label: t('Esper'),
     frameStart: '#5c3c7a',
     frameMid: '#432a5c',
     frameEnd: '#2d1c40',
@@ -268,7 +304,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#4d3166',
   },
   SteelRock: {
-    label: 'Steel-Rock',
+    label: t('Steel-Rock'),
     frameStart: '#7d3428',
     frameMid: '#5c231a',
     frameEnd: '#3d1610',
@@ -277,7 +313,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#5e281f',
   },
   Fire: {
-    label: 'Fire',
+    label: t('Fire'),
     frameStart: '#9c361e',
     frameMid: '#732514',
     frameEnd: '#4a160b',
@@ -286,7 +322,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#6e2313',
   },
   Electric: {
-    label: 'Electric',
+    label: t('Electric'),
     frameStart: '#a67b24',
     frameMid: '#7d5916',
     frameEnd: '#52380c',
@@ -295,7 +331,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#6e4e14',
   },
   Fairy: {
-    label: 'Fairy',
+    label: t('Fairy'),
     frameStart: '#cfc3b4',
     frameMid: '#b0a291',
     frameEnd: '#857766',
@@ -304,7 +340,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#8f7d6c',
   },
   DarkPoison: {
-    label: 'Dark-Poison',
+    label: t('Dark-Poison'),
     frameStart: '#423c45',
     frameMid: '#2e2930',
     frameEnd: '#1c181e',
@@ -313,7 +349,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#302a33',
   },
   Water: {
-    label: 'Water',
+    label: t('Water'),
     frameStart: '#235282',
     frameMid: '#183c61',
     frameEnd: '#0f2740',
@@ -322,7 +358,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#1a3f66',
   },
   Ghost: {
-    label: 'Ghost',
+    label: t('Ghost'),
     frameStart: '#4c305e',
     frameMid: '#352042',
     frameEnd: '#22132b',
@@ -331,7 +367,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#382147',
   },
   Grass: {
-    label: 'Grass',
+    label: t('Grass'),
     frameStart: '#594228',
     frameMid: '#402f1b',
     frameEnd: '#2b1f11',
@@ -340,7 +376,7 @@ export const HERO_CLASS_THEME: Record<
     ribbon: '#42311c',
   },
   Neutral: {
-    label: 'Neutral',
+    label: t('Neutral'),
     frameStart: '#6e6456',
     frameMid: '#524a3f',
     frameEnd: '#38322a',
@@ -355,93 +391,93 @@ export const KEYWORD_META: Record<
   { label: string; description: string; symbol: string }
 > = {
   Taunt: {
-    label: 'Taunt',
-    description: 'Enemies must attack this minion before other targets.',
+    label: t('Taunt'),
+    description: t('Enemies must attack this minion before other targets.'),
     symbol: '🛡',
   },
   Battlecry: {
-    label: 'Battlecry',
-    description: 'Triggers an effect when played from your hand.',
+    label: t('Battlecry'),
+    description: t('Triggers an effect when played from your hand.'),
     symbol: '📣',
   },
   Deathrattle: {
-    label: 'Deathrattle',
-    description: 'Triggers an effect when this minion is destroyed.',
+    label: t('Deathrattle'),
+    description: t('Triggers an effect when this minion is destroyed.'),
     symbol: '💀',
   },
   DivineShield: {
-    label: 'Divine Shield',
-    description: 'Absorbs the first instance of damage (>= 1) taken.',
+    label: t('Divine Shield'),
+    description: t('Absorbs the first instance of damage (>= 1) taken.'),
     symbol: '☀',
   },
   Charge: {
-    label: 'Charge',
-    description: 'Can attack immediately on the turn it is summoned.',
+    label: t('Charge'),
+    description: t('Can attack immediately on the turn it is summoned.'),
     symbol: '⚔',
   },
   Rush: {
-    label: 'Rush',
-    description: 'Can attack enemy minions immediately on the turn it is summoned.',
+    label: t('Rush'),
+    description: t('Can attack enemy minions immediately on the turn it is summoned.'),
     symbol: '💨',
   },
   Windfury: {
-    label: 'Windfury',
-    description: 'Can attack twice each turn.',
+    label: t('Windfury'),
+    description: t('Can attack twice each turn.'),
     symbol: '🌀',
   },
   Stealth: {
-    label: 'Stealth',
-    description: 'Cannot be attacked or targeted until it deals damage.',
+    label: t('Stealth'),
+    description: t('Cannot be attacked or targeted until it deals damage.'),
     symbol: '🌫',
   },
   Lifesteal: {
-    label: 'Lifesteal',
-    description: 'Damage dealt also heals your hero for the same amount.',
+    label: t('Lifesteal'),
+    description: t('Damage dealt also heals your hero for the same amount.'),
     symbol: '♥',
   },
   Poisonous: {
-    label: 'Poisonous',
-    description: 'Destroys any minion damaged by this character.',
+    label: t('Poisonous'),
+    description: t('Destroys any minion damaged by this character.'),
     symbol: '🧪',
   },
   Freeze: {
-    label: 'Freeze',
-    description: 'Frozen characters miss their next attack.',
+    label: t('Freeze'),
+    description: t('Frozen characters miss their next attack.'),
     symbol: '❄',
   },
   Silence: {
-    label: 'Silence',
-    description: 'Removes all card text, buffs, and enchantments.',
+    label: t('Silence'),
+    description: t('Removes all card text, buffs, and enchantments.'),
     symbol: '🔕',
   },
   Discover: {
-    label: 'Discover',
-    description: 'Choose one of three class or neutral cards to add to your hand.',
+    label: t('Discover'),
+    description: t('Choose one of three class or neutral cards to add to your hand.'),
     symbol: '🔍',
   },
   Overload: {
-    label: 'Overload',
-    description: 'Locks mana crystals on your next turn.',
+    label: t('Overload'),
+    description: t('Locks mana crystals on your next turn.'),
     symbol: '⚡',
   },
   Combo: {
-    label: 'Combo',
-    description: 'Bonus effect if you already played another card this turn.',
+    label: t('Combo'),
+    description: t('Bonus effect if you already played another card this turn.'),
     symbol: '✦',
   },
   ChooseOne: {
-    label: 'Choose One',
-    description: 'Pick one of two effects when played.',
+    label: t('Choose One'),
+    description: t('Pick one of two effects when played.'),
     symbol: '❖',
   },
   SpellDamage: {
-    label: 'Spell Damage',
-    description: 'Your damaging spells deal extra damage before type multipliers.',
+    label: t('Spell Damage'),
+    description: t('Your damaging spells deal extra damage before type multipliers.'),
     symbol: '✨',
   },
   Secret: {
-    label: 'Secret',
-    description: 'Hidden until a specific condition occurs on the opponent turn.',
+    label: t('Secret'),
+    description: t('Hidden until a specific condition occurs on the opponent turn.'),
     symbol: '?',
   },
 };

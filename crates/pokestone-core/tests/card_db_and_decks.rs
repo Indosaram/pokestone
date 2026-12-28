@@ -71,7 +71,7 @@ fn build_valid_30_card_deck(class: HeroClass) -> (Vec<DeckEntry>, OwnedCollectio
 }
 
 #[test]
-fn database_has_exact_9_classes_135_class_cards_75_neutral_210_collectible() {
+fn database_has_exact_9_classes_135_class_cards_83_neutral_218_collectible() {
     let db = CardDatabase::standard_core();
 
     // 9 classes
@@ -88,13 +88,13 @@ fn database_has_exact_9_classes_135_class_cards_75_neutral_210_collectible() {
         );
     }
 
-    // 75 neutral cards
+    // 83 neutral cards (75 base + 8 type counterplay/manipulation cards)
     let neutrals = db.neutral_cards();
-    assert_eq!(neutrals.len(), 75, "must have exactly 75 neutral cards");
+    assert_eq!(neutrals.len(), 83, "must have exactly 83 neutral cards");
 
-    // 210 total collectible cards (135 class + 75 neutral)
+    // 218 total collectible cards (135 class + 83 neutral)
     let collectible: Vec<_> = db.collectible_cards().collect();
-    assert_eq!(collectible.len(), 210);
+    assert_eq!(collectible.len(), 218);
 
     // Non-collectible tokens exist (Pichu, 4 Water Totems, The Coin)
     let tokens: Vec<_> = db.token_cards().collect();
@@ -151,9 +151,9 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
         );
     }
 
-    // 2. Verify all 210 collectible cards match manifest["cards"] 1:1 on cardId, dexId, name, rarity, primaryType, assets
+    // 2. Verify all 218 collectible cards match manifest["cards"] 1:1 on cardId, dexId, name, rarity, primaryType, assets
     let manifest_cards = manifest["cards"].as_array().expect("manifest.cards array");
-    assert_eq!(manifest_cards.len(), 210);
+    assert_eq!(manifest_cards.len(), 218);
 
     let mut manifest_by_card_id: HashMap<&str, &Value> = HashMap::new();
     let mut all_manifest_dex_ids: HashSet<u16> = HashSet::new();
@@ -386,6 +386,7 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
+            type_guard: false,
             summon_seq: f_seq,
         });
 
@@ -408,6 +409,7 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
+            type_guard: false,
             summon_seq: e_seq,
         });
 
@@ -441,7 +443,8 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
                 || outcome.weapon_equipped
                 || outcome.mana_gained > 0
                 || outcome.discover_options_created > 0
-                || outcome.secret_registered;
+                || outcome.secret_registered
+                || outcome.type_effects_applied > 0;
             assert!(
                 changed,
                 "card {} ({}) has non-Vanilla effect {:?} but produced zero observable outcome",

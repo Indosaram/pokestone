@@ -11,7 +11,8 @@ use pokestone_core::{validate_deck, CardDatabase, CardFinish, Rarity, DECK_SIZE}
 use pokestone_server::{
     auth::{RateLimitConfig, RegisterResponse, VALID_STARTER_CLASSES},
     build_app_with_config,
-    db::Db,
+    db::{Db, DbQuery},
+    db_params,
     economy::{
         settle_match_reward, EconomyStatusResponse, MatchMode, AI_LOSS_GOLD, AI_WIN_GOLD,
         DAILY_QUEST_REWARD_GOLD, PVP_LOSS_GOLD, PVP_WIN_GOLD,
@@ -175,14 +176,15 @@ async fn starter_1000_account_fuzz_guarantees_legal_30_card_deck_across_all_9_cl
 
         let account_id: i64 = db
             .call(move |conn| {
-                conn.execute(
+                conn.query_row(
                     "INSERT INTO accounts (
                         public_id, nickname, starter_class, salt, secret_hash,
                         gold, welcome_packs_remaining, pity_counter, created_at
-                    ) VALUES (?1, ?2, ?3, '00', '00', 0, 8, 0, 1700000000);",
-                    params![public_id, nickname, slug_owned],
-                )?;
-                Ok(conn.last_insert_rowid())
+                    ) VALUES (?1, ?2, ?3, '00', '00', 0, 8, 0, 1700000000)
+                    RETURNING id;",
+                    db_params![public_id, nickname, slug_owned],
+                    |r| r.get::<i64>(0),
+                )
             })
             .await
             .expect("insert simulated account");
@@ -266,7 +268,7 @@ async fn ten_way_concurrent_standard_pack_open_allows_exact_one_debit_and_nine_r
     db.call(move |conn| {
         conn.execute(
             "UPDATE accounts SET gold = 100 WHERE id = ?1;",
-            params![account_id],
+            db_params![account_id],
         )?;
         Ok(())
     })
@@ -368,7 +370,7 @@ async fn duplicate_idempotency_key_replays_cached_pack_without_second_debit() {
     db.call(move |conn| {
         conn.execute(
             "UPDATE accounts SET gold = 250 WHERE id = ?1;",
-            params![account_id],
+            db_params![account_id],
         )?;
         Ok(())
     })
@@ -455,7 +457,7 @@ async fn fortieth_pack_without_legendary_guarantees_legendary_and_resets_pity_co
     db.call(move |conn| {
         conn.execute(
             "UPDATE accounts SET gold = 100, pity_counter = 39 WHERE id = ?1;",
-            params![account_id],
+            db_params![account_id],
         )?;
         Ok(())
     })
@@ -487,7 +489,7 @@ async fn fortieth_pack_without_legendary_guarantees_legendary_and_resets_pity_co
     db.call(move |conn| {
         conn.execute(
             "UPDATE accounts SET gold = 4000, pity_counter = 0 WHERE id = ?1;",
-            params![account_id],
+            db_params![account_id],
         )?;
         Ok(())
     })
@@ -629,12 +631,12 @@ async fn excess_duplicates_auto_refund_exact_coins_and_zero_iap_or_direct_buy_ro
             tx.execute(
                 "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
                  VALUES (?1, ?2, ?3, ?3, 1700000000);",
-                params![account_id, card.def.id, cap],
+                db_params![account_id, card.def.id, cap],
             )?;
         }
         tx.execute(
             "UPDATE accounts SET gold = 100 WHERE id = ?1;",
-            params![account_id],
+            db_params![account_id],
         )?;
         tx.commit()?;
         Ok(())
@@ -694,4 +696,48 @@ async fn excess_duplicates_auto_refund_exact_coins_and_zero_iap_or_direct_buy_ro
             "banned route {banned_route} must not exist"
         );
     }
+}
+
+/// (g) A rolled rarity gives a card the account still needs while one exists: with every other
+/// Legendary owned, the pity Legendary must be the missing one.
+#[tokio::test]
+async fn pity_legendary_is_the_one_legendary_the_account_is_missing() {
+    let db = Db::open_in_memory().expect("open in-memory db");
+    let app = build_app_with_config(db.clone(), relaxed_config());
+    let account_id = register_account(&app, "Completionist", "fire").await.account.id;
+
+    let legendaries: Vec<String> = CardDatabase::standard_core()
+        .collectible_cards()
+        .filter(|c| c.def.rarity == Rarity::Legendary)
+        .map(|c| c.def.id.clone())
+        .collect();
+    let (missing, owned) = legendaries.split_first().expect("standard core has Legendaries");
+    let owned = owned.to_vec();
+    db.call(move |conn| {
+        for card_id in &owned {
+            conn.execute(
+                "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+                 VALUES (?1, ?2, 1, 0, 1700000000);",
+                db_params![account_id, card_id],
+            )?;
+        }
+        conn.execute(
+            "UPDATE accounts SET gold = 100, pity_counter = 39 WHERE id = ?1;",
+            db_params![account_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .expect("seed Legendaries");
+
+    let pack = open_pack_for_account(&db, account_id, PackType::Standard, "missing".to_string())
+        .await
+        .expect("open pity pack");
+    let first_legendary = pack
+        .cards
+        .iter()
+        .find(|c| c.rarity == Rarity::Legendary)
+        .expect("pity Legendary");
+    assert_eq!(&first_legendary.card_id, missing);
+    assert!(!first_legendary.is_duplicate_refund);
 }

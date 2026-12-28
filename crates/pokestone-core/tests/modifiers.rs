@@ -1,0 +1,352 @@
+use pokestone_core::{
+    total_spell_damage, CardDatabase, CardDef, CardFinish, CardInstance, GameAction, GameEngine,
+    GamePhase, HeroClass, MatchModifiers, PassiveEffect, PlayerId, Rarity, TargetRef,
+    TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
+};
+
+fn simple_deck(card_id: &str) -> Vec<(String, CardFinish)> {
+    (0..30)
+        .map(|_| (card_id.to_string(), CardFinish::Normal))
+        .collect()
+}
+
+fn all_core_defs() -> Vec<CardDef> {
+    CardDatabase::standard_core()
+        .all_cards()
+        .iter()
+        .map(|e| e.def.clone())
+        .collect()
+}
+
+#[test]
+fn starting_passives_apply_armor_hp_burst_mana_weapon_token_and_bonus_legendary() {
+    let modifiers = MatchModifiers {
+        p1: vec![
+            PassiveEffect::StartingArmor { amount: 5 },
+            PassiveEffect::StartingMaxHp { amount: 10 },
+            PassiveEffect::StartingTypeBurstCharges { extra: 2 },
+            PassiveEffect::StartingExtraMana { extra: 1 },
+            PassiveEffect::StartingWeapon {
+                card_id: TOKEN_POISON_DAGGER_ID.to_string(),
+                attack: 1,
+                durability: 2,
+            },
+            PassiveEffect::StartingTokenMinion {
+                card_id: TOKEN_WATER_TOTEM_ID.to_string(),
+            },
+            PassiveEffect::StartingBonusLegendary { cost_reduction: 2 },
+        ],
+        p2: vec![PassiveEffect::PassiveSpellDamage { amount: 2 }],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        42,
+        HeroClass::Fire,
+        HeroClass::Esper,
+        simple_deck("neutral_25"),
+        simple_deck("neutral_25"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("create modified match");
+
+    let p1 = engine.state.player(PlayerId::P1);
+    assert_eq!(p1.hero.armor, 5);
+    assert_eq!(p1.hero.hp, 40);
+    assert_eq!(p1.hero.max_hp, 40);
+    assert_eq!(p1.hero.type_burst_charges, 4);
+    assert_eq!(p1.max_mana, 1);
+    assert!(p1.hero.weapon.is_some());
+    assert_eq!(p1.board.len(), 1);
+    assert_eq!(total_spell_damage(&engine.state, PlayerId::P2), 2);
+
+    // Finish mulligan -> Master Ball grants a Golden Legendary with reduced cost.
+    let hand_before = engine.state.player(PlayerId::P1).hand.len();
+    engine.submit_mulligan(PlayerId::P1, vec![]).expect("p1 mulligan");
+    engine.submit_mulligan(PlayerId::P2, vec![]).expect("p2 mulligan");
+    assert_eq!(engine.state.phase, GamePhase::Main);
+
+    let p1_after = engine.state.player(PlayerId::P1);
+    assert!(p1_after.hand.len() > hand_before);
+    let granted_leg = p1_after
+        .hand
+        .iter()
+        .find(|c| c.finish == CardFinish::Golden)
+        .expect("bonus golden legendary granted");
+    let def = engine.card_def(&granted_leg.card_id).expect("card def");
+    assert_eq!(def.rarity, Rarity::Legendary);
+    assert_eq!(granted_leg.cost, def.cost.saturating_sub(2));
+}
+
+#[test]
+fn focus_sash_saves_hero_from_lethal_once_and_end_of_turn_heal_restores_hp() {
+    let modifiers = MatchModifiers {
+        p1: vec![
+            PassiveEffect::FocusSash { armor_gain: 3 },
+            PassiveEffect::EndOfTurnHeroHeal { amount: 2 },
+        ],
+        p2: vec![PassiveEffect::HeroPowerBonusDamage { amount: 1 }],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        99,
+        HeroClass::Grass,
+        HeroClass::Fire,
+        simple_deck("neutral_25"),
+        simple_deck("neutral_25"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init match");
+
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+
+    // Ensure P2's turn to blast P1 with Champion Ember Shot (2 + 1 = 3 damage).
+    if engine.state.active_player != PlayerId::P2 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+    engine.state.player_mut(PlayerId::P2).mana = 10;
+    engine.state.player_mut(PlayerId::P1).hero.hp = 2;
+    engine.state.player_mut(PlayerId::P1).hero.armor = 0;
+
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: PlayerId::P2,
+            target: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("fire hero power");
+
+    // Focus Sash triggered: P1 survives at 1 HP with +3 Armor!
+    assert_eq!(engine.state.phase, GamePhase::Main);
+    assert_eq!(engine.state.player(PlayerId::P1).hero.hp, 1);
+    assert_eq!(engine.state.player(PlayerId::P1).hero.armor, 3);
+    assert!(engine.state.player(PlayerId::P1).focus_sash_used);
+    assert_eq!(engine.state.player(PlayerId::P2).battle_stats.damage_dealt_to_hero, 3);
+
+    // End P2's turn -> P1 ends turn -> EndOfTurnHeroHeal restores +2 HP (1 -> 3).
+    engine.apply_action(GameAction::EndTurn { player: PlayerId::P2 }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: PlayerId::P1 }).unwrap();
+    assert_eq!(engine.state.player(PlayerId::P1).hero.hp, 3);
+}
+
+#[test]
+fn choice_band_rare_candy_agatha_ping_and_max_revive_work_deterministically() {
+    let modifiers = MatchModifiers {
+        p1: vec![
+            PassiveEffect::FriendlyMinionAttackBonus { amount: 1 },
+            PassiveEffect::EvolveBonus {
+                cost_reduction: 1,
+                bonus_attack: 2,
+                bonus_health: 2,
+            },
+            PassiveEffect::FriendlyDeathEnemyHeroDamage { amount: 1 },
+            PassiveEffect::MaxRevive,
+        ],
+        p2: vec![],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        7,
+        HeroClass::Fire,
+        HeroClass::Water,
+        simple_deck("fire_01"),
+        simple_deck("neutral_25"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init match");
+
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+
+    // Put Charmander (fire_01, 1 mana) and Charmeleon (fire_02, 3 mana) in P1's hand.
+    let charmander_id = engine.state.alloc_entity_id();
+    let charmeleon_id = engine.state.alloc_entity_id();
+    let charmander_def = engine.card_def("fire_01").unwrap().clone();
+    let charmeleon_def = engine.card_def("fire_02").unwrap().clone();
+    engine.state.player_mut(PlayerId::P1).hand = vec![
+        CardInstance {
+            entity_id: charmander_id,
+            card_id: "fire_01".to_string(),
+            finish: CardFinish::Normal,
+            cost: charmander_def.cost,
+            owner: PlayerId::P1,
+        },
+        CardInstance {
+            entity_id: charmeleon_id,
+            card_id: "fire_02".to_string(),
+            finish: CardFinish::Normal,
+            cost: charmeleon_def.cost,
+            owner: PlayerId::P1,
+        },
+    ];
+
+    // Play Charmander -> gets +1 Attack from Choice Band.
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("play charmander");
+    let m0 = &engine.state.player(PlayerId::P1).board[0];
+    assert_eq!(m0.attack, charmander_def.attack.unwrap() + 1);
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.minions_played, 1);
+
+    // Evolve Charmander -> Charmeleon with Rare Candy (-1 cost, +2/+2 extra on top of +1/+1).
+    let expected_cost = charmeleon_def
+        .cost
+        .saturating_sub(charmander_def.cost)
+        .saturating_sub(1);
+    let onto_id = m0.entity_id;
+    assert_eq!(
+        engine.evolve_cost(&engine.state.player(PlayerId::P1).hand[0], m0),
+        expected_cost
+    );
+
+    let mana_before = engine.state.player(PlayerId::P1).mana;
+    engine
+        .apply_action(GameAction::Evolve {
+            player: PlayerId::P1,
+            hand_index: 0,
+            onto: onto_id,
+            target: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("evolve charmeleon");
+    assert_eq!(engine.state.player(PlayerId::P1).mana, mana_before - expected_cost);
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.evolutions_performed, 1);
+
+    let evolved = &engine.state.player(PlayerId::P1).board[0];
+    // Attack = Charmeleon base + Choice Band (+1 carried) + EVOLVE_BONUS (+1) + Rare Candy (+2)
+    assert_eq!(evolved.attack, charmeleon_def.attack.unwrap() + 4);
+    assert_eq!(evolved.max_health, charmeleon_def.health.unwrap() + 3);
+
+    // Kill the evolved minion -> FriendlyDeathEnemyHeroDamage pings P2 for 1 AND MaxRevive re-summons at 1 HP!
+    let p2_hp_before = engine.state.player(PlayerId::P2).hero.hp;
+    let p2_armor_before = engine.state.player(PlayerId::P2).hero.armor;
+    engine.state.player_mut(PlayerId::P1).board[0].health = 0;
+    engine.resolve_deaths();
+
+    assert!(engine.state.player(PlayerId::P1).max_revive_used);
+    assert_eq!(engine.state.player(PlayerId::P1).board.len(), 1);
+    assert_eq!(engine.state.player(PlayerId::P1).board[0].health, 1);
+    let p2_total_before = p2_hp_before + p2_armor_before as i32;
+    let p2_total_after = engine.state.player(PlayerId::P2).hero.hp
+        + engine.state.player(PlayerId::P2).hero.armor as i32;
+    assert_eq!(p2_total_after, p2_total_before - 1);
+}
+
+#[test]
+fn bonus_heal_amount_boosts_fairy_hero_power() {
+    let modifiers = MatchModifiers {
+        p1: vec![PassiveEffect::BonusHealAmount { amount: 1 }],
+        p2: vec![],
+    };
+    let mut engine = GameEngine::new_match_with_modifiers(
+        13,
+        HeroClass::Fairy,
+        HeroClass::Water,
+        simple_deck("neutral_25"),
+        simple_deck("neutral_25"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init match");
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    engine.state.player_mut(PlayerId::P1).hero.hp = 20;
+
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: PlayerId::P1,
+            target: Some(TargetRef::Hero(PlayerId::P1)),
+            apply_type_effectiveness: false,
+        })
+        .expect("wish heal");
+    // Base 2 + BonusHealAmount 1 = 3 healed (20 -> 23)
+    assert_eq!(engine.state.player(PlayerId::P1).hero.hp, 23);
+}
+
+#[test]
+fn permanent_inverse_room_choice_scarf_and_shiny_forge_work() {
+    let modifiers = MatchModifiers {
+        p1: vec![
+            PassiveEffect::PermanentInverseRoom,
+            PassiveEffect::FirstCardCostReduction { amount: 1 },
+            PassiveEffect::GoldenCardStatBonus {
+                attack: 1,
+                health: 1,
+            },
+        ],
+        p2: vec![],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        55,
+        HeroClass::Fire,
+        HeroClass::Water,
+        simple_deck("neutral_25"),
+        simple_deck("neutral_25"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init match");
+
+    assert!(engine.state.inverse_type_turns > 0);
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+    // Inverse room must still stay active across turn transitions!
+    assert!(engine.state.inverse_type_turns > 0);
+
+    // Put a 2-cost Golden Eevee (neutral_25) in hand with only 1 mana -> Choice Scarf lets it cost 1!
+    let eevee_def = engine.card_def("neutral_25").unwrap().clone();
+    let eid = engine.state.alloc_entity_id();
+    engine.state.player_mut(PlayerId::P1).mana = eevee_def.cost.saturating_sub(1);
+    engine.state.player_mut(PlayerId::P1).hand = vec![CardInstance {
+        entity_id: eid,
+        card_id: "neutral_25".to_string(),
+        finish: CardFinish::Golden,
+        cost: eevee_def.cost,
+        owner: PlayerId::P1,
+    }];
+
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("play discounted golden minion");
+
+    let summoned = &engine.state.player(PlayerId::P1).board[0];
+    assert_eq!(summoned.attack, eevee_def.attack.unwrap() + 1);
+    assert_eq!(summoned.max_health, eevee_def.health.unwrap() + 1);
+    assert_eq!(engine.state.player(PlayerId::P1).mana, 0);
+}

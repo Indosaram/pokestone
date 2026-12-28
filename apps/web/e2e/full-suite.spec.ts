@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page, type WebSocket } from '@playwright/test';
-import { BOARD_THEMES } from '../src/boards/boardThemes';
 
 const EVIDENCE_DIR = '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone';
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-20-pokemon-hearthstone.png');
@@ -128,7 +127,9 @@ async function registerOpenPacksAndBuildDeck(
   await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByTestId('auth-page')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('onboarding-start-btn').click();
   await page.getByTestId(`starter-class-${starterSlug}`).click();
+  await page.getByTestId('onboarding-next-btn').click();
   await page.getByTestId('nickname-input').fill(nickname);
   await page.getByTestId('register-submit').click();
 
@@ -140,7 +141,7 @@ async function registerOpenPacksAndBuildDeck(
   await page.getByTestId('continue-after-key').click();
 
   await expect(page.getByTestId('lobby-page')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('lobby-connection-status')).toContainText('Tavern Table Online', {
+  await expect(page.getByTestId('lobby-connection-status')).toContainText('Pokémon Center Online', {
     timeout: 10_000,
   });
 
@@ -354,7 +355,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
     try {
       // 1. Register unique pkst_... accounts, open all 8 welcome packs & build 30-card starter decks
       const [keyA, keyB] = await Promise.all([
-        registerOpenPacksAndBuildDeck(pageA, 'fire', 'PvpRedHost'),
+        registerOpenPacksAndBuildDeck(pageA, 'esper', 'PvpMindHost'),
         registerOpenPacksAndBuildDeck(pageB, 'grass', 'PvpLeafGuest'),
       ]);
       expect(keyA).not.toBe(keyB);
@@ -406,7 +407,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       let screenshotCaptured = false;
       let safetyLoop = 0;
 
-      while (safetyLoop < 14) {
+      while (safetyLoop < 18) {
         safetyLoop += 1;
         const active = await waitForActivePlayer(pageA, pageB);
         const activePage = active === 'A' ? pageA : pageB;
@@ -418,8 +419,12 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
           const heroPowerBtn = pageA.getByTestId('hero-power-button');
           const typeBurstBtn = pageA.getByTestId('type-burst-toggle');
 
-          // Use Type Burst + Hero Power (2 mana) on Client A's turns when mana >= 2
+          // Type Burst only counts against minions, so Psychic Hero Power (2 mana) needs one to hit
+          const enemyMinion = pageA
+            .locator('[data-testid="opponent-board-row"] [data-testid^="minion-token-"]')
+            .first();
           if (
+            (await enemyMinion.isVisible()) &&
             clientATypeBurstActivations < 2 &&
             mana >= 2 &&
             (await heroPowerBtn.isEnabled().catch(() => false))
@@ -433,13 +438,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
             await expect(typeBurstBtn).toHaveAttribute('data-active', 'true');
 
             await heroPowerBtn.click();
-            // If hero power requires a target click, click opponent hero
-            const targetableOppHero = pageA.locator(
-              '[data-testid="opponent-hero-medallion"][data-targetable="true"]',
-            );
-            if (await targetableOppHero.isVisible().catch(() => false)) {
-              await targetableOppHero.click();
-            }
+            await enemyMinion.click();
 
             await expect(heroPowerBtn).toHaveAttribute('data-used', 'true', { timeout: 10_000 });
             await expect(typeBurstBtn).toHaveAttribute('data-charges', expectedAfter, {
@@ -480,7 +479,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
         if (await pageA.getByTestId('post-match-modal').isVisible().catch(() => false)) {
           break;
         }
-        if (turnNum >= 10) break;
+        if (turnNum >= 14) break;
       }
 
       expect(clientATypeBurstActivations).toBe(2);
@@ -721,9 +720,15 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       p95Fps: number;
     }> = [];
 
-    for (const theme of BOARD_THEMES) {
-      await page.getByTestId(`board-tab-${theme.id}`).click();
-      await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', theme.id, {
+    const boardTabs = page.locator('[data-testid^="board-tab-"]');
+    await expect(boardTabs).toHaveCount(9);
+    const boardIds = await boardTabs.evaluateAll((tabs) =>
+      tabs.map((tab) => (tab as HTMLElement).dataset.testid!.replace('board-tab-', '')),
+    );
+
+    for (const [index, boardId] of boardIds.entries()) {
+      await page.getByTestId(`board-tab-${boardId}`).click();
+      await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', boardId, {
         timeout: 10_000,
       });
       await page.waitForTimeout(300);
@@ -731,14 +736,14 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       const timing = await sampleFrameTimings(20);
       const hud = await readPerfHud();
 
-      expect(hud.canvasCount, `${theme.id}: canvasCount must be 1`).toBe(1);
-      expect(hud.drawCalls, `${theme.id}: drawCalls must be <= 100`).toBeLessThanOrEqual(100);
-      expect(hud.activeRigs, `${theme.id}: activeRigs must be <= 16`).toBeLessThanOrEqual(16);
+      expect(hud.canvasCount, `${boardId}: canvasCount must be 1`).toBe(1);
+      expect(hud.drawCalls, `${boardId}: drawCalls must be <= 100`).toBeLessThanOrEqual(100);
+      expect(hud.activeRigs, `${boardId}: activeRigs must be <= 16`).toBeLessThanOrEqual(16);
 
       boardResults.push({
-        index: theme.index,
-        boardId: theme.id,
-        name: theme.name,
+        index,
+        boardId,
+        name: (await page.getByTestId(`board-tab-${boardId}`).innerText()).trim(),
         canvasCount: hud.canvasCount,
         drawCalls: hud.drawCalls,
         activeRigs: hud.activeRigs,
@@ -753,9 +758,9 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
     }
 
     // 20 rapid board switches GPU leak test (start & end on board 0 for apples-to-apples delta)
-    const baseTheme = BOARD_THEMES[0];
-    await page.getByTestId(`board-tab-${baseTheme.id}`).click();
-    await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', baseTheme.id);
+    const baseBoardId = boardIds[0];
+    await page.getByTestId(`board-tab-${baseBoardId}`).click();
+    await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', baseBoardId);
     await page.waitForTimeout(300);
     const baseline = await readPerfHud();
 
@@ -764,9 +769,9 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
     let maxDrawCalls = baseline.drawCalls;
 
     for (let i = 1; i <= 20; i += 1) {
-      const targetTheme = i === 20 ? baseTheme : BOARD_THEMES[i % BOARD_THEMES.length];
-      await page.getByTestId(`board-tab-${targetTheme.id}`).click();
-      await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', targetTheme.id);
+      const targetBoardId = i === 20 ? baseBoardId : boardIds[i % boardIds.length];
+      await page.getByTestId(`board-tab-${targetBoardId}`).click();
+      await expect(page.getByTestId('perf-hud')).toHaveAttribute('data-board-id', targetBoardId);
       const snap = await readPerfHud();
       if (snap.geometries > maxGeometries) maxGeometries = snap.geometries;
       if (snap.textures > maxTextures) maxTextures = snap.textures;
@@ -795,7 +800,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       boards: boardResults,
       rapidSwitchGpuLeakBenchmark: {
         switches: 20,
-        baselineBoardId: baseTheme.id,
+        baselineBoardId: baseBoardId,
         baselineGeometries: baseline.geometries,
         finalGeometries: finalSnap.geometries,
         geometriesDelta,

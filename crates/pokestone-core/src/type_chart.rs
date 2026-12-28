@@ -79,7 +79,31 @@ pub const fn effectiveness(attack: PokemonType, defender: PokemonType) -> Effect
     TYPE_CHART[attack.index()][defender.index()]
 }
 
-/// Applies Pokemon type effectiveness to `(base_damage + spell_damage).max(0)`.
+/// Official Pokemon Inverse Battle matchup flip (`x2 -> x0.5`, `x0.5 -> x2`, `x0 -> x2`).
+pub const fn inverse_effectiveness(eff: Effectiveness) -> Effectiveness {
+    match eff {
+        Effectiveness::SuperEffective => Effectiveness::NotVeryEffective,
+        Effectiveness::NotVeryEffective | Effectiveness::Immune => Effectiveness::SuperEffective,
+        Effectiveness::Neutral => Effectiveness::Neutral,
+    }
+}
+
+/// Looks up effectiveness, flipping matchups when `inverted` (`Inverse Room`) is active.
+pub const fn effective_matchup(
+    attack: PokemonType,
+    defender: PokemonType,
+    inverted: bool,
+) -> Effectiveness {
+    let base = effectiveness(attack, defender);
+    if inverted {
+        inverse_effectiveness(base)
+    } else {
+        base
+    }
+}
+
+/// Applies Pokemon type effectiveness to `(base_damage + spell_damage).max(0)`,
+/// optionally flipping matchups under `Inverse Room`.
 ///
 /// Rules:
 /// - `total = (base_damage + spell_damage).max(0)`
@@ -88,13 +112,14 @@ pub const fn effectiveness(attack: PokemonType, defender: PokemonType) -> Effect
 /// - `Neutral`: `total`
 /// - `NotVeryEffective`: `(total / 2).max(1)` (floors cleanly, strictly minimum 1)
 /// - `Immune`: `0`
-pub const fn apply_type_damage(
+pub const fn apply_type_damage_with_inversion(
     base_damage: i32,
     spell_damage: i32,
     attack_type: PokemonType,
     defender_type: PokemonType,
+    inverted: bool,
 ) -> (i32, Effectiveness) {
-    let eff = effectiveness(attack_type, defender_type);
+    let eff = effective_matchup(attack_type, defender_type, inverted);
     let total = base_damage.saturating_add(spell_damage);
     if total <= 0 {
         return (0, eff);
@@ -115,6 +140,16 @@ pub const fn apply_type_damage(
     };
 
     (final_damage, eff)
+}
+
+/// Applies Pokemon type effectiveness to `(base_damage + spell_damage).max(0)`.
+pub const fn apply_type_damage(
+    base_damage: i32,
+    spell_damage: i32,
+    attack_type: PokemonType,
+    defender_type: PokemonType,
+) -> (i32, Effectiveness) {
+    apply_type_damage_with_inversion(base_damage, spell_damage, attack_type, defender_type, false)
 }
 
 #[cfg(test)]

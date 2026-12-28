@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: pokestone
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: POKESTONE_HOST
+        value: 0.0.0.0
+      - key: POKESTONE_STATIC_DIR
+        value: /app/static
+      - key: RUST_LOG
+        value: pokestone_server=info,tower_http=info
+      - key: DATABASE_URL
+        sync: false

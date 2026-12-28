@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { assetManifest, type HeroClass, type HeroManifestEntry } from '../assets/manifest';
+import { serverText, t } from '../i18n';
 
 export type StarterClassSlug =
   | 'esper'
@@ -30,8 +31,14 @@ export interface AccountSummary {
   nickname: string;
   starter_class: StarterClassSlug;
   gold: number;
+  dust?: number;
   welcome_packs_remaining: number;
   pity_counter: number;
+  ranked_rp?: number;
+  ranked_wins?: number;
+  ranked_losses?: number;
+  equipped_title?: string;
+  equipped_card_back?: string;
   created_at: number;
 }
 
@@ -77,47 +84,47 @@ const HERO_CLASS_META: Record<
 > = {
   Esper: {
     slug: 'esper',
-    displayLabel: 'Esper',
+    displayLabel: t('Esper'),
     emblemTone: { sealBg: '#6c3f7a', sealRing: '#c49bd3', badgeText: '#4a2356' },
   },
   SteelRock: {
     slug: 'steel_rock',
-    displayLabel: 'Steel-Rock',
+    displayLabel: t('Steel-Rock'),
     emblemTone: { sealBg: '#5c6670', sealRing: '#b8c3cd', badgeText: '#38414a' },
   },
   Fire: {
     slug: 'fire',
-    displayLabel: 'Fire',
+    displayLabel: t('Fire'),
     emblemTone: { sealBg: '#a63a1e', sealRing: '#e59a62', badgeText: '#7a2510' },
   },
   Electric: {
     slug: 'electric',
-    displayLabel: 'Electric',
+    displayLabel: t('Electric'),
     emblemTone: { sealBg: '#b58416', sealRing: '#edd277', badgeText: '#6e4e08' },
   },
   Fairy: {
     slug: 'fairy',
-    displayLabel: 'Fairy',
+    displayLabel: t('Fairy'),
     emblemTone: { sealBg: '#a8557c', sealRing: '#e3b0c9', badgeText: '#753152' },
   },
   DarkPoison: {
     slug: 'dark_poison',
-    displayLabel: 'Dark-Poison',
+    displayLabel: t('Dark-Poison'),
     emblemTone: { sealBg: '#463759', sealRing: '#a292b8', badgeText: '#2f233e' },
   },
   Water: {
     slug: 'water',
-    displayLabel: 'Water',
+    displayLabel: t('Water'),
     emblemTone: { sealBg: '#285f8c', sealRing: '#89bce0', badgeText: '#1a4263' },
   },
   Ghost: {
     slug: 'ghost',
-    displayLabel: 'Ghost',
+    displayLabel: t('Ghost'),
     emblemTone: { sealBg: '#4d3a72', sealRing: '#ad9ad1', badgeText: '#332450' },
   },
   Grass: {
     slug: 'grass',
-    displayLabel: 'Grass',
+    displayLabel: t('Grass'),
     emblemTone: { sealBg: '#346e3b', sealRing: '#92c997', badgeText: '#204d26' },
   },
 };
@@ -177,16 +184,16 @@ async function parseErrorMessage(response: Response, fallback: string): Promise<
   try {
     const body = (await response.json()) as ApiErrorBody;
     if (body && typeof body.message === 'string' && body.message.trim().length > 0) {
-      return body.message.trim();
+      return serverText(body.message.trim());
     }
   } catch {
     // Fall through to status-based fallback message.
   }
   if (response.status === 401) {
-    return 'Invalid secret key. Double-check the exact pkst_ key issued at registration.';
+    return t('Invalid secret key. Double-check the exact pkst_ key issued at registration.');
   }
   if (response.status === 429) {
-    return 'Too many authentication attempts. Please wait a moment and try again.';
+    return t('Too many authentication attempts. Please wait a moment and try again.');
   }
   return fallback;
 }
@@ -286,7 +293,7 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       expiresAt: null,
       account: null,
       pendingSecretKey: null,
-      error: 'Unable to reach the Pokestone League server. Please try again.',
+      error: t('Unable to reach the Pokestone League server. Please try again.'),
     });
     return null;
   }
@@ -323,7 +330,7 @@ export async function registerTrainer(
     if (!response.ok) {
       const message = await parseErrorMessage(
         response,
-        'Could not create trainer account. Please check your details and try again.',
+        t('Could not create trainer account. Please check your details and try again.'),
       );
       setState({ isSubmitting: false, error: message });
       return null;
@@ -345,7 +352,7 @@ export async function registerTrainer(
   } catch {
     setState({
       isSubmitting: false,
-      error: 'Could not reach the Pokestone League server. Please check your connection.',
+      error: t('Could not reach the Pokestone League server. Please check your connection.'),
     });
     return null;
   }
@@ -380,7 +387,7 @@ export async function loginWithSecretKey(
     if (!response.ok) {
       const message = await parseErrorMessage(
         response,
-        'Invalid secret key. Please verify your pkst_ key and try again.',
+        t('Invalid secret key. Please verify your pkst_ key and try again.'),
       );
       setState({ isSubmitting: false, error: message });
       return null;
@@ -402,7 +409,7 @@ export async function loginWithSecretKey(
   } catch {
     setState({
       isSubmitting: false,
-      error: 'Could not reach the Pokestone League server. Please check your connection.',
+      error: t('Could not reach the Pokestone League server. Please check your connection.'),
     });
     return null;
   }
@@ -415,7 +422,20 @@ export function acknowledgeSecretKey(): void {
 }
 
 export function syncAccountEconomy(
-  patch: Partial<Pick<AccountSummary, 'gold' | 'welcome_packs_remaining' | 'pity_counter'>>,
+  patch: Partial<
+    Pick<
+      AccountSummary,
+      | 'gold'
+      | 'dust'
+      | 'welcome_packs_remaining'
+      | 'pity_counter'
+      | 'ranked_rp'
+      | 'ranked_wins'
+      | 'ranked_losses'
+      | 'equipped_title'
+      | 'equipped_card_back'
+    >
+  >,
 ): void {
   if (!state.account) return;
   setState({

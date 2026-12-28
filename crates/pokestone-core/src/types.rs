@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::events::EventQueue;
+use crate::modifiers::{MatchBattleStats, PassiveEffect};
 use crate::rng::DeterministicRng;
 
 /// Default starting and maximum hero health (Hearthstone standard).
@@ -270,6 +271,9 @@ pub struct MinionInstance {
     pub silenced: bool,
     pub summoning_sick: bool,
     pub attacks_this_turn: u8,
+    /// When true, this minion has Type Guard active until the start of its owner's next turn.
+    #[serde(default)]
+    pub type_guard: bool,
     /// Monotonically increasing play-order timestamp for Deathrattle resolution.
     pub summon_seq: u64,
 }
@@ -314,10 +318,13 @@ pub struct HeroState {
     pub type_burst_charges: u8,
     pub attacks_this_turn: u8,
     pub frozen: bool,
+    /// Temporary hero attack gained this turn (e.g. Grass Hero Power Vine Shift).
+    #[serde(default)]
+    pub temp_attack: i32,
 }
 
 impl HeroState {
-    /// Initializes a fresh hero with 30 HP, 0 armor, no weapon, and 2 Type Burst charges.
+    /// Initializes a fresh hero with 30 HP, 0 armor, no weapon, and 2 Type Energy charges.
     pub fn new(class: HeroClass) -> Self {
         Self {
             class,
@@ -330,6 +337,7 @@ impl HeroState {
             type_burst_charges: DEFAULT_TYPE_BURST_CHARGES,
             attacks_this_turn: 0,
             frozen: false,
+            temp_attack: 0,
         }
     }
 }
@@ -387,6 +395,15 @@ pub enum GameAction {
         choose_one_index: Option<usize>,
         apply_type_effectiveness: bool,
     },
+    /// Plays a minion from hand onto the friendly minion it evolves from.
+    Evolve {
+        player: PlayerId,
+        hand_index: usize,
+        onto: EntityId,
+        target: Option<TargetRef>,
+        choose_one_index: Option<usize>,
+        apply_type_effectiveness: bool,
+    },
     Attack {
         player: PlayerId,
         attacker: TargetRef,
@@ -397,6 +414,12 @@ pub enum GameAction {
         player: PlayerId,
         target: Option<TargetRef>,
         apply_type_effectiveness: bool,
+    },
+    /// Spends 1 Type Energy charge (0 mana) to grant Type Guard to a friendly minion
+    /// until the start of the player's next turn.
+    ActivateTypeGuard {
+        player: PlayerId,
+        target: TargetRef,
     },
     ChooseDiscover {
         player: PlayerId,
@@ -461,6 +484,18 @@ pub struct PlayerState {
     pub fatigue_counter: u32,
     pub cards_played_this_turn: u32,
     pub mulligan_done: bool,
+    /// Active League boss gimmicks or Battle Tower held-item relics for this player.
+    #[serde(default)]
+    pub active_passives: Vec<PassiveEffect>,
+    /// Tracks whether once-per-match `FocusSash` has already triggered.
+    #[serde(default)]
+    pub focus_sash_used: bool,
+    /// Tracks whether once-per-match `MaxRevive` has already triggered.
+    #[serde(default)]
+    pub max_revive_used: bool,
+    /// Per-match gameplay statistics used to advance quest objectives.
+    #[serde(default)]
+    pub battle_stats: MatchBattleStats,
 }
 
 impl PlayerState {
@@ -480,6 +515,10 @@ impl PlayerState {
             fatigue_counter: 0,
             cards_played_this_turn: 0,
             mulligan_done: false,
+            active_passives: Vec::new(),
+            focus_sash_used: false,
+            max_revive_used: false,
+            battle_stats: MatchBattleStats::default(),
         }
     }
 }
@@ -496,6 +535,9 @@ pub struct GameState {
     pub next_entity_id: u64,
     pub next_summon_seq: u64,
     pub pending_discover: Option<PendingDiscover>,
+    /// Remaining turns during which type effectiveness matchups are inverted (`Inverse Room`).
+    #[serde(default)]
+    pub inverse_type_turns: u8,
     pub event_queue: EventQueue,
 }
 
@@ -515,6 +557,7 @@ impl GameState {
             next_entity_id: 1,
             next_summon_seq: 1,
             pending_discover: None,
+            inverse_type_turns: 0,
             event_queue: EventQueue::new(),
         }
     }
@@ -615,6 +658,7 @@ mod tests {
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
+            type_guard: false,
             summon_seq: seq,
         });
 

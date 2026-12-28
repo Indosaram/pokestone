@@ -373,7 +373,9 @@ pub fn execute_hero_power(
             }
         }
         HeroPowerEffect::GainAttackAndArmor { attack, armor } => {
-            state.player_mut(player).hero.armor += armor;
+            let hero = &mut state.player_mut(player).hero;
+            hero.armor += armor;
+            hero.temp_attack += attack;
             outcome.armor_gained += armor;
             outcome.temp_hero_attack_gained += attack;
         }
@@ -402,13 +404,9 @@ pub(crate) fn apply_damage_to_target(
 
     match target {
         TargetRef::Hero(pid) => {
-            let defender_type = state.player(pid).hero.primary_type;
-            let (final_dmg, eff) = if apply_type_effectiveness {
-                let (d, e) = apply_type_damage(base_damage, 0, attack_type, defender_type);
-                (d, Some(e))
-            } else {
-                (base_damage, None)
-            };
+            // Heroes are defensively typeless (always x1).
+            let final_dmg = base_damage;
+            let eff = None;
             let hero = &mut state.player_mut(pid).hero;
             let absorbed = (hero.armor as i32).min(final_dmg);
             hero.armor -= absorbed as u32;
@@ -553,6 +551,7 @@ pub(crate) fn summon_token_minion(
         silenced: false,
         summoning_sick,
         attacks_this_turn: 0,
+        type_guard: false,
         summon_seq: seq,
     });
     state.event_queue.push(GameEvent::MinionSummoned {

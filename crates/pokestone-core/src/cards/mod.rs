@@ -14,9 +14,11 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::events::GameEvent;
+use crate::mechanics::{CardAura, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
 use crate::types::{
     CardDef, CardFinish, CardKind, EngineError, GameState, HeroClass, Keyword, PendingDiscover,
-    PlayerId, PokemonType, Rarity, SecretInstance, TargetRef, WeaponState, MAX_MANA,
+    PlayerId, PokemonType, Rarity, SecretInstance, TargetRef, WeaponState,
+    DEFAULT_TYPE_BURST_CHARGES, MAX_MANA,
 };
 
 pub use deck_validator::{validate_deck, DeckEntry, DeckError, OwnedCollection, DECK_SIZE};
@@ -78,6 +80,11 @@ pub enum SecretTrigger {
     OnEnemyPlayMinion,
     OnEnemyCastSpell,
     OnHeroDamaged,
+    /// Triggers BEFORE an enemy Super Effective hit lands on a friendly minion,
+    /// neutralizing the Super Effective bonus to x1.
+    OnIncomingSuperEffective,
+    /// Triggers AFTER a friendly minion takes >= 1 Super Effective damage.
+    OnSuperEffectiveDamageTaken,
 }
 
 /// Executable card effect specification. Every variant is implemented in [`execute_card_effect`].
@@ -101,6 +108,8 @@ pub enum CardEffect {
     RestoreHealth { amount: i32 },
     /// Restore `amount` Health to all friendly characters (hero + minions).
     RestoreAllFriendly { amount: i32 },
+    /// Restores the caster's own hero, whatever the card targets.
+    RestoreHeroHealth { amount: i32 },
     /// Grant `amount` Armor to the caster's hero.
     GainArmor { amount: u32 },
     /// Draw `count` cards, optionally dealing `self_damage` to the caster's hero.
@@ -146,6 +155,95 @@ pub enum CardEffect {
     },
     /// Execute a sequence of effects in order.
     Compound(Vec<CardEffect>),
+    /// Change a target minion's Pokemon type (friendly or enemy when `friendly_only == false`).
+    ChangeMinionType {
+        new_type: PokemonType,
+        friendly_only: bool,
+    },
+    /// Grant Type Guard to all friendly minions until the start of your next turn.
+    GrantAllFriendlyTypeGuard,
+    /// Invert type effectiveness matchups (`x2 <-> x0.5`, `x0 -> x2`) for `turns` turns.
+    ActivateInverseRoom { turns: u8 },
+    /// Remove up to `amount` Type Energy charges from the opponent.
+    DrainOpponentTypeEnergy { amount: u8 },
+    /// Restore up to `amount` Type Energy charges (up to default cap) for the controller.
+    GainTypeEnergy { amount: u8 },
+}
+
+/// Which characters a card may be aimed at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetRule {
+    Any,
+    Enemy,
+    EnemyMinion,
+    FriendlyMinion,
+    AnyMinion,
+}
+
+impl CardEffect {
+    /// What the player has to choose for this effect, or `None` when it needs no target.
+    pub fn target_rule(&self, choose_one_index: usize, combo_active: bool) -> Option<TargetRule> {
+        match self {
+            CardEffect::DealDamage { .. } | CardEffect::RestoreHealth { .. } => Some(TargetRule::Any),
+            CardEffect::FreezeEnemies { all_enemies: false } => Some(TargetRule::Enemy),
+            CardEffect::DestroyTargetMinion | CardEffect::SilenceTarget => {
+                Some(TargetRule::EnemyMinion)
+            }
+            CardEffect::BuffMinion { .. } => Some(TargetRule::FriendlyMinion),
+            CardEffect::ChangeMinionType { friendly_only, .. } => Some(if *friendly_only {
+                TargetRule::FriendlyMinion
+            } else {
+                TargetRule::AnyMinion
+            }),
+            CardEffect::Combo { base, bonus } => base
+                .target_rule(choose_one_index, combo_active)
+                .or_else(|| bonus.target_rule(choose_one_index, combo_active).filter(|_| combo_active)),
+            CardEffect::ChooseOne { option_a, option_b } => {
+                let chosen = if choose_one_index == 1 { option_b } else { option_a };
+                chosen.target_rule(choose_one_index, combo_active)
+            }
+            CardEffect::Compound(steps) => {
+                steps.iter().find_map(|step| step.target_rule(choose_one_index, combo_active))
+            }
+            _ => None,
+        }
+    }
+
+    /// A Type Burst only changes damage, so cards without any cannot spend one.
+    pub fn deals_damage(&self) -> bool {
+        match self {
+            CardEffect::DealDamage { .. }
+            | CardEffect::DealDamageToEnemyHero { .. }
+            | CardEffect::DealDamageAoe { .. }
+            | CardEffect::DealDamageAllMinions { .. } => true,
+            CardEffect::Combo { base, bonus } => base.deals_damage() || bonus.deals_damage(),
+            CardEffect::ChooseOne { option_a, option_b } => {
+                option_a.deals_damage() || option_b.deals_damage()
+            }
+            CardEffect::Compound(steps) => steps.iter().any(CardEffect::deals_damage),
+            _ => false,
+        }
+    }
+
+    /// True when this effect can deal damage to at least one Minion for the chosen `target`.
+    /// Heroes are defensively typeless (always x1), so hero-only effects cannot spend Type Burst.
+    pub fn deals_minion_damage(&self, target: Option<TargetRef>) -> bool {
+        match self {
+            CardEffect::DealDamage { .. } => matches!(target, Some(TargetRef::Minion(_))),
+            CardEffect::DealDamageToEnemyHero { .. } => false,
+            CardEffect::DealDamageAoe { .. } | CardEffect::DealDamageAllMinions { .. } => true,
+            CardEffect::Combo { base, bonus } => {
+                base.deals_minion_damage(target) || bonus.deals_minion_damage(target)
+            }
+            CardEffect::ChooseOne { option_a, option_b } => {
+                option_a.deals_minion_damage(target) || option_b.deals_minion_damage(target)
+            }
+            CardEffect::Compound(steps) => {
+                steps.iter().any(|s| s.deals_minion_damage(target))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Observable summary of state changes caused by executing a card or hero power effect.
@@ -165,6 +263,7 @@ pub struct EffectOutcome {
     pub mana_gained: u8,
     pub discover_options_created: usize,
     pub secret_registered: bool,
+    pub type_effects_applied: usize,
 }
 
 /// Full card record stored in [`CardDatabase`]: core definition + Normal/Golden asset metadata + executable effect.
@@ -173,6 +272,30 @@ pub struct CardEntry {
     pub def: CardDef,
     pub assets: CardAssetMeta,
     pub effect: CardEffect,
+    pub trigger: Option<CardTrigger>,
+    pub synergy: Option<Synergy>,
+    #[serde(default)]
+    pub aura: Option<CardAura>,
+}
+
+impl CardEntry {
+    /// Adds an ongoing ability that works while the minion is on the board.
+    pub(crate) fn whenever(mut self, on: TriggerEvent, effect: TriggerEffect) -> Self {
+        self.trigger = Some(CardTrigger { on, effect });
+        self
+    }
+
+    /// Adds a Battlecry that needs another friendly minion of `pokemon_type`.
+    pub(crate) fn with_ally(mut self, pokemon_type: PokemonType, effect: CardEffect) -> Self {
+        self.synergy = Some(Synergy { pokemon_type, effect });
+        self
+    }
+
+    /// Adds a passive board aura active while this minion is not silenced.
+    pub(crate) fn with_aura(mut self, aura: CardAura) -> Self {
+        self.aura = Some(aura);
+        self
+    }
 }
 
 /// Authoritative in-memory Standard Core card database (210 collectible cards + non-collectible tokens).
@@ -188,7 +311,7 @@ impl CardDatabase {
     /// Returns the lazily initialized global Standard Core card database.
     pub fn standard_core() -> &'static CardDatabase {
         STANDARD_CORE_DB.get_or_init(|| {
-            let mut cards = Vec::with_capacity(216);
+            let mut cards = Vec::with_capacity(224);
             cards.extend(class_cards::all_class_cards());
             cards.extend(neutral_cards::all_neutral_cards());
             cards.extend(tokens::token_cards());
@@ -374,6 +497,10 @@ fn execute_effect_inner(
                 *amount,
             )?;
             outcome.healing_applied += healed;
+        }
+        CardEffect::RestoreHeroHealth { amount } => {
+            let hero = TargetRef::Hero(player);
+            outcome.healing_applied += restore_health_to_target(state, Some(hero), hero, *amount)?;
         }
         CardEffect::RestoreAllFriendly { amount } => {
             let healed_hero = restore_health_to_target(
@@ -668,6 +795,78 @@ fn execute_effect_inner(
                 execute_effect_inner(state, player, card, sub, target, choose_one_index, outcome)?;
             }
         }
+        CardEffect::ChangeMinionType {
+            new_type,
+            friendly_only,
+        } => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                _ => {
+                    if *friendly_only {
+                        state.player(player).board.first().map(|m| m.entity_id)
+                    } else {
+                        state
+                            .player(opponent)
+                            .board
+                            .first()
+                            .or_else(|| state.player(player).board.first())
+                            .map(|m| m.entity_id)
+                    }
+                }
+            };
+            if let Some(eid) = target_eid {
+                for pid in [player, opponent] {
+                    if let Some(m) = state
+                        .player_mut(pid)
+                        .board
+                        .iter_mut()
+                        .find(|m| m.entity_id == eid)
+                    {
+                        let from = m.pokemon_type;
+                        m.pokemon_type = *new_type;
+                        state.event_queue.push(GameEvent::TypeChanged {
+                            target: TargetRef::Minion(eid),
+                            from,
+                            to: *new_type,
+                        });
+                        outcome.type_effects_applied += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        CardEffect::GrantAllFriendlyTypeGuard => {
+            for m in &mut state.player_mut(player).board {
+                m.type_guard = true;
+                outcome.type_effects_applied += 1;
+            }
+        }
+        CardEffect::ActivateInverseRoom { turns } => {
+            state.inverse_type_turns = state.inverse_type_turns.max(*turns);
+            state.event_queue.push(GameEvent::InverseRoomActivated {
+                player,
+                turns: *turns,
+            });
+            outcome.type_effects_applied += 1;
+        }
+        CardEffect::DrainOpponentTypeEnergy { amount } => {
+            let opp_hero = &mut state.player_mut(opponent).hero;
+            let before = opp_hero.type_burst_charges;
+            opp_hero.type_burst_charges = opp_hero.type_burst_charges.saturating_sub(*amount);
+            if opp_hero.type_burst_charges < before || *amount > 0 {
+                outcome.type_effects_applied += 1;
+            }
+        }
+        CardEffect::GainTypeEnergy { amount } => {
+            let hero = &mut state.player_mut(player).hero;
+            if hero.type_burst_charges < DEFAULT_TYPE_BURST_CHARGES {
+                hero.type_burst_charges = hero
+                    .type_burst_charges
+                    .saturating_add(*amount)
+                    .min(DEFAULT_TYPE_BURST_CHARGES);
+            }
+            outcome.type_effects_applied += 1;
+        }
     }
 
     Ok(())
@@ -732,6 +931,9 @@ pub(crate) fn minion(
         },
         assets: CardAssetMeta::for_dex(dex_id),
         effect,
+        trigger: None,
+        synergy: None,
+        aura: None,
     }
 }
 
@@ -770,6 +972,9 @@ pub(crate) fn spell(
         },
         assets: CardAssetMeta::for_dex(dex_id),
         effect,
+        trigger: None,
+        synergy: None,
+        aura: None,
     }
 }
 
@@ -808,6 +1013,9 @@ pub(crate) fn weapon(
         },
         assets: CardAssetMeta::for_dex(dex_id),
         effect: CardEffect::EquipWeapon { attack, durability },
+        trigger: None,
+        synergy: None,
+        aura: None,
     }
 }
 
@@ -848,5 +1056,8 @@ pub(crate) fn secret(
             trigger,
             on_trigger: Box::new(on_trigger),
         },
+        trigger: None,
+        synergy: None,
+        aura: None,
     }
 }

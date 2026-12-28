@@ -84,7 +84,7 @@ export const HandArc: React.FC<HandArcProps> = ({
 
   const count = cards.length;
   const maxSpreadDeg = Math.min(28, Math.max(8, count * 4.4));
-  const overlapPx = count > 7 ? -58 : count > 5 ? -46 : count > 3 ? -32 : -22;
+  const overlapPx = count > 9 ? -93 : count > 8 ? -83 : count > 7 ? -71 : count > 6 ? -56 : count > 5 ? -46 : count > 3 ? -32 : -22;
 
   return (
     <div
@@ -103,14 +103,15 @@ export const HandArc: React.FC<HandArcProps> = ({
           const angleDeg = norm * (maxSpreadDeg / 2);
           const archDropPx = Math.round(norm * norm * (count > 5 ? 20 : 12));
 
-          const isHovered = hoveredId === entry.instanceId;
+          // Once a card is chosen nothing enlarges, so the hand never covers the board it is played on.
+          const isHovered = hoveredId === entry.instanceId && selectedInstanceId === null;
           const isSelected = selectedInstanceId === entry.instanceId;
           const isDragging = draggingInstanceId === entry.instanceId;
 
           const transform = isHovered
-            ? `translate3d(0, -108px, 0) rotate(0deg) scale3d(1.42, 1.42, 1)`
+            ? `translate3d(0, -92px, 0) rotate(0deg) scale3d(1.8, 1.8, 1)`
             : isSelected
-              ? `translate3d(0, -64px, 0) rotate(0deg) scale3d(1.24, 1.24, 1)`
+              ? `translate3d(0, -56px, 0) rotate(0deg) scale3d(1.2, 1.2, 1)`
               : `translate3d(0, ${archDropPx}px, 0) rotate(${angleDeg.toFixed(2)}deg)`;
 
           return (
@@ -122,7 +123,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                 marginLeft: idx === 0 ? 0 : overlapPx,
                 transform,
                 zIndex: isHovered ? 80 : isSelected ? 65 : idx + 1,
-                opacity: isDragging ? 0.48 : 1,
+                opacity: isDragging ? 0 : 1,
                 transformOrigin: 'bottom center',
                 transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
               }}
@@ -145,6 +146,8 @@ export const HandArc: React.FC<HandArcProps> = ({
                 }}
                 onPointerDown={(_, e) => {
                   if (e.button !== 0) return;
+                  // A touch has no hover: holding a card down is how it is read.
+                  setHoveredId(entry.instanceId);
                   const rect = e.currentTarget.getBoundingClientRect();
                   activeDragRef.current = {
                     entry,

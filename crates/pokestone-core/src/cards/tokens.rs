@@ -1,6 +1,7 @@
 //! Non-collectible tokens (Pichu 1/1, 4 Water Totems, The Coin).
 
 use crate::cards::{CardAssetMeta, CardEffect, CardEntry};
+use crate::mechanics::{CardTrigger, TriggerEffect, TriggerEvent};
 use crate::types::{CardDef, CardKind, HeroClass, Keyword, PokemonType, Rarity};
 
 pub(crate) fn token_cards() -> Vec<CardEntry> {
@@ -25,6 +26,9 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             },
             assets: CardAssetMeta::for_dex(172),
             effect: CardEffect::Vanilla,
+            trigger: None,
+            synergy: None,
+            aura: None,
         },
         CardEntry {
             def: CardDef {
@@ -41,12 +45,18 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
                 keywords: Vec::new(),
                 spell_damage: 0,
                 overload: 0,
-                text: "At the end of your turn, restore 1 Health to all friendly minions."
+                text: "At the end of your turn, restore 1 Health to all friendly characters."
                     .to_string(),
                 collectible: false,
             },
             assets: CardAssetMeta::for_dex(60),
             effect: CardEffect::RestoreAllFriendly { amount: 1 },
+            trigger: Some(CardTrigger {
+                on: TriggerEvent::EndOfYourTurn,
+                effect: TriggerEffect::Card(CardEffect::RestoreAllFriendly { amount: 1 }),
+            }),
+            synergy: None,
+            aura: None,
         },
         CardEntry {
             def: CardDef {
@@ -68,6 +78,9 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             },
             assets: CardAssetMeta::for_dex(90),
             effect: CardEffect::Vanilla,
+            trigger: None,
+            synergy: None,
+            aura: None,
         },
         CardEntry {
             def: CardDef {
@@ -89,6 +102,9 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             },
             assets: CardAssetMeta::for_dex(116),
             effect: CardEffect::Vanilla,
+            trigger: None,
+            synergy: None,
+            aura: None,
         },
         CardEntry {
             def: CardDef {
@@ -110,6 +126,9 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             },
             assets: CardAssetMeta::for_dex(98),
             effect: CardEffect::Vanilla,
+            trigger: None,
+            synergy: None,
+            aura: None,
         },
         CardEntry {
             def: CardDef {
@@ -131,6 +150,9 @@ pub(crate) fn token_cards() -> Vec<CardEntry> {
             },
             assets: CardAssetMeta::for_dex(52),
             effect: CardEffect::GainTempMana { amount: 1 },
+            trigger: None,
+            synergy: None,
+            aura: None,
         },
     ]
 }

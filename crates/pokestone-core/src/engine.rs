@@ -8,10 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::cards::{CardDatabase, CardEffect, SecretTrigger};
+use crate::cards::{CardDatabase, CardEffect, SecretTrigger, TargetRule, WATER_TOTEM_IDS};
 use crate::damage::{
-    apply_aoe_damage, apply_damage, apply_healing, calculate_damage, consume_type_burst_charge,
-    ensure_type_burst_available, target_pokemon_type, DamageModifiers,
+    apply_aoe_damage, apply_damage, apply_healing, board_negates_weakness,
+    consume_type_burst_charge, ensure_type_burst_available, resolve_damage_for_target,
+    DamageModifiers, DamageOutcome,
 };
 use crate::events::GameEvent;
 use crate::keywords::{
@@ -21,11 +22,23 @@ use crate::keywords::{
     silence_minion, thaw_frozen_characters_at_turn_end, total_spell_damage,
     validate_attack_target, validate_choose_one_index, SecretBehavior,
 };
+use crate::mechanics::{evolves_from, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
+use crate::modifiers::{
+    passive_end_of_turn_hero_heal, passive_evolve_bonus, passive_first_card_cost_reduction,
+    passive_friendly_death_hero_damage, passive_friendly_minion_attack_bonus,
+    passive_golden_card_stat_bonus, passive_has_max_revive, passive_has_permanent_inverse_room,
+    passive_hero_power_bonus_damage, MatchModifiers, PassiveEffect,
+};
+use crate::type_chart::{effective_matchup, Effectiveness};
 use crate::types::{
     CardDef, CardFinish, CardInstance, CardKind, EngineError, EntityId, GameAction, GamePhase,
     GameState, HeroClass, Keyword, MinionInstance, PlayerId, PokemonType, Rarity, SecretInstance,
-    TargetRef, ValidAction, WeaponState, MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA,
+    TargetRef, ValidAction, WeaponState, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE, MAX_HAND_SIZE,
+    MAX_MANA,
 };
+
+/// Attack and Health an evolved minion gains.
+pub const EVOLVE_BONUS: i32 = 1;
 
 /// Canonical card ID for The Coin granted to the second player.
 pub const THE_COIN_CARD_ID: &str = "the_coin";
@@ -44,6 +57,9 @@ pub const MAX_SECRETS: usize = 5;
 
 /// Cost of every standard 2-mana Hero Power.
 pub const HERO_POWER_COST: u8 = 2;
+
+/// Armor the second player starts with, on top of the extra card and The Coin.
+pub const SECOND_PLAYER_ARMOR: u32 = 5;
 
 /// Returns the built-in `CardDef` for The Coin (0-mana +1 temporary mana spell).
 pub fn the_coin_card_def() -> CardDef {
@@ -157,6 +173,8 @@ pub struct GameEngine {
     deathrattles: HashMap<String, DeathrattleEffect>,
     card_effects: HashMap<String, CardEffect>,
     secret_behaviors: HashMap<String, SecretBehavior>,
+    /// First queued event whose damage and deaths have not been answered by ongoing abilities yet.
+    next_reaction: usize,
 }
 
 impl GameEngine {
@@ -170,6 +188,28 @@ impl GameEngine {
         p1_deck: Vec<(String, CardFinish)>,
         p2_deck: Vec<(String, CardFinish)>,
         defs: impl IntoIterator<Item = CardDef>,
+    ) -> Result<Self, EngineError> {
+        Self::new_match_with_modifiers(
+            seed,
+            p1_class,
+            p2_class,
+            p1_deck,
+            p2_deck,
+            defs,
+            MatchModifiers::default(),
+        )
+    }
+
+    /// Creates and initializes a new match with optional per-seat [`MatchModifiers`]
+    /// (used for Pokemon League boss gimmicks and Battle Tower held-item relics).
+    pub fn new_match_with_modifiers(
+        seed: u64,
+        p1_class: HeroClass,
+        p2_class: HeroClass,
+        p1_deck: Vec<(String, CardFinish)>,
+        p2_deck: Vec<(String, CardFinish)>,
+        defs: impl IntoIterator<Item = CardDef>,
+        modifiers: MatchModifiers,
     ) -> Result<Self, EngineError> {
         let mut card_defs = HashMap::new();
         for token in builtin_token_defs() {
@@ -244,6 +284,7 @@ impl GameEngine {
             deathrattles: HashMap::new(),
             card_effects: HashMap::new(),
             secret_behaviors: HashMap::new(),
+            next_reaction: 0,
         };
 
         // First player draws 3 cards; second player draws 4 cards.
@@ -254,7 +295,129 @@ impl GameEngine {
             engine.draw_card(second_player);
         }
 
+        if !modifiers.is_empty() {
+            engine.apply_starting_passives(PlayerId::P1, modifiers.p1);
+            engine.apply_starting_passives(PlayerId::P2, modifiers.p2);
+        }
+
         Ok(engine)
+    }
+
+    fn apply_starting_passives(&mut self, player: PlayerId, passives: Vec<PassiveEffect>) {
+        self.state.player_mut(player).active_passives = passives.clone();
+        for passive in passives {
+            match passive {
+                PassiveEffect::StartingArmor { amount } => {
+                    self.state.player_mut(player).hero.armor =
+                        self.state.player(player).hero.armor.saturating_add(amount);
+                }
+                PassiveEffect::StartingMaxHp { amount } => {
+                    let hero = &mut self.state.player_mut(player).hero;
+                    hero.max_hp = (hero.max_hp + amount).max(1);
+                    hero.hp = (hero.hp + amount).max(1);
+                }
+                PassiveEffect::StartingTypeBurstCharges { extra } => {
+                    let hero = &mut self.state.player_mut(player).hero;
+                    hero.type_burst_charges = hero.type_burst_charges.saturating_add(extra);
+                }
+                PassiveEffect::StartingExtraMana { extra } => {
+                    let p = self.state.player_mut(player);
+                    p.max_mana = p.max_mana.saturating_add(extra).min(MAX_MANA);
+                }
+                PassiveEffect::StartingWeapon {
+                    card_id,
+                    attack,
+                    durability,
+                } => {
+                    let entity_id = self.state.alloc_entity_id();
+                    let pokemon_type = self
+                        .card_defs
+                        .get(&card_id)
+                        .map(|d| d.pokemon_type)
+                        .unwrap_or_else(|| self.state.player(player).hero.primary_type);
+                    let weapon = WeaponState {
+                        entity_id,
+                        card_id: card_id.clone(),
+                        pokemon_type,
+                        attack: attack.max(0),
+                        durability: durability.max(1),
+                        keywords: Vec::new(),
+                    };
+                    self.state.player_mut(player).hero.weapon = Some(weapon);
+                    self.state.event_queue.push(GameEvent::WeaponEquipped {
+                        player,
+                        entity_id,
+                        card_id,
+                    });
+                }
+                PassiveEffect::StartingTokenMinion { card_id } => {
+                    let _ = self.summon_token(player, &card_id);
+                }
+                PassiveEffect::PermanentInverseRoom => {
+                    self.state.inverse_type_turns = 255;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn apply_post_mulligan_passives(&mut self) {
+        for pid in [PlayerId::P1, PlayerId::P2] {
+            let bonus_legendaries: Vec<u8> = self
+                .state
+                .player(pid)
+                .active_passives
+                .iter()
+                .filter_map(|p| match p {
+                    PassiveEffect::StartingBonusLegendary { cost_reduction } => {
+                        Some(*cost_reduction)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if bonus_legendaries.is_empty() {
+                continue;
+            }
+            let hero_class = self.state.player(pid).hero.class;
+            let mut candidates: Vec<(String, u8)> = self
+                .card_defs
+                .values()
+                .filter(|d| {
+                    d.collectible
+                        && d.rarity == Rarity::Legendary
+                        && (d.class == Some(hero_class) || d.class.is_none())
+                })
+                .map(|d| (d.id.clone(), d.cost))
+                .collect();
+            candidates.sort_by(|a, b| a.0.cmp(&b.0));
+            if candidates.is_empty() {
+                continue;
+            }
+            for cost_reduction in bonus_legendaries {
+                let idx = self.state.rng.gen_range_usize(0..candidates.len());
+                let (card_id, base_cost) = candidates[idx].clone();
+                let cost = base_cost.saturating_sub(cost_reduction);
+                let entity_id = self.state.alloc_entity_id();
+                if self.state.player(pid).hand.len() < MAX_HAND_SIZE {
+                    self.state.player_mut(pid).hand.push(CardInstance {
+                        entity_id,
+                        card_id: card_id.clone(),
+                        finish: CardFinish::Golden,
+                        cost,
+                        owner: pid,
+                    });
+                    self.state.event_queue.push(GameEvent::CardDrawn {
+                        player: pid,
+                        entity_id,
+                        card_id,
+                    });
+                } else {
+                    self.state
+                        .event_queue
+                        .push(GameEvent::CardBurned { player: pid, card_id });
+                }
+            }
+        }
     }
 
     /// Registers or replaces a `CardDef` in the engine's card registry.
@@ -345,11 +508,34 @@ impl GameEngine {
             return Err(EngineError::GameAlreadyOver);
         }
 
+        self.next_reaction = self.state.event_queue.len();
+        self.dispatch(action)?;
+        self.resolve_reactions();
+        Ok(())
+    }
+
+    fn dispatch(&mut self, action: GameAction) -> Result<(), EngineError> {
         match action {
             GameAction::Mulligan {
                 player,
                 replace_indices,
             } => self.handle_mulligan(player, replace_indices),
+            GameAction::Evolve {
+                player,
+                hand_index,
+                onto,
+                target,
+                choose_one_index,
+                apply_type_effectiveness,
+            } => self.handle_play_card(
+                player,
+                hand_index,
+                target,
+                None,
+                choose_one_index,
+                apply_type_effectiveness,
+                Some(onto),
+            ),
             GameAction::PlayCard {
                 player,
                 hand_index,
@@ -364,6 +550,7 @@ impl GameEngine {
                 position,
                 choose_one_index,
                 apply_type_effectiveness,
+                None,
             ),
             GameAction::Attack {
                 player,
@@ -376,6 +563,9 @@ impl GameEngine {
                 target,
                 apply_type_effectiveness,
             } => self.handle_hero_power(player, target, apply_type_effectiveness),
+            GameAction::ActivateTypeGuard { player, target } => {
+                self.handle_activate_type_guard(player, target)
+            }
             GameAction::ChooseDiscover {
                 player,
                 choice_index,
@@ -486,6 +676,9 @@ impl GameEngine {
                 });
             }
 
+            self.state.player_mut(second_player).hero.armor += SECOND_PLAYER_ARMOR;
+            self.apply_post_mulligan_passives();
+
             self.state.phase = GamePhase::Main;
             self.start_turn();
         }
@@ -526,9 +719,11 @@ impl GameEngine {
             p.cards_played_this_turn = 0;
             p.hero.hero_power_used = false;
             p.hero.attacks_this_turn = 0;
+            p.hero.temp_attack = 0;
             for minion in &mut p.board {
                 minion.summoning_sick = false;
                 minion.attacks_this_turn = 0;
+                minion.type_guard = false;
             }
             p.max_mana
         };
@@ -578,9 +773,32 @@ impl GameEngine {
     fn handle_end_turn(&mut self, player: PlayerId) -> Result<(), EngineError> {
         self.validate_main_turn(player)?;
 
+        self.fire_triggers(player, TriggerEvent::EndOfYourTurn, None);
+        self.resolve_reactions();
+        if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+            return Ok(());
+        }
+
+        let end_turn_heal =
+            passive_end_of_turn_hero_heal(&self.state.player(player).active_passives);
+        if end_turn_heal > 0 {
+            self.apply_healing_to_target(None, TargetRef::Hero(player), end_turn_heal);
+        }
+
         // Hearthstone freeze expiration: frozen characters that could have attacked and did not
         // thaw at the end of their controller's turn.
         thaw_frozen_characters_at_turn_end(self.state.player_mut(player));
+        self.state.player_mut(player).hero.temp_attack = 0;
+        let permanent_inverse = passive_has_permanent_inverse_room(
+            &self.state.player(PlayerId::P1).active_passives,
+        ) || passive_has_permanent_inverse_room(
+            &self.state.player(PlayerId::P2).active_passives,
+        );
+        if permanent_inverse {
+            self.state.inverse_type_turns = 255;
+        } else {
+            self.state.inverse_type_turns = self.state.inverse_type_turns.saturating_sub(1);
+        }
 
         self.state.event_queue.push(GameEvent::TurnEnded {
             player,
@@ -597,6 +815,149 @@ impl GameEngine {
         Ok(())
     }
 
+    /// Effective mana cost to play `card` from hand, applying `FirstCardCostReduction`
+    /// (e.g. Choice Scarf) to the first card played each turn.
+    pub fn effective_card_cost(&self, player: PlayerId, card: &CardInstance) -> u8 {
+        let p = self.state.player(player);
+        let discount = if p.cards_played_this_turn == 0 {
+            passive_first_card_cost_reduction(&p.active_passives)
+        } else {
+            0
+        };
+        card.cost.saturating_sub(discount)
+    }
+
+    /// Mana needed to play `card` onto `onto`: the earlier stage pays for its own part,
+    /// minus any `EvolveBonus` passive discount (e.g. Rare Candy).
+    pub fn evolve_cost(&self, card: &CardInstance, onto: &MinionInstance) -> u8 {
+        let paid = self.card_defs.get(&onto.card_id).map_or(0, |def| def.cost);
+        let (cost_reduction, _, _) =
+            passive_evolve_bonus(&self.state.player(card.owner).active_passives);
+        let first_discount = if self.state.player(card.owner).cards_played_this_turn == 0 {
+            passive_first_card_cost_reduction(&self.state.player(card.owner).active_passives)
+        } else {
+            0
+        };
+        card.cost
+            .saturating_sub(paid)
+            .saturating_sub(cost_reduction)
+            .saturating_sub(first_discount)
+    }
+
+    /// True when `def` is the next stage of the species on the board.
+    pub fn can_evolve(&self, def: &CardDef, onto: &MinionInstance) -> bool {
+        def.kind == CardKind::Minion
+            && evolves_from(def.dex_id).is_some()
+            && evolves_from(def.dex_id)
+                == self.card_defs.get(&onto.card_id).map(|base| base.dex_id)
+    }
+
+    pub fn card_trigger(&self, card_id: &str) -> Option<&'static CardTrigger> {
+        CardDatabase::standard_core().get(card_id)?.trigger.as_ref()
+    }
+
+    pub fn card_synergy(&self, card_id: &str) -> Option<&'static Synergy> {
+        CardDatabase::standard_core().get(card_id)?.synergy.as_ref()
+    }
+
+    /// Fires every matching ongoing ability of `owner`, oldest minion first.
+    fn fire_triggers(&mut self, owner: PlayerId, on: TriggerEvent, except: Option<EntityId>) {
+        let mut ready: Vec<(u64, EntityId)> = self
+            .state
+            .player(owner)
+            .board
+            .iter()
+            .filter(|m| Some(m.entity_id) != except)
+            .map(|m| (m.summon_seq, m.entity_id))
+            .collect();
+        ready.sort_unstable();
+        for (_, entity_id) in ready {
+            self.fire_trigger(owner, entity_id, on);
+        }
+    }
+
+    fn fire_trigger(&mut self, owner: PlayerId, entity_id: EntityId, on: TriggerEvent) {
+        if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+            return;
+        }
+        let board = &self.state.player(owner).board;
+        let Some(minion) =
+            board.iter().find(|m| m.entity_id == entity_id && !m.silenced && m.health > 0)
+        else {
+            return;
+        };
+        let card_id = minion.card_id.clone();
+        let Some(trigger) = self.card_trigger(&card_id).filter(|t| t.on == on) else {
+            return;
+        };
+        let Some(def) = self.card_defs.get(&card_id).cloned() else {
+            return;
+        };
+        self.state.event_queue.push(GameEvent::AbilityTriggered { owner, entity_id, card_id });
+        let source = Some(TargetRef::Minion(entity_id));
+        match &trigger.effect {
+            TriggerEffect::BuffSelf { attack, health } => {
+                let board = &mut self.state.player_mut(owner).board;
+                if let Some(minion) = board.iter_mut().find(|m| m.entity_id == entity_id) {
+                    minion.attack += attack;
+                    minion.health += health;
+                    minion.max_health += health;
+                }
+            }
+            TriggerEffect::DamageRandomEnemy { amount } => {
+                let opponent = owner.opponent();
+                let mut targets = vec![TargetRef::Hero(opponent)];
+                targets.extend(
+                    self.state.player(opponent).board.iter().map(|m| TargetRef::Minion(m.entity_id)),
+                );
+                let picked = self.state.rng.gen_range_usize(0..targets.len());
+                let mods = DamageModifiers::from_keywords(&def.keywords, Some(owner), true);
+                apply_damage(&mut self.state, source, targets[picked], *amount, None, mods);
+            }
+            TriggerEffect::Card(effect) => {
+                self.execute_engine_effect(owner, source, &def, effect, None, 0, false, false, None);
+            }
+        }
+        self.resolve_deaths();
+    }
+
+    /// Answers the damage and deaths of the current action with ongoing abilities. Abilities can set
+    /// each other off, so the number of answers per action is capped.
+    fn resolve_reactions(&mut self) {
+        const MAX_REACTIONS: usize = 40;
+        for _ in 0..MAX_REACTIONS {
+            let answered = loop {
+                let Some(event) = self.state.event_queue.get(self.next_reaction) else {
+                    return;
+                };
+                self.next_reaction += 1;
+                match *event {
+                    GameEvent::DamageDealt { target: TargetRef::Minion(id), amount, .. }
+                        if amount > 0 =>
+                    {
+                        break (id, None);
+                    }
+                    GameEvent::MinionDied { owner, entity_id, .. } => {
+                        break (entity_id, Some(owner));
+                    }
+                    _ => {}
+                }
+            };
+            match answered {
+                (dead, Some(owner)) => {
+                    self.fire_triggers(owner, TriggerEvent::FriendlyDies, Some(dead));
+                }
+                (hurt, None) => {
+                    for owner in [PlayerId::P1, PlayerId::P2] {
+                        self.fire_trigger(owner, hurt, TriggerEvent::ThisTakesDamage);
+                    }
+                }
+            }
+        }
+        self.next_reaction = self.state.event_queue.len();
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn handle_play_card(
         &mut self,
         player: PlayerId,
@@ -605,6 +966,7 @@ impl GameEngine {
         position: Option<usize>,
         choose_one_index: Option<usize>,
         apply_type_effectiveness: bool,
+        onto: Option<EntityId>,
     ) -> Result<(), EngineError> {
         self.validate_main_turn(player)?;
 
@@ -622,9 +984,26 @@ impl GameEngine {
             .ok_or_else(|| EngineError::CardNotFound(card.card_id.clone()))?
             .clone();
 
-        if p_state.mana < card.cost {
+        let earlier_stage = match onto {
+            None => None,
+            Some(entity_id) => {
+                let slot = p_state
+                    .board
+                    .iter()
+                    .position(|m| m.entity_id == entity_id && self.can_evolve(&def, m))
+                    .ok_or_else(|| {
+                        EngineError::IllegalAction(format!("{} cannot evolve from that minion", def.id))
+                    })?;
+                Some((slot, p_state.board[slot].clone()))
+            }
+        };
+        let cost = earlier_stage
+            .as_ref()
+            .map_or_else(|| self.effective_card_cost(player, card), |(_, m)| self.evolve_cost(card, m));
+
+        if p_state.mana < cost {
             return Err(EngineError::InsufficientMana {
-                required: card.cost,
+                required: cost,
                 available: p_state.mana,
             });
         }
@@ -639,7 +1018,7 @@ impl GameEngine {
         // Validate kind-specific constraints BEFORE mutating state.
         match def.kind {
             CardKind::Minion => {
-                if p_state.board.len() >= MAX_BOARD_SIZE {
+                if onto.is_none() && p_state.board.len() >= MAX_BOARD_SIZE {
                     return Err(EngineError::BoardFull);
                 }
                 if let Some(pos) = position {
@@ -674,6 +1053,10 @@ impl GameEngine {
 
         if let Some(t) = target {
             self.validate_target_exists_and_targetable(player, t)?;
+            let allowed = self.card_targets(player, &def, resolved_choose_one);
+            if allowed.is_some_and(|list| !list.contains(&t)) {
+                return Err(EngineError::InvalidTarget(format!("{} cannot target that", def.id)));
+            }
         }
 
         // --- All validations passed; begin state mutation ---
@@ -683,7 +1066,7 @@ impl GameEngine {
         let played_card = self.state.player_mut(player).hand.remove(hand_index);
         {
             let p = self.state.player_mut(player);
-            p.mana -= played_card.cost;
+            p.mana -= cost;
             p.cards_played_this_turn += 1;
             apply_overload(p, def.overload);
         }
@@ -699,15 +1082,33 @@ impl GameEngine {
             player,
             entity_id: played_card.entity_id,
             card_id: played_card.card_id.clone(),
-            cost_paid: played_card.cost,
+            cost_paid: cost,
             type_burst_used: apply_type_effectiveness,
         });
 
         match def.kind {
             CardKind::Minion => {
+                self.state.player_mut(player).battle_stats.minions_played = self
+                    .state
+                    .player(player)
+                    .battle_stats
+                    .minions_played
+                    .saturating_add(1);
                 let summon_seq = self.state.alloc_summon_seq();
-                let health = def.health.unwrap_or(1).max(1);
-                let attack = def.attack.unwrap_or(0).max(0);
+                let (gold_atk, gold_hp) = if played_card.finish == CardFinish::Golden
+                    && earlier_stage.is_none()
+                {
+                    passive_golden_card_stat_bonus(&self.state.player(player).active_passives)
+                } else {
+                    (0, 0)
+                };
+                let health = (def.health.unwrap_or(1) + gold_hp).max(1);
+                let atk_aura = if earlier_stage.is_none() {
+                    passive_friendly_minion_attack_bonus(&self.state.player(player).active_passives)
+                } else {
+                    0
+                };
+                let attack = (def.attack.unwrap_or(0) + atk_aura + gold_atk).max(0);
                 let divine_shield = def.keywords.contains(&Keyword::DivineShield);
                 let stealth = def.keywords.contains(&Keyword::Stealth);
 
@@ -728,18 +1129,44 @@ impl GameEngine {
                     silenced: false,
                     summoning_sick: true,
                     attacks_this_turn: 0,
+                    type_guard: false,
                     summon_seq,
                 };
 
-                let pos = position.unwrap_or(self.state.player(player).board.len());
-                self.state.player_mut(player).board.insert(pos, minion);
-                self.state.event_queue.push(GameEvent::MinionSummoned {
-                    player,
-                    entity_id: played_card.entity_id,
-                    card_id: played_card.card_id.clone(),
-                    position: pos,
-                    summon_seq,
-                });
+                let entity_id = if let Some((slot, before)) = &earlier_stage {
+                    self.state
+                        .player_mut(player)
+                        .battle_stats
+                        .evolutions_performed = self
+                        .state
+                        .player(player)
+                        .battle_stats
+                        .evolutions_performed
+                        .saturating_add(1);
+                    let evolved = self.evolved_minion(minion, before);
+                    let entity_id = evolved.entity_id;
+                    self.state.player_mut(player).board[*slot] = evolved;
+                    self.state.event_queue.push(GameEvent::MinionEvolved {
+                        player,
+                        entity_id,
+                        from_card_id: before.card_id.clone(),
+                        card_id: played_card.card_id.clone(),
+                    });
+                    entity_id
+                } else {
+                    let pos = position.unwrap_or(self.state.player(player).board.len());
+                    self.state.player_mut(player).board.insert(pos, minion);
+                    self.state.event_queue.push(GameEvent::MinionSummoned {
+                        player,
+                        entity_id: played_card.entity_id,
+                        card_id: played_card.card_id.clone(),
+                        position: pos,
+                        summon_seq,
+                    });
+                    played_card.entity_id
+                };
+
+                self.find_next_stage(player, def.dex_id);
 
                 // Battlecry / Combo / Choose One / Discover trigger ONLY when played from hand
                 // (never when summoned by `summon_token` or other effects).
@@ -751,7 +1178,7 @@ impl GameEngine {
                     if let Some(effect) = self.card_effect(&played_card.card_id) {
                         self.execute_engine_effect(
                             player,
-                            Some(TargetRef::Minion(played_card.entity_id)),
+                            Some(TargetRef::Minion(entity_id)),
                             &def,
                             &effect,
                             target,
@@ -763,8 +1190,35 @@ impl GameEngine {
                     }
                 }
 
+                if let Some(synergy) = self.card_synergy(&played_card.card_id) {
+                    let has_ally = self
+                        .state
+                        .player(player)
+                        .board
+                        .iter()
+                        .any(|m| m.entity_id != entity_id && m.pokemon_type == synergy.pokemon_type);
+                    if has_ally {
+                        self.execute_engine_effect(
+                            player,
+                            Some(TargetRef::Minion(entity_id)),
+                            &def,
+                            &synergy.effect,
+                            target,
+                            0,
+                            was_combo_active,
+                            false,
+                            None,
+                        );
+                    }
+                }
+
                 // Trigger opponent's OnEnemyPlayMinion secrets (only on opponent's turn).
-                self.trigger_opponent_minion_secrets(player, played_card.entity_id);
+                self.trigger_opponent_minion_secrets(player, entity_id);
+                self.resolve_deaths();
+                if onto.is_some() {
+                    self.fire_triggers(player, TriggerEvent::YouEvolve, Some(entity_id));
+                }
+                self.fire_triggers(player, TriggerEvent::YouPlay(def.pokemon_type), Some(entity_id));
             }
             CardKind::Weapon => {
                 if let Some(old_weapon) = self.state.player_mut(player).hero.weapon.take() {
@@ -812,6 +1266,12 @@ impl GameEngine {
                 }
             }
             CardKind::Spell => {
+                self.state.player_mut(player).battle_stats.spells_cast = self
+                    .state
+                    .player(player)
+                    .battle_stats
+                    .spells_cast
+                    .saturating_add(1);
                 // Opponent's Counterspell / OnEnemyCastSpell secrets trigger BEFORE spell resolution.
                 // Note: Type Effectiveness charge was ALREADY consumed above when cast!
                 if self.trigger_opponent_spell_secrets(player) {
@@ -836,33 +1296,15 @@ impl GameEngine {
                     );
                 } else if let (Some(base_dmg), Some(tgt)) = (def.attack, target) {
                     let spell_dmg = total_spell_damage(&self.state, player);
-                    let def_type =
-                        target_pokemon_type(&self.state, tgt).unwrap_or(PokemonType::Normal);
-                    let (raw_dmg, eff) = calculate_damage(
+                    let mods = DamageModifiers::from_keywords(&def.keywords, Some(player), false);
+                    self.deal_typed_damage(
+                        player,
+                        Some(TargetRef::Hero(player)),
+                        tgt,
                         base_dmg,
                         spell_dmg,
                         def.pokemon_type,
-                        def_type,
-                        type_burst_charges_remaining.is_some(),
-                    );
-                    if let (Some(charges_remaining), Some(eff_val)) =
-                        (type_burst_charges_remaining, eff)
-                    {
-                        self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                            player,
-                            charges_remaining,
-                            attack_type: def.pokemon_type,
-                            defender_type: def_type,
-                            effectiveness: eff_val,
-                        });
-                    }
-                    let mods = DamageModifiers::from_keywords(&def.keywords, Some(player), false);
-                    apply_damage(
-                        &mut self.state,
-                        Some(TargetRef::Hero(player)),
-                        tgt,
-                        raw_dmg,
-                        eff,
+                        type_burst_charges_remaining,
                         mods,
                     );
                 }
@@ -880,6 +1322,113 @@ impl GameEngine {
         }
 
         self.resolve_deaths();
+        if def.kind == CardKind::Spell {
+            self.fire_triggers(player, TriggerEvent::YouCastSpell, None);
+        }
+        Ok(())
+    }
+
+    /// Playing a Pokemon puts its next stage on top of the deck, unless one is already in hand.
+    fn find_next_stage(&mut self, player: PlayerId, dex_id: u16) {
+        let is_next = |card: &CardInstance| {
+            self.card_defs.get(&card.card_id).is_some_and(|def| evolves_from(def.dex_id) == Some(dex_id))
+        };
+        let me = self.state.player(player);
+        if me.hand.iter().any(is_next) {
+            return;
+        }
+        if let Some(index) = me.deck.iter().rposition(is_next) {
+            let deck = &mut self.state.player_mut(player).deck;
+            let card = deck.remove(index);
+            deck.push(card);
+        }
+    }
+
+    /// Puts the next stage in place of `before`. It keeps the buffs, gains +1/+1, is fully healed and
+    /// thawed, and may attack again unless the earlier stage only arrived this turn.
+    fn evolved_minion(&self, fresh: MinionInstance, before: &MinionInstance) -> MinionInstance {
+        let base = self.card_defs.get(&before.card_id);
+        let base_attack = base.and_then(|def| def.attack).unwrap_or(0);
+        let base_health = base.and_then(|def| def.health).unwrap_or(1);
+        let base_keywords = base.map_or(&[][..], |def| &def.keywords);
+        let (_, extra_attack, extra_health) =
+            passive_evolve_bonus(&self.state.player(fresh.owner).active_passives);
+        let max_health = (fresh.max_health + before.max_health - base_health
+            + EVOLVE_BONUS
+            + extra_health)
+            .max(1);
+        let mut keywords = fresh.keywords.clone();
+        for keyword in &before.keywords {
+            if !base_keywords.contains(keyword) && !keywords.contains(keyword) {
+                keywords.push(*keyword);
+            }
+        }
+        MinionInstance {
+            entity_id: before.entity_id,
+            attack: (fresh.attack + before.attack - base_attack + EVOLVE_BONUS + extra_attack)
+                .max(0),
+            health: max_health,
+            max_health,
+            keywords,
+            divine_shield: fresh.divine_shield || before.divine_shield,
+            stealth: fresh.stealth || before.stealth,
+            frozen: false,
+            summoning_sick: before.summoning_sick,
+            attacks_this_turn: 0,
+            type_guard: before.type_guard,
+            summon_seq: before.summon_seq,
+            ..fresh
+        }
+    }
+
+    fn handle_activate_type_guard(
+        &mut self,
+        player: PlayerId,
+        target: TargetRef,
+    ) -> Result<(), EngineError> {
+        self.validate_main_turn(player)?;
+        ensure_type_burst_available(&self.state, player)?;
+
+        let TargetRef::Minion(eid) = target else {
+            return Err(EngineError::InvalidTarget(
+                "Type Guard can only target a friendly minion".to_string(),
+            ));
+        };
+
+        let existing = self
+            .state
+            .player(player)
+            .board
+            .iter()
+            .find(|m| m.entity_id == eid && m.health > 0)
+            .ok_or_else(|| {
+                EngineError::InvalidTarget(format!(
+                    "target {:?} is not an active friendly minion",
+                    eid
+                ))
+            })?;
+
+        if existing.type_guard {
+            return Err(EngineError::IllegalAction(
+                "minion already has Type Guard active".to_string(),
+            ));
+        }
+
+        let charges_remaining = consume_type_burst_charge(&mut self.state, player)?;
+        if let Some(m) = self
+            .state
+            .player_mut(player)
+            .board
+            .iter_mut()
+            .find(|m| m.entity_id == eid)
+        {
+            m.type_guard = true;
+        }
+        self.state.event_queue.push(GameEvent::TypeGuardActivated {
+            player,
+            target,
+            charges_remaining,
+        });
         Ok(())
     }
 
@@ -983,11 +1532,19 @@ impl GameEngine {
                 (m.attack.max(0), m.pokemon_type, kws)
             }
             TargetRef::Hero(_) => {
-                let Some(w) = self.state.player(player).hero.weapon.as_ref() else {
+                let hero = &self.state.player(player).hero;
+                let (w_atk, atk_type, kws) = match hero.weapon.as_ref() {
+                    Some(w) if w.durability > 0 => {
+                        (w.attack.max(0), w.pokemon_type, w.keywords.clone())
+                    }
+                    _ => (0, hero.primary_type, Vec::new()),
+                };
+                let total_atk = w_atk + hero.temp_attack.max(0);
+                if total_atk <= 0 {
                     self.resolve_deaths();
                     return Ok(());
-                };
-                (w.attack.max(0), w.pokemon_type, w.keywords.clone())
+                }
+                (total_atk, atk_type, kws)
             }
         };
 
@@ -1023,41 +1580,30 @@ impl GameEngine {
             }
         };
 
-        // Attacker deals damage to effective_defender (recalculated against redirected type!).
-        let (final_dmg, eff) = calculate_damage(
+        // Attacker deals damage to effective_defender (Heroes are typeless x1; Minions apply
+        // Type Burst, Inverse Room, Solid Rock aura, Resist Berry, Type Guard, Weakness Policy).
+        let atk_mods = DamageModifiers::from_keywords(&atk_keywords, Some(player), true);
+        self.deal_typed_damage(
+            player,
+            Some(attacker),
+            effective_defender,
             atk_value,
             0,
             atk_type,
-            def_type,
-            type_burst_charges_remaining.is_some(),
-        );
-        if let (Some(charges_remaining), Some(eff_val)) = (type_burst_charges_remaining, eff) {
-            self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                player,
-                charges_remaining,
-                attack_type: atk_type,
-                defender_type: def_type,
-                effectiveness: eff_val,
-            });
-        }
-        let atk_mods = DamageModifiers::from_keywords(&atk_keywords, Some(player), true);
-        apply_damage(
-            &mut self.state,
-            Some(attacker),
-            effective_defender,
-            final_dmg,
-            eff,
+            type_burst_charges_remaining,
             atk_mods,
         );
 
         // Defender deals counter-damage ONLY if effective_defender is a minion with >0 attack.
         if def_counter_attack > 0 {
             let def_mods = DamageModifiers::from_keywords(&def_keywords, Some(def_owner), true);
-            apply_damage(
-                &mut self.state,
+            self.deal_typed_damage(
+                def_owner,
                 Some(effective_defender),
                 attacker,
                 def_counter_attack,
+                0,
+                def_type,
                 None,
                 def_mods,
             );
@@ -1109,9 +1655,22 @@ impl GameEngine {
                 })?;
                 self.validate_target_exists_and_targetable(player, t)?;
             }
-            HeroClass::Electric | HeroClass::Water => {
+            HeroClass::Electric => {
                 if p_state.board.len() >= MAX_BOARD_SIZE {
                     return Err(EngineError::BoardFull);
+                }
+            }
+            HeroClass::Water => {
+                if p_state.board.len() >= MAX_BOARD_SIZE {
+                    return Err(EngineError::BoardFull);
+                }
+                let has_available_totem = WATER_TOTEM_IDS
+                    .iter()
+                    .any(|tid| !p_state.board.iter().any(|m| m.card_id == *tid));
+                if !has_available_totem {
+                    return Err(EngineError::IllegalAction(
+                        "all 4 Water Totems are already on the board".to_string(),
+                    ));
                 }
             }
             HeroClass::SteelRock
@@ -1128,34 +1687,34 @@ impl GameEngine {
             p.hero.hero_power_used = true;
         }
 
+        let type_burst_charges_remaining = if apply_type_effectiveness {
+            Some(consume_type_burst_charge(&mut self.state, player)?)
+        } else {
+            None
+        };
+
         self.state.event_queue.push(GameEvent::HeroPowerUsed {
             player,
             target,
             type_burst_used: apply_type_effectiveness,
         });
 
+        let hp_bonus = passive_hero_power_bonus_damage(&self.state.player(player).active_passives);
         match class {
             HeroClass::Esper => {
                 let tgt = target.expect("validated target");
-                let def_type = target_pokemon_type(&self.state, tgt).unwrap_or(PokemonType::Normal);
-                let (dmg, eff) = calculate_damage(1, 0, primary_type, def_type, apply_type_effectiveness);
-                if let Some(eff_val) = eff {
-                    let charges_remaining = consume_type_burst_charge(&mut self.state, player)?;
-                    self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                        player,
-                        charges_remaining,
-                        attack_type: primary_type,
-                        defender_type: def_type,
-                        effectiveness: eff_val,
-                    });
-                }
-                apply_damage(
-                    &mut self.state,
+                self.deal_typed_damage(
+                    player,
                     Some(TargetRef::Hero(player)),
                     tgt,
-                    dmg,
-                    eff,
-                    DamageModifiers::default(),
+                    1 + hp_bonus,
+                    0,
+                    primary_type,
+                    type_burst_charges_remaining,
+                    DamageModifiers {
+                        source_owner: Some(player),
+                        ..DamageModifiers::default()
+                    },
                 );
             }
             HeroClass::SteelRock => {
@@ -1163,26 +1722,17 @@ impl GameEngine {
             }
             HeroClass::Fire => {
                 let opp = player.opponent();
-                let tgt = TargetRef::Hero(opp);
-                let def_type = self.state.player(opp).hero.primary_type;
-                let (dmg, eff) = calculate_damage(2, 0, primary_type, def_type, apply_type_effectiveness);
-                if let Some(eff_val) = eff {
-                    let charges_remaining = consume_type_burst_charge(&mut self.state, player)?;
-                    self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                        player,
-                        charges_remaining,
-                        attack_type: primary_type,
-                        defender_type: def_type,
-                        effectiveness: eff_val,
-                    });
-                }
+                // Heroes are defensively typeless (always x1).
                 apply_damage(
                     &mut self.state,
                     Some(TargetRef::Hero(player)),
-                    tgt,
-                    dmg,
-                    eff,
-                    DamageModifiers::default(),
+                    TargetRef::Hero(opp),
+                    2 + hp_bonus,
+                    None,
+                    DamageModifiers {
+                        source_owner: Some(player),
+                        ..DamageModifiers::default()
+                    },
                 );
             }
             HeroClass::Electric => {
@@ -1217,14 +1767,30 @@ impl GameEngine {
                 });
             }
             HeroClass::Water => {
-                self.summon_token(player, TOKEN_WATER_TOTEM_ID)?;
+                let available: Vec<&str> = WATER_TOTEM_IDS
+                    .iter()
+                    .copied()
+                    .filter(|totem_id| {
+                        !self
+                            .state
+                            .player(player)
+                            .board
+                            .iter()
+                            .any(|m| m.card_id == *totem_id)
+                    })
+                    .collect();
+                let idx = self.state.rng.gen_range_usize(0..available.len());
+                let chosen = available[idx];
+                self.summon_token(player, chosen)?;
             }
             HeroClass::Ghost => {
                 self.apply_damage_to_hero(Some(TargetRef::Hero(player)), player, 2, None);
                 self.draw_card(player);
             }
             HeroClass::Grass => {
-                self.state.player_mut(player).hero.armor += 1;
+                let hero = &mut self.state.player_mut(player).hero;
+                hero.armor += 1;
+                hero.temp_attack += 1;
             }
         }
 
@@ -1302,13 +1868,16 @@ impl GameEngine {
         let def = self
             .card_defs
             .get(card_id)
-            .ok_or_else(|| EngineError::CardNotFound(card_id.to_string()))?
-            .clone();
+            .cloned()
+            .or_else(|| CardDatabase::standard_core().get(card_id).map(|e| e.def.clone()))
+            .ok_or_else(|| EngineError::CardNotFound(card_id.to_string()))?;
 
         let entity_id = self.state.alloc_entity_id();
         let summon_seq = self.state.alloc_summon_seq();
         let health = def.health.unwrap_or(1).max(1);
-        let attack = def.attack.unwrap_or(0).max(0);
+        let atk_aura =
+            passive_friendly_minion_attack_bonus(&self.state.player(player).active_passives);
+        let attack = (def.attack.unwrap_or(0) + atk_aura).max(0);
         let divine_shield = def.keywords.contains(&Keyword::DivineShield);
         let stealth = def.keywords.contains(&Keyword::Stealth);
         let position = self.state.player(player).board.len();
@@ -1330,6 +1899,7 @@ impl GameEngine {
             silenced: false,
             summoning_sick: true,
             attacks_this_turn: 0,
+            type_guard: false,
             summon_seq,
         };
 
@@ -1417,12 +1987,14 @@ impl GameEngine {
                 });
             }
 
-            // 5. Queue and execute Deathrattles strictly in play-order (`summon_seq`).
+            // 5. Queue and execute Deathrattles strictly in play-order (`summon_seq`),
+            // plus passive on-death modifiers (Agatha ping, Max Revive).
             let deathrattle_queue: Vec<DeadMinion> = wave_dead
                 .iter()
                 .filter(|d| d.had_deathrattle)
                 .cloned()
                 .collect();
+            let passive_death_queue = wave_dead.clone();
 
             all_dead.extend(wave_dead);
 
@@ -1435,6 +2007,60 @@ impl GameEngine {
 
                 if let Some(effect) = self.deathrattles.get(&dr.card_id).cloned() {
                     self.execute_deathrattle_effect(&dr, effect);
+                } else if let Some(effect) = self.card_effect(&dr.card_id) {
+                    if let Some(def) = self
+                        .card_defs
+                        .get(&dr.card_id)
+                        .cloned()
+                        .or_else(|| {
+                            CardDatabase::standard_core()
+                                .get(&dr.card_id)
+                                .map(|e| e.def.clone())
+                        })
+                    {
+                        self.execute_engine_effect(
+                            dr.owner,
+                            Some(TargetRef::Minion(dr.entity_id)),
+                            &def,
+                            &effect,
+                            None,
+                            0,
+                            false,
+                            false,
+                            None,
+                        );
+                    }
+                }
+            }
+
+            for dead in passive_death_queue {
+                let death_ping = passive_friendly_death_hero_damage(
+                    &self.state.player(dead.owner).active_passives,
+                );
+                if death_ping > 0 {
+                    self.apply_damage_to_hero(
+                        Some(TargetRef::Hero(dead.owner)),
+                        dead.owner.opponent(),
+                        death_ping,
+                        None,
+                    );
+                }
+                let can_revive = !self.state.player(dead.owner).max_revive_used
+                    && passive_has_max_revive(&self.state.player(dead.owner).active_passives)
+                    && self.state.player(dead.owner).board.len() < MAX_BOARD_SIZE;
+                if can_revive {
+                    self.state.player_mut(dead.owner).max_revive_used = true;
+                    if let Ok(revived_id) = self.summon_token(dead.owner, &dead.card_id) {
+                        if let Some(m) = self
+                            .state
+                            .player_mut(dead.owner)
+                            .board
+                            .iter_mut()
+                            .find(|m| m.entity_id == revived_id)
+                        {
+                            m.health = 1;
+                        }
+                    }
                 }
             }
         }
@@ -1574,35 +2200,81 @@ impl GameEngine {
 
                 // 1. Playable cards from hand.
                 for (hand_index, card) in p_state.hand.iter().enumerate() {
-                    if card.cost > p_state.mana {
-                        continue;
-                    }
                     let Some(def) = self.card_defs.get(&card.card_id) else {
                         continue;
                     };
+                    let choices: &[Option<usize>] = if def.keywords.contains(&Keyword::ChooseOne) {
+                        &[Some(0), Some(1)]
+                    } else {
+                        &[None]
+                    };
+                    for minion in &p_state.board {
+                        if !self.can_evolve(def, minion)
+                            || self.evolve_cost(card, minion) > p_state.mana
+                        {
+                            continue;
+                        }
+                        for (choose_one_index, target) in choices.iter().flat_map(|&choice| {
+                            let targets = self.card_targets(player, def, choice.unwrap_or(0));
+                            let aimed = targets.filter(|list| !list.is_empty());
+                            let aimed = aimed.map_or(vec![None], |list| list.into_iter().map(Some).collect());
+                            aimed.into_iter().map(move |target| (choice, target))
+                        }) {
+                            let can_burst_evolve = can_burst
+                                && def.keywords.contains(&Keyword::Battlecry)
+                                && self
+                                    .card_effect(&def.id)
+                                    .is_some_and(|e| e.deals_minion_damage(target));
+                            actions.push(ValidAction {
+                                action: GameAction::Evolve {
+                                    player,
+                                    hand_index,
+                                    onto: minion.entity_id,
+                                    target,
+                                    choose_one_index,
+                                    apply_type_effectiveness: false,
+                                },
+                                can_apply_type_effectiveness: can_burst_evolve,
+                            });
+                        }
+                    }
+                    if self.effective_card_cost(player, card) > p_state.mana {
+                        continue;
+                    }
 
                     match def.kind {
                         CardKind::Minion => {
                             if p_state.board.len() < MAX_BOARD_SIZE {
-                                let choose_indices: &[Option<usize>] =
-                                    if def.keywords.contains(&Keyword::ChooseOne) {
-                                        &[Some(0), Some(1)]
-                                    } else {
-                                        &[None]
+                                let effect = self.card_effect(&def.id);
+                                let end = p_state.board.len();
+                                for &choose_one_index in choices {
+                                    let targets = self.card_targets(
+                                        player,
+                                        def,
+                                        choose_one_index.unwrap_or(0),
+                                    );
+                                    // A Battlecry without a legal target is skipped, so the minion can still be played.
+                                    let aimed = targets.filter(|list| !list.is_empty());
+                                    let plays: Vec<(Option<TargetRef>, usize)> = match aimed {
+                                        Some(list) => list.into_iter().map(|t| (Some(t), end)).collect(),
+                                        None => (0..=end).map(|position| (None, position)).collect(),
                                     };
-                                for &c_idx in choose_indices {
-                                    for pos in 0..=p_state.board.len() {
+                                    for (target, position) in plays {
+                                        let burst = can_burst
+                                            && def.keywords.contains(&Keyword::Battlecry)
+                                            && effect
+                                                .as_ref()
+                                                .is_some_and(|e| e.deals_minion_damage(target));
                                         actions.push(ValidAction {
                                             action: GameAction::PlayCard {
                                                 player,
                                                 hand_index,
-                                                target: None,
-                                                position: Some(pos),
-                                                choose_one_index: c_idx,
+                                                target,
+                                                position: Some(position),
+                                                choose_one_index,
                                                 apply_type_effectiveness: false,
                                             },
-                                            can_apply_type_effectiveness: can_burst
-                                                && def.keywords.contains(&Keyword::Battlecry),
+                                            can_apply_type_effectiveness: burst,
                                         });
                                     }
                                 }
@@ -1639,30 +2311,31 @@ impl GameEngine {
                             }
                         }
                         CardKind::Spell => {
-                            if card.card_id == THE_COIN_CARD_ID || def.attack.is_none() {
-                                actions.push(ValidAction {
-                                    action: GameAction::PlayCard {
-                                        player,
-                                        hand_index,
-                                        target: None,
-                                        position: None,
-                                        choose_one_index: None,
-                                        apply_type_effectiveness: false,
-                                    },
-                                    can_apply_type_effectiveness: false,
-                                });
-                            } else {
-                                for tgt in self.all_targetable_characters(player) {
+                            let effect = self.card_effect(&def.id);
+                            for &choose_one_index in choices {
+                                let targets = match &effect {
+                                    Some(_) => self.card_targets(player, def, choose_one_index.unwrap_or(0)),
+                                    None => def.attack.map(|_| self.all_targetable_characters(player)),
+                                };
+                                let aimed = targets
+                                    .map_or(vec![None], |list| list.into_iter().map(Some).collect());
+                                for target in aimed {
+                                    let burst = can_burst
+                                        && effect.as_ref().map_or(
+                                            def.attack.is_some()
+                                                && matches!(target, Some(TargetRef::Minion(_))),
+                                            |e| e.deals_minion_damage(target),
+                                        );
                                     actions.push(ValidAction {
                                         action: GameAction::PlayCard {
                                             player,
                                             hand_index,
-                                            target: Some(tgt),
+                                            target,
                                             position: None,
-                                            choose_one_index: None,
+                                            choose_one_index,
                                             apply_type_effectiveness: false,
                                         },
-                                        can_apply_type_effectiveness: can_burst,
+                                        can_apply_type_effectiveness: burst,
                                     });
                                 }
                             }
@@ -1729,46 +2402,34 @@ impl GameEngine {
                                 defender: TargetRef::Hero(opponent),
                                 apply_type_effectiveness: false,
                             },
-                            can_apply_type_effectiveness: can_burst,
+                            can_apply_type_effectiveness: false,
                         });
                     }
                 }
 
-                // Hero attack with equipped weapon.
-                if !p_state.hero.frozen {
-                    if let Some(weapon) = &p_state.hero.weapon {
-                        let max_hero_attacks = if weapon.keywords.contains(&Keyword::Windfury) {
-                            2
-                        } else {
-                            1
-                        };
-                        if weapon.attack > 0
-                            && weapon.durability > 0
-                            && p_state.hero.attacks_this_turn < max_hero_attacks
-                        {
-                            for &def in &legal_minion_defenders {
-                                actions.push(ValidAction {
-                                    action: GameAction::Attack {
-                                        player,
-                                        attacker: TargetRef::Hero(player),
-                                        defender: def,
-                                        apply_type_effectiveness: false,
-                                    },
-                                    can_apply_type_effectiveness: can_burst,
-                                });
-                            }
-                            if can_attack_enemy_hero {
-                                actions.push(ValidAction {
-                                    action: GameAction::Attack {
-                                        player,
-                                        attacker: TargetRef::Hero(player),
-                                        defender: TargetRef::Hero(opponent),
-                                        apply_type_effectiveness: false,
-                                    },
-                                    can_apply_type_effectiveness: can_burst,
-                                });
-                            }
-                        }
+                // Hero attack with equipped weapon and/or temporary attack (e.g. Grass Hero Power).
+                if can_hero_attack_now(&p_state.hero).is_ok() {
+                    for &def in &legal_minion_defenders {
+                        actions.push(ValidAction {
+                            action: GameAction::Attack {
+                                player,
+                                attacker: TargetRef::Hero(player),
+                                defender: def,
+                                apply_type_effectiveness: false,
+                            },
+                            can_apply_type_effectiveness: can_burst,
+                        });
+                    }
+                    if can_attack_enemy_hero {
+                        actions.push(ValidAction {
+                            action: GameAction::Attack {
+                                player,
+                                attacker: TargetRef::Hero(player),
+                                defender: TargetRef::Hero(opponent),
+                                apply_type_effectiveness: false,
+                            },
+                            can_apply_type_effectiveness: false,
+                        });
                     }
                 }
 
@@ -1783,7 +2444,8 @@ impl GameEngine {
                                         target: Some(tgt),
                                         apply_type_effectiveness: false,
                                     },
-                                    can_apply_type_effectiveness: can_burst,
+                                    can_apply_type_effectiveness: can_burst
+                                        && matches!(tgt, TargetRef::Minion(_)),
                                 });
                             }
                         }
@@ -1799,8 +2461,23 @@ impl GameEngine {
                                 });
                             }
                         }
-                        HeroClass::Electric | HeroClass::Water => {
+                        HeroClass::Electric => {
                             if p_state.board.len() < MAX_BOARD_SIZE {
+                                actions.push(ValidAction {
+                                    action: GameAction::UseHeroPower {
+                                        player,
+                                        target: None,
+                                        apply_type_effectiveness: false,
+                                    },
+                                    can_apply_type_effectiveness: false,
+                                });
+                            }
+                        }
+                        HeroClass::Water => {
+                            let has_available_totem = WATER_TOTEM_IDS
+                                .iter()
+                                .any(|tid| !p_state.board.iter().any(|m| m.card_id == *tid));
+                            if p_state.board.len() < MAX_BOARD_SIZE && has_available_totem {
                                 actions.push(ValidAction {
                                     action: GameAction::UseHeroPower {
                                         player,
@@ -1818,7 +2495,7 @@ impl GameEngine {
                                     target: None,
                                     apply_type_effectiveness: false,
                                 },
-                                can_apply_type_effectiveness: can_burst,
+                                can_apply_type_effectiveness: false,
                             });
                         }
                         HeroClass::SteelRock
@@ -1837,6 +2514,21 @@ impl GameEngine {
                     }
                 }
 
+                // 3b. Defensive Type Guard (0 mana, spends 1 Type Energy charge on a friendly minion).
+                if can_burst {
+                    for minion in &p_state.board {
+                        if minion.health > 0 && !minion.type_guard {
+                            actions.push(ValidAction {
+                                action: GameAction::ActivateTypeGuard {
+                                    player,
+                                    target: TargetRef::Minion(minion.entity_id),
+                                },
+                                can_apply_type_effectiveness: false,
+                            });
+                        }
+                    }
+                }
+
                 // 4. End Turn is always legal during Main phase for the active player.
                 actions.push(ValidAction {
                     action: GameAction::EndTurn { player },
@@ -1846,6 +2538,34 @@ impl GameEngine {
                 actions
             }
         }
+    }
+
+    /// Characters `def` may be aimed at. `None` when the card takes no target; an empty list when it
+    /// needs one and there is none.
+    fn card_targets(&self, player: PlayerId, def: &CardDef, choose_one: usize) -> Option<Vec<TargetRef>> {
+        let has_play_trigger = def.kind == CardKind::Spell
+            || [Keyword::Battlecry, Keyword::Combo, Keyword::ChooseOne]
+                .iter()
+                .any(|keyword| def.keywords.contains(keyword));
+        if !has_play_trigger {
+            return None;
+        }
+        let combo = is_combo_active(self.state.player(player).cards_played_this_turn);
+        let rule = self.card_effect(&def.id)?.target_rule(choose_one, combo)?;
+        let mut targets = self.all_targetable_characters(player);
+        let is_friendly = |target: &TargetRef| match target {
+            TargetRef::Hero(owner) => *owner == player,
+            TargetRef::Minion(id) => self.state.player(player).board.iter().any(|m| m.entity_id == *id),
+        };
+        let is_minion = |target: &TargetRef| matches!(target, TargetRef::Minion(_));
+        targets.retain(|target| match rule {
+            TargetRule::Any => true,
+            TargetRule::Enemy => !is_friendly(target),
+            TargetRule::EnemyMinion => is_minion(target) && !is_friendly(target),
+            TargetRule::FriendlyMinion => is_minion(target) && is_friendly(target),
+            TargetRule::AnyMinion => is_minion(target),
+        });
+        Some(targets)
     }
 
     fn all_targetable_characters(&self, acting_player: PlayerId) -> Vec<TargetRef> {
@@ -1921,54 +2641,33 @@ impl GameEngine {
             CardEffect::Vanilla | CardEffect::Secret { .. } => {}
             CardEffect::DealDamage { amount, freeze } => {
                 let resolved = target.unwrap_or(TargetRef::Hero(opponent));
-                let def_type =
-                    target_pokemon_type(&self.state, resolved).unwrap_or(PokemonType::Normal);
-                let (raw_dmg, eff) = calculate_damage(
-                    *amount,
-                    spell_dmg,
-                    def.pokemon_type,
-                    def_type,
-                    type_burst_charges_remaining.is_some(),
-                );
-                if let (Some(charges_remaining), Some(eff_val)) =
-                    (type_burst_charges_remaining, eff)
-                {
-                    self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                        player,
-                        charges_remaining,
-                        attack_type: def.pokemon_type,
-                        defender_type: def_type,
-                        effectiveness: eff_val,
-                    });
-                }
                 let mut mods = base_mods;
                 if *freeze {
                     mods.freeze = true;
                 }
-                apply_damage(&mut self.state, source, resolved, raw_dmg, eff, mods);
-            }
-            CardEffect::DealDamageToEnemyHero { amount } => {
-                let resolved = TargetRef::Hero(opponent);
-                let def_type = self.state.player(opponent).hero.primary_type;
-                let (raw_dmg, eff) = calculate_damage(
+                self.deal_typed_damage(
+                    player,
+                    source,
+                    resolved,
                     *amount,
                     spell_dmg,
                     def.pokemon_type,
-                    def_type,
-                    type_burst_charges_remaining.is_some(),
+                    type_burst_charges_remaining,
+                    mods,
                 );
-                if let (Some(charges_remaining), Some(eff_val)) =
-                    (type_burst_charges_remaining, eff)
-                {
-                    self.state.event_queue.push(GameEvent::TypeBurstActivated {
-                        player,
-                        charges_remaining,
-                        attack_type: def.pokemon_type,
-                        defender_type: def_type,
-                        effectiveness: eff_val,
-                    });
-                }
-                apply_damage(&mut self.state, source, resolved, raw_dmg, eff, base_mods);
+            }
+            CardEffect::DealDamageToEnemyHero { amount } => {
+                let resolved = TargetRef::Hero(opponent);
+                self.deal_typed_damage(
+                    player,
+                    source,
+                    resolved,
+                    *amount,
+                    spell_dmg,
+                    def.pokemon_type,
+                    type_burst_charges_remaining,
+                    base_mods,
+                );
             }
             CardEffect::DealDamageAoe {
                 amount,
@@ -1989,8 +2688,7 @@ impl GameEngine {
                 if *freeze {
                     mods.freeze = true;
                 }
-                apply_aoe_damage(
-                    &mut self.state,
+                self.deal_typed_aoe_damage(
                     player,
                     source,
                     &targets,
@@ -2010,8 +2708,7 @@ impl GameEngine {
                     .chain(self.state.player(PlayerId::P2).board.iter())
                     .map(|m| TargetRef::Minion(m.entity_id))
                     .collect();
-                apply_aoe_damage(
-                    &mut self.state,
+                self.deal_typed_aoe_damage(
                     player,
                     source,
                     &targets,
@@ -2025,6 +2722,9 @@ impl GameEngine {
             CardEffect::RestoreHealth { amount } => {
                 let resolved = target.unwrap_or(TargetRef::Hero(player));
                 apply_healing(&mut self.state, source, resolved, *amount);
+            }
+            CardEffect::RestoreHeroHealth { amount } => {
+                apply_healing(&mut self.state, source, TargetRef::Hero(player), *amount);
             }
             CardEffect::RestoreAllFriendly { amount } => {
                 apply_healing(&mut self.state, source, TargetRef::Hero(player), *amount);
@@ -2273,6 +2973,319 @@ impl GameEngine {
                         type_burst_charges_remaining,
                     );
                 }
+            }
+            CardEffect::ChangeMinionType {
+                new_type,
+                friendly_only,
+            } => {
+                let target_eid = match target {
+                    Some(TargetRef::Minion(eid)) => Some(eid),
+                    _ => {
+                        if *friendly_only {
+                            self.state.player(player).board.first().map(|m| m.entity_id)
+                        } else {
+                            self.state
+                                .player(opponent)
+                                .board
+                                .first()
+                                .or_else(|| self.state.player(player).board.first())
+                                .map(|m| m.entity_id)
+                        }
+                    }
+                };
+                if let Some(eid) = target_eid {
+                    for pid in [player, opponent] {
+                        if let Some(m) = self
+                            .state
+                            .player_mut(pid)
+                            .board
+                            .iter_mut()
+                            .find(|m| m.entity_id == eid)
+                        {
+                            let from = m.pokemon_type;
+                            m.pokemon_type = *new_type;
+                            self.state.event_queue.push(GameEvent::TypeChanged {
+                                target: TargetRef::Minion(eid),
+                                from,
+                                to: *new_type,
+                            });
+                            break;
+                        }
+                    }
+                }
+            }
+            CardEffect::GrantAllFriendlyTypeGuard => {
+                let ids: Vec<EntityId> = self
+                    .state
+                    .player(player)
+                    .board
+                    .iter()
+                    .filter(|m| m.health > 0)
+                    .map(|m| m.entity_id)
+                    .collect();
+                let charges_remaining = self.state.player(player).hero.type_burst_charges;
+                for eid in ids {
+                    if let Some(m) = self
+                        .state
+                        .player_mut(player)
+                        .board
+                        .iter_mut()
+                        .find(|m| m.entity_id == eid)
+                    {
+                        m.type_guard = true;
+                        self.state.event_queue.push(GameEvent::TypeGuardActivated {
+                            player,
+                            target: TargetRef::Minion(eid),
+                            charges_remaining,
+                        });
+                    }
+                }
+            }
+            CardEffect::ActivateInverseRoom { turns } => {
+                self.state.inverse_type_turns = self.state.inverse_type_turns.max(*turns);
+                self.state.event_queue.push(GameEvent::InverseRoomActivated {
+                    player,
+                    turns: *turns,
+                });
+            }
+            CardEffect::DrainOpponentTypeEnergy { amount } => {
+                let opp_hero = &mut self.state.player_mut(opponent).hero;
+                opp_hero.type_burst_charges = opp_hero.type_burst_charges.saturating_sub(*amount);
+            }
+            CardEffect::GainTypeEnergy { amount } => {
+                let hero = &mut self.state.player_mut(player).hero;
+                if hero.type_burst_charges < DEFAULT_TYPE_BURST_CHARGES {
+                    hero.type_burst_charges = hero
+                        .type_burst_charges
+                        .saturating_add(*amount)
+                        .min(DEFAULT_TYPE_BURST_CHARGES);
+                }
+            }
+        }
+    }
+
+    /// Unified typed-damage pipeline used by Attacks, Spells, Battlecries, Hero Powers, and AoEs.
+    ///
+    /// - Heroes are defensively typeless (`x1`).
+    /// - Minions apply Inverse Room, Solid Rock aura (`NegateFriendlyWeakness`), `Resist Berry`
+    ///   (`OnIncomingSuperEffective`), `Type Guard`, and `Weakness Policy` (`OnSuperEffectiveDamageTaken`).
+    #[allow(clippy::too_many_arguments)]
+    fn deal_typed_damage(
+        &mut self,
+        acting_player: PlayerId,
+        source: Option<TargetRef>,
+        target: TargetRef,
+        base_damage: i32,
+        spell_damage: i32,
+        attack_type: PokemonType,
+        type_burst_charges_remaining: Option<u8>,
+        modifiers: DamageModifiers,
+    ) -> DamageOutcome {
+        let mut secret_canceled = false;
+        if let (TargetRef::Minion(eid), Some(_)) = (target, type_burst_charges_remaining) {
+            let total = base_damage.saturating_add(spell_damage);
+            if total > 0 {
+                let found = [PlayerId::P1, PlayerId::P2].into_iter().find_map(|pid| {
+                    self.state
+                        .player(pid)
+                        .board
+                        .iter()
+                        .find(|m| m.entity_id == eid && m.health > 0)
+                        .map(|m| (pid, m.pokemon_type, m.type_guard))
+                });
+                if let Some((def_owner, def_type, type_guard)) = found {
+                    let inverted = self.state.inverse_type_turns > 0;
+                    let raw_eff = effective_matchup(attack_type, def_type, inverted);
+                    if def_owner != acting_player
+                        && raw_eff == Effectiveness::SuperEffective
+                        && !type_guard
+                        && !board_negates_weakness(&self.state, def_owner)
+                    {
+                        secret_canceled =
+                            self.trigger_incoming_super_effective_secrets(acting_player, def_owner);
+                    }
+                }
+            }
+        }
+
+        let resolved = resolve_damage_for_target(
+            &self.state,
+            Some(acting_player),
+            target,
+            base_damage,
+            spell_damage,
+            attack_type,
+            type_burst_charges_remaining.is_some(),
+            secret_canceled,
+        );
+
+        if resolved.guard_triggered {
+            if let (Some(owner), Some(def_type), Some(eff_val)) = (
+                resolved.defender_owner,
+                resolved.defender_type,
+                resolved.guard_effectiveness,
+            ) {
+                self.state.event_queue.push(GameEvent::TypeGuardTriggered {
+                    owner,
+                    target,
+                    attack_type,
+                    defender_type: def_type,
+                    effectiveness: eff_val,
+                    burst_canceled: resolved.burst_canceled_by_guard,
+                });
+            }
+        }
+
+        if let (Some(charges_remaining), Some(eff_val), Some(def_type)) = (
+            type_burst_charges_remaining,
+            resolved.effectiveness,
+            resolved.defender_type,
+        ) {
+            self.state.event_queue.push(GameEvent::TypeBurstActivated {
+                player: acting_player,
+                charges_remaining,
+                attack_type,
+                defender_type: def_type,
+                effectiveness: eff_val,
+            });
+        }
+
+        let outcome = apply_damage(
+            &mut self.state,
+            source,
+            target,
+            resolved.raw_damage,
+            resolved.effectiveness,
+            modifiers,
+        );
+
+        if outcome.actual_damage >= 1
+            && outcome.effectiveness == Some(Effectiveness::SuperEffective)
+            && matches!(target, TargetRef::Minion(_))
+        {
+            if let Some(def_owner) = resolved.defender_owner {
+                if def_owner != acting_player {
+                    self.trigger_super_effective_taken_secrets(acting_player, def_owner, target);
+                }
+            }
+        }
+
+        outcome
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn deal_typed_aoe_damage(
+        &mut self,
+        acting_player: PlayerId,
+        source: Option<TargetRef>,
+        targets: &[TargetRef],
+        base_damage: i32,
+        spell_damage: i32,
+        attack_type: PokemonType,
+        type_burst_charges_remaining: Option<u8>,
+        modifiers: DamageModifiers,
+    ) -> Vec<DamageOutcome> {
+        let mut outcomes = Vec::with_capacity(targets.len());
+        for &target in targets {
+            let outcome = self.deal_typed_damage(
+                acting_player,
+                source,
+                target,
+                base_damage,
+                spell_damage,
+                attack_type,
+                type_burst_charges_remaining,
+                modifiers,
+            );
+            outcomes.push(outcome);
+        }
+        outcomes
+    }
+
+    /// Triggers defender's `OnIncomingSuperEffective` secrets (e.g. Resist Berry) ONLY on opponent's turn.
+    /// Returns `true` if a secret neutralized the incoming Super Effective bonus.
+    fn trigger_incoming_super_effective_secrets(
+        &mut self,
+        acting_player: PlayerId,
+        secret_owner: PlayerId,
+    ) -> bool {
+        if self.state.active_player == secret_owner || acting_player == secret_owner {
+            return false;
+        }
+        let mut secrets = self.state.player(secret_owner).secrets.clone();
+        secrets.sort_by_key(|s| s.play_seq);
+
+        for secret in secrets {
+            let Some(SecretBehavior::Custom {
+                trigger: SecretTrigger::OnIncomingSuperEffective,
+                effect,
+            }) = self.secret_behavior(&secret.card_id)
+            else {
+                continue;
+            };
+            self.consume_secret(secret_owner, &secret);
+            if let Some(def) = self
+                .card_defs
+                .get(&secret.card_id)
+                .cloned()
+                .or_else(|| CardDatabase::standard_core().get(&secret.card_id).map(|e| e.def.clone()))
+            {
+                self.execute_engine_effect(
+                    secret_owner,
+                    Some(TargetRef::Hero(secret_owner)),
+                    &def,
+                    &effect,
+                    None,
+                    0,
+                    false,
+                    false,
+                    None,
+                );
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Triggers defender's `OnSuperEffectiveDamageTaken` secrets (e.g. Weakness Policy) ONLY on opponent's turn.
+    fn trigger_super_effective_taken_secrets(
+        &mut self,
+        acting_player: PlayerId,
+        secret_owner: PlayerId,
+        damaged_target: TargetRef,
+    ) {
+        if self.state.active_player == secret_owner || acting_player == secret_owner {
+            return;
+        }
+        let mut secrets = self.state.player(secret_owner).secrets.clone();
+        secrets.sort_by_key(|s| s.play_seq);
+
+        for secret in secrets {
+            let Some(SecretBehavior::Custom {
+                trigger: SecretTrigger::OnSuperEffectiveDamageTaken,
+                effect,
+            }) = self.secret_behavior(&secret.card_id)
+            else {
+                continue;
+            };
+            self.consume_secret(secret_owner, &secret);
+            if let Some(def) = self
+                .card_defs
+                .get(&secret.card_id)
+                .cloned()
+                .or_else(|| CardDatabase::standard_core().get(&secret.card_id).map(|e| e.def.clone()))
+            {
+                self.execute_engine_effect(
+                    secret_owner,
+                    Some(TargetRef::Hero(secret_owner)),
+                    &def,
+                    &effect,
+                    Some(damaged_target),
+                    0,
+                    false,
+                    false,
+                    None,
+                );
             }
         }
     }
