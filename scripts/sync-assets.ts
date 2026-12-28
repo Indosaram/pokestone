@@ -245,7 +245,7 @@ const HEROES: RawHero[] = [
 type RawCardTuple = [number, string, PokemonType, Rarity];
 
 const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
-  // 1. Esper (Psychic / Mage) — 15 cards
+  // 1. Esper (Psychic / Mage) — 18 cards
   Esper: [
     [63, 'Abra', 'Psychic', 'Common'],
     [64, 'Kadabra', 'Psychic', 'Common'],
@@ -262,14 +262,17 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [579, 'Reuniclus', 'Psychic', 'Epic'],
     [151, 'Mew', 'Psychic', 'Legendary'],
     [386, 'Deoxys', 'Psychic', 'Legendary'],
+    [201, 'Psyshock', 'Psychic', 'Common'],
+    [203, 'Magic Coat', 'Psychic', 'Rare'],
+    [307, 'Future Sight', 'Psychic', 'Epic'],
   ],
 
-  // 2. SteelRock (Steel & Rock / Warrior) — 15 cards
+  // 2. SteelRock (Steel & Rock / Warrior) — 18 cards
   SteelRock: [
     [74, 'Geodude', 'Rock', 'Common'],
     [75, 'Graveler', 'Rock', 'Common'],
     [95, 'Onix', 'Rock', 'Common'],
-    [304, 'Rock Throw', 'Steel', 'Common'],
+    [304, 'Rock Throw', 'Rock', 'Common'],
     [305, 'Iron Blade', 'Steel', 'Common'],
     [374, 'Harden', 'Steel', 'Common'],
     [76, 'Golem', 'Ground', 'Rare'],
@@ -281,9 +284,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [248, 'Tyranitar', 'Rock', 'Epic'],
     [379, 'Registeel', 'Steel', 'Legendary'],
     [385, 'Jirachi', 'Steel', 'Legendary'],
+    [185, 'Stone Edge', 'Rock', 'Common'],
+    [299, 'Iron Head', 'Steel', 'Rare'],
+    [303, 'Rock Wrecker', 'Rock', 'Epic'],
   ],
 
-  // 3. Fire (Fire / Hunter) — 15 cards
+  // 3. Fire (Fire / Hunter) — 18 cards
   Fire: [
     [4, 'Charmander', 'Fire', 'Common'],
     [5, 'Charmeleon', 'Fire', 'Common'],
@@ -300,9 +306,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [257, 'Blaziken', 'Fighting', 'Epic'],
     [146, 'Moltres', 'Fire', 'Legendary'],
     [244, 'Entei', 'Fire', 'Legendary'],
+    [324, 'Flame Charge', 'Fire', 'Common'],
+    [276, 'Mirror Move', 'Flying', 'Rare'],
+    [334, 'Draco Meteor', 'Dragon', 'Epic'],
   ],
 
-  // 4. Electric (Electric / Paladin) — 15 cards
+  // 4. Electric (Electric / Paladin) — 18 cards
   Electric: [
     [81, 'Magnemite', 'Electric', 'Common'],
     [100, 'Charge', 'Electric', 'Common'],
@@ -319,9 +328,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [405, 'Luxray', 'Electric', 'Epic'],
     [145, 'Zapdos', 'Flying', 'Legendary'],
     [243, 'Raikou', 'Electric', 'Legendary'],
+    [311, 'Thunderbolt', 'Electric', 'Common'],
+    [312, 'Thunder Wave', 'Electric', 'Rare'],
+    [417, 'Discharge', 'Electric', 'Epic'],
   ],
 
-  // 5. Fairy (Fairy / Priest) — 15 cards
+  // 5. Fairy (Fairy / Priest) — 18 cards
   Fairy: [
     [35, 'Clefairy', 'Fairy', 'Common'],
     [39, 'Baby-Doll Eyes', 'Fairy', 'Common'],
@@ -338,9 +350,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [778, 'Mimikyu', 'Ghost', 'Epic'],
     [716, 'Xerneas', 'Fairy', 'Legendary'],
     [719, 'Diancie', 'Fairy', 'Legendary'],
+    [300, 'Charm', 'Fairy', 'Common'],
+    [370, 'Draining Kiss', 'Fairy', 'Rare'],
+    [488, 'Moonlight', 'Fairy', 'Epic'],
   ],
 
-  // 6. DarkPoison (Dark & Poison / Rogue) — 15 cards
+  // 6. DarkPoison (Dark & Poison / Rogue) — 18 cards
   DarkPoison: [
     [23, 'Poison Sting', 'Poison', 'Common'],
     [41, 'Zubat', 'Poison', 'Common'],
@@ -357,9 +372,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [461, 'Weavile', 'Dark', 'Epic'],
     [491, 'Darkrai', 'Dark', 'Legendary'],
     [717, 'Yveltal', 'Dark', 'Legendary'],
+    [261, 'Sucker Punch', 'Dark', 'Common'],
+    [193, 'U-turn', 'Bug', 'Rare'],
+    [302, 'Dark Pulse', 'Dark', 'Epic'],
   ],
 
-  // 7. Water (Water / Shaman) — 15 cards
+  // 7. Water (Water / Shaman) — 18 cards
   Water: [
     [7, 'Squirtle', 'Water', 'Common'],
     [8, 'Wartortle', 'Water', 'Common'],
@@ -376,9 +394,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [350, 'Milotic', 'Water', 'Epic'],
     [245, 'Suicune', 'Water', 'Legendary'],
     [382, 'Kyogre', 'Water', 'Legendary'],
+    [223, 'Aqua Jet', 'Water', 'Common'],
+    [222, 'Scald', 'Water', 'Rare'],
+    [321, 'Hydro Pump', 'Water', 'Epic'],
   ],
 
-  // 8. Ghost (Ghost / Warlock) — 15 cards
+  // 8. Ghost (Ghost / Warlock) — 18 cards
   Ghost: [
     [92, 'Gastly', 'Ghost', 'Common'],
     [93, 'Haunter', 'Ghost', 'Common'],
@@ -395,9 +416,12 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [609, 'Chandelure', 'Ghost', 'Epic'],
     [487, 'Giratina', 'Ghost', 'Legendary'],
     [802, 'Marshadow', 'Ghost', 'Legendary'],
+    [292, 'Shadow Sneak', 'Ghost', 'Common'],
+    [479, 'Night Shade', 'Ghost', 'Rare'],
+    [562, 'Perish Song', 'Ghost', 'Epic'],
   ],
 
-  // 9. Grass (Grass / Druid) — 15 cards
+  // 9. Grass (Grass / Druid) — 18 cards
   Grass: [
     [1, 'Growth', 'Grass', 'Common'],
     [2, 'Ingrain', 'Grass', 'Common'],
@@ -414,6 +438,9 @@ const CLASS_CARDS: Record<HeroClass, RawCardTuple[]> = {
     [470, 'Grassy Terrain', 'Grass', 'Epic'],
     [251, 'Celebi', 'Grass', 'Legendary'],
     [492, 'Shaymin', 'Grass', 'Legendary'],
+    [285, 'Leech Seed', 'Grass', 'Common'],
+    [270, 'Giga Drain', 'Grass', 'Rare'],
+    [192, 'Solar Beam', 'Grass', 'Epic'],
   ],
 };
 
@@ -502,7 +529,7 @@ const NEUTRAL_CARDS: RawCardTuple[] = [
   [384, 'Rayquaza', 'Dragon', 'Legendary'],
   [493, 'Arceus', 'Normal', 'Legendary'],
 
-  // Type Counterplay & Manipulation (8)
+  // Type Counterplay, Manipulation & Universal Utility (10)
   [213, 'Resist Berry', 'Normal', 'Common'],
   [202, 'Weakness Policy', 'Psychic', 'Rare'],
   [184, 'Soak', 'Water', 'Common'],
@@ -511,6 +538,8 @@ const NEUTRAL_CARDS: RawCardTuple[] = [
   [687, 'Inverse Room', 'Psychic', 'Epic'],
   [464, 'Rhyperior', 'Ground', 'Epic'],
   [442, 'Spiritomb', 'Ghost', 'Rare'],
+  [235, 'Evolution Stone', 'Normal', 'Rare'],
+  [278, 'Tailwind', 'Flying', 'Common'],
 ];
 
 const TOKENS: Array<{
@@ -653,8 +682,8 @@ export function buildManifest(): AssetManifest {
 
   for (const hero of HEROES) {
     const rawList = CLASS_CARDS[hero.heroClass];
-    if (rawList.length !== 15) {
-      throw new Error(`Expected 15 class cards for ${hero.heroClass}, got ${rawList.length}`);
+    if (rawList.length !== 18) {
+      throw new Error(`Expected 18 class cards for ${hero.heroClass}, got ${rawList.length}`);
     }
     const prefix = classPrefix(hero.heroClass);
     rawList.forEach(([dexId, name, primaryType, rarity], idx) => {
@@ -663,7 +692,7 @@ export function buildManifest(): AssetManifest {
         throw new Error(`Duplicate cardId: ${cardId}`);
       }
       if (seenDexIds.has(dexId)) {
-        throw new Error(`Duplicate dexId across 210 card slots: ${dexId} (${name})`);
+        throw new Error(`Duplicate dexId across 247 card slots: ${dexId} (${name})`);
       }
       seenCardIds.add(cardId);
       seenDexIds.add(dexId);
@@ -679,8 +708,8 @@ export function buildManifest(): AssetManifest {
     });
   }
 
-  if (NEUTRAL_CARDS.length !== 83) {
-    throw new Error(`Expected 83 neutral cards, got ${NEUTRAL_CARDS.length}`);
+  if (NEUTRAL_CARDS.length !== 85) {
+    throw new Error(`Expected 85 neutral cards, got ${NEUTRAL_CARDS.length}`);
   }
   NEUTRAL_CARDS.forEach(([dexId, name, primaryType, rarity], idx) => {
     const cardId = `neutral_${String(idx + 1).padStart(2, '0')}`;
@@ -688,7 +717,7 @@ export function buildManifest(): AssetManifest {
       throw new Error(`Duplicate cardId: ${cardId}`);
     }
     if (seenDexIds.has(dexId)) {
-      throw new Error(`Duplicate dexId across 218 card slots: ${dexId} (${name})`);
+      throw new Error(`Duplicate dexId across 247 card slots: ${dexId} (${name})`);
     }
     seenCardIds.add(cardId);
     seenDexIds.add(dexId);
@@ -706,8 +735,8 @@ export function buildManifest(): AssetManifest {
   if (heroes.length !== 9) {
     throw new Error(`Expected 9 heroes, got ${heroes.length}`);
   }
-  if (cards.length !== 218) {
-    throw new Error(`Expected 218 collectible cards, got ${cards.length}`);
+  if (cards.length !== 247) {
+    throw new Error(`Expected 247 collectible cards, got ${cards.length}`);
   }
 
   const tokens: TokenManifestEntry[] = TOKENS.map((token) => ({

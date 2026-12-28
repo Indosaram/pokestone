@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { getBadgeIcon } from '../assets/manifest';
+import { getBadgeIcon, getLeagueBossPortrait } from '../assets/manifest';
 import { HeroPortrait, classTone } from './HeroPortrait';
 import { getStarterClassOption } from '../state/authStore';
 import type {
@@ -217,9 +217,13 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
             >
               {hero && (
                 <img
-                  src={hero.hero.trainerPortrait}
+                  src={getLeagueBossPortrait(boss.id) ?? hero.hero.trainerPortrait}
                   alt={boss.trainer_name}
-                  className="absolute inset-0 h-full w-full object-cover object-[50%_15%]"
+                  className={`absolute inset-0 h-full w-full object-cover ${
+                    region !== 'elite_four' && boss.is_champion
+                      ? 'object-[50%_38%]'
+                      : 'object-[50%_15%]'
+                  }`}
                 />
               )}
               <div className="absolute right-2 top-2 flex items-center gap-1">
@@ -256,7 +260,11 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
         <div className="pk-paper flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             {selectedHero && (
-              <HeroPortrait option={selectedHero} className="h-14 w-14 shrink-0 !border-[4px]" />
+              <HeroPortrait
+                option={selectedHero}
+                portraitSrc={getLeagueBossPortrait(selectedBoss.id)}
+                className="h-14 w-14 shrink-0 !border-[4px]"
+              />
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

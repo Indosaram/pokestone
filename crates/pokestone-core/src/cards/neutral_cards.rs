@@ -1,6 +1,6 @@
-//! All 83 collectible Neutral cards, aligned 1:1 with `apps/web/src/assets/manifest.json`
-//! and balanced across mana costs 1–10 and rarities (35 Common, 23 Rare, 15 Epic, 10 Legendary),
-//! including 8 Type Counterplay & Manipulation cards (`neutral_76` .. `neutral_83`).
+//! All 85 collectible Neutral cards, aligned 1:1 with `apps/web/src/assets/manifest.json`
+//! and balanced across mana costs 1–10 and rarities (36 Common, 24 Rare, 15 Epic, 10 Legendary),
+//! including 10 Type Counterplay, Manipulation & Universal Utility cards (`neutral_76` .. `neutral_85`).
 
 use crate::cards::{minion, secret, spell, CardEffect, CardEntry, SecretTrigger};
 use crate::mechanics::{CardAura, TriggerEffect, TriggerEvent};
@@ -103,5 +103,7 @@ pub(crate) fn all_neutral_cards() -> Vec<CardEntry> {
         spell("neutral_81", "Inverse Room", 687, None, Psychic, Epic, 2, &[], 0, "Invert type matchups this turn. Draw a card.", CardEffect::Compound(vec![CardEffect::ActivateInverseRoom { turns: 1 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
         minion("neutral_82", "Rhyperior", 464, None, Ground, Epic, 7, 5, 8, &[Keyword::Taunt], 0, 0, "Taunt. Friendly minions cannot take Super Effective damage.", CardEffect::Vanilla).with_aura(CardAura::NegateFriendlyWeakness),
         minion("neutral_83", "Spiritomb", 442, None, Ghost, Rare, 4, 4, 5, &[Keyword::Battlecry], 0, 0, "Battlecry: Remove 1 Type Energy from the opponent.", CardEffect::DrainOpponentTypeEnergy { amount: 1 }),
+        spell("neutral_84", "Evolution Stone", 235, None, Normal, Rare, 4, &[], 0, "Evolve a friendly minion. If it cannot evolve, give it +3/+3 and draw a card.", CardEffect::EvolveMinion { fallback_attack: 3, fallback_health: 3, fallback_draw: 1 }),
+        spell("neutral_85", "Tailwind", 278, None, Flying, Common, 2, &[], 0, "Give all friendly minions +1 Attack and draw a card.", CardEffect::Compound(vec![CardEffect::BuffAllFriendly { attack: 1, health: 0 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
     ]
 }

@@ -23,12 +23,15 @@ use serde::{Deserialize, Serialize};
 /// Opaque placeholder replacing hidden `card_id`s in scrubbed opponent events.
 pub const REDACTED_CARD_ID: &str = "redacted";
 
-/// Publicly visible marker for an active face-down Secret (reveals only existence & color/class).
+/// Publicly visible marker for an active face-down Secret.
+/// `pokemon_type` is exposed ONLY for `viewer_seat` (`None` for opponent) so opponent
+/// secrets cannot be identified from `(cost_paid, pokemon_type)` metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedactedSecretMarker {
     pub owner: PlayerId,
     pub hero_class: HeroClass,
-    pub pokemon_type: PokemonType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pokemon_type: Option<PokemonType>,
 }
 
 /// Per-player match state projected for a specific `viewer_seat`.
@@ -145,7 +148,11 @@ fn redact_player(
         .map(|s| RedactedSecretMarker {
             owner: s.owner,
             hero_class: player.hero.class,
-            pokemon_type: s.pokemon_type,
+            pokemon_type: if is_viewer {
+                Some(s.pokemon_type)
+            } else {
+                None
+            },
         })
         .collect();
 
@@ -221,8 +228,8 @@ fn redact_single_event(
             player,
             entity_id: _,
             card_id,
-            cost_paid,
-            type_burst_used,
+            cost_paid: _,
+            type_burst_used: _,
         } => {
             let is_opponent_secret = *player != viewer_seat
                 && db
@@ -233,8 +240,8 @@ fn redact_single_event(
                     player: *player,
                     entity_id: EntityId(0),
                     card_id: REDACTED_CARD_ID.to_string(),
-                    cost_paid: *cost_paid,
-                    type_burst_used: *type_burst_used,
+                    cost_paid: 0,
+                    type_burst_used: false,
                 }
             } else {
                 event.clone()
@@ -361,14 +368,11 @@ mod tests {
         assert_eq!(redacted.opponent_state().deck_count, 1);
         assert!(!raw_json.contains("electric_02"));
 
-        // Viewer sees opponent secret count & color marker, NOT secret card_id
+        // Viewer sees opponent secret count & class marker ONLY — NEVER card_id or pokemon_type
         assert_eq!(redacted.opponent_secret_count, 1);
         assert!(redacted.opponent_state().secrets.is_empty());
         assert_eq!(redacted.opponent_state().secret_markers.len(), 1);
-        assert_eq!(
-            redacted.opponent_state().secret_markers[0].pokemon_type,
-            PokemonType::Electric
-        );
+        assert_eq!(redacted.opponent_state().secret_markers[0].pokemon_type, None);
         assert!(!raw_json.contains("electric_09"));
 
         // Viewer does NOT see opponent's pending discover options

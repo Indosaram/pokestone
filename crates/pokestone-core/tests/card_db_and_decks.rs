@@ -12,7 +12,7 @@ use pokestone_core::cards::{
 };
 use pokestone_core::types::{
     CardFinish, CardInstance, GameState, HeroClass, MinionInstance, PlayerId, PokemonType, Rarity,
-    TargetRef,
+    TargetRef, WeaponState,
 };
 use serde_json::Value;
 
@@ -70,8 +70,16 @@ fn build_valid_30_card_deck(class: HeroClass) -> (Vec<DeckEntry>, OwnedCollectio
     (deck, owned)
 }
 
+fn load_card_catalog() -> Value {
+    let catalog_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/web/src/assets/cardCatalog.json");
+    let raw = std::fs::read_to_string(&catalog_path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", catalog_path.display()));
+    serde_json::from_str(&raw).expect("cardCatalog.json must be valid JSON")
+}
+
 #[test]
-fn database_has_exact_9_classes_135_class_cards_83_neutral_218_collectible() {
+fn database_has_exact_9_classes_162_class_cards_85_neutral_247_collectible() {
     let db = CardDatabase::standard_core();
 
     // 9 classes
@@ -82,19 +90,19 @@ fn database_has_exact_9_classes_135_class_cards_83_neutral_218_collectible() {
         let class_cards = db.class_cards(meta.class);
         assert_eq!(
             class_cards.len(),
-            15,
-            "class {:?} must have exactly 15 collectible cards",
+            18,
+            "class {:?} must have exactly 18 collectible cards",
             meta.class
         );
     }
 
-    // 83 neutral cards (75 base + 8 type counterplay/manipulation cards)
+    // 85 neutral cards (75 base + 10 type counterplay/manipulation/utility cards)
     let neutrals = db.neutral_cards();
-    assert_eq!(neutrals.len(), 83, "must have exactly 83 neutral cards");
+    assert_eq!(neutrals.len(), 85, "must have exactly 85 neutral cards");
 
-    // 218 total collectible cards (135 class + 83 neutral)
+    // 247 total collectible cards (162 class + 85 neutral)
     let collectible: Vec<_> = db.collectible_cards().collect();
-    assert_eq!(collectible.len(), 218);
+    assert_eq!(collectible.len(), 247);
 
     // Non-collectible tokens exist (Pichu, 4 Water Totems, The Coin)
     let tokens: Vec<_> = db.token_cards().collect();
@@ -151,9 +159,9 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
         );
     }
 
-    // 2. Verify all 218 collectible cards match manifest["cards"] 1:1 on cardId, dexId, name, rarity, primaryType, assets
+    // 2. Verify all 247 collectible cards match manifest["cards"] 1:1 on cardId, dexId, name, rarity, primaryType, assets
     let manifest_cards = manifest["cards"].as_array().expect("manifest.cards array");
-    assert_eq!(manifest_cards.len(), 218);
+    assert_eq!(manifest_cards.len(), 247);
 
     let mut manifest_by_card_id: HashMap<&str, &Value> = HashMap::new();
     let mut all_manifest_dex_ids: HashSet<u16> = HashSet::new();
@@ -243,6 +251,41 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
             card.def.id,
             card.def.dex_id
         );
+    }
+}
+
+#[test]
+fn every_collectible_card_matches_card_catalog_json_one_to_one() {
+    let catalog = load_card_catalog();
+    let entries = catalog.as_array().expect("cardCatalog.json array");
+    let db = CardDatabase::standard_core();
+    let collectible: Vec<_> = db.collectible_cards().collect();
+    assert_eq!(entries.len(), collectible.len());
+
+    let mut by_id: HashMap<&str, &Value> = HashMap::new();
+    for item in entries {
+        by_id.insert(item["cardId"].as_str().unwrap(), item);
+    }
+
+    for card in collectible {
+        let item = by_id
+            .get(card.def.id.as_str())
+            .unwrap_or_else(|| panic!("card {} missing from cardCatalog.json", card.def.id));
+        assert_eq!(item["name"].as_str().unwrap(), card.def.name);
+        assert_eq!(item["dexId"].as_u64().unwrap() as u16, card.def.dex_id);
+        assert_eq!(item["cost"].as_u64().unwrap() as u8, card.def.cost);
+        assert_eq!(item["rarity"].as_str().unwrap(), format!("{:?}", card.def.rarity));
+        assert_eq!(item["kind"].as_str().unwrap(), format!("{:?}", card.def.kind));
+        assert_eq!(
+            item["pokemonType"].as_str().unwrap(),
+            format!("{:?}", card.def.pokemon_type)
+        );
+        assert_eq!(item["text"].as_str().unwrap(), card.def.text);
+        let expected_class = match card.def.class {
+            Some(c) => format!("{c:?}"),
+            None => "Neutral".to_string(),
+        };
+        assert_eq!(item["heroClass"].as_str().unwrap(), expected_class);
     }
 }
 
@@ -350,6 +393,16 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             HeroClass::Fire,
         );
         state.player_mut(PlayerId::P1).hero.hp = 20;
+        state.player_mut(PlayerId::P1).hero.armor = 3;
+        let w_eid = state.alloc_entity_id();
+        state.player_mut(PlayerId::P1).hero.weapon = Some(WeaponState {
+            entity_id: w_eid,
+            card_id: "steel_rock_05".to_string(),
+            pokemon_type: PokemonType::Steel,
+            attack: 2,
+            durability: 2,
+            keywords: Vec::new(),
+        });
         state.player_mut(PlayerId::P1).mana = 5;
         state.player_mut(PlayerId::P1).max_mana = 5;
         state.player_mut(PlayerId::P1).cards_played_this_turn = 1; // enables Combo branch too
@@ -366,7 +419,8 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             });
         }
 
-        // Seed 1 friendly minion and 1 enemy minion on board so buffs/silence/destroy/AoE have targets
+        // Seed 1 friendly minion and 2 enemy minions (1 undamaged 5/5 + 1 damaged 5/3 of 5/5)
+        // so buffs, evolve, undamaged-only, damaged-only, and 5+ Attack effects all have valid targets.
         let f_eid = state.alloc_entity_id();
         let f_seq = state.alloc_summon_seq();
         state.player_mut(PlayerId::P1).board.push(MinionInstance {
@@ -398,7 +452,7 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             owner: PlayerId::P2,
             finish: CardFinish::Normal,
             pokemon_type: PokemonType::Bug,
-            attack: 3,
+            attack: 5,
             health: 5,
             max_health: 5,
             keywords: Vec::new(),
@@ -411,6 +465,29 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             attacks_this_turn: 0,
             type_guard: false,
             summon_seq: e_seq,
+        });
+
+        let e2_eid = state.alloc_entity_id();
+        let e2_seq = state.alloc_summon_seq();
+        state.player_mut(PlayerId::P2).board.push(MinionInstance {
+            entity_id: e2_eid,
+            card_id: "neutral_18".to_string(),
+            owner: PlayerId::P2,
+            finish: CardFinish::Normal,
+            pokemon_type: PokemonType::Fighting,
+            attack: 5,
+            health: 3,
+            max_health: 5,
+            keywords: Vec::new(),
+            spell_damage: 0,
+            divine_shield: false,
+            stealth: false,
+            frozen: false,
+            silenced: false,
+            summoning_sick: false,
+            attacks_this_turn: 0,
+            type_guard: false,
+            summon_seq: e2_seq,
         });
 
         let outcome = execute_card_effect(&mut state, PlayerId::P1, card, None, Some(0))
@@ -438,9 +515,13 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
                 || outcome.minions_summoned > 0
                 || outcome.minions_buffed > 0
                 || outcome.minions_destroyed > 0
+                || outcome.minions_bounced > 0
+                || outcome.minions_debuffed > 0
+                || outcome.minions_evolved > 0
                 || outcome.minions_silenced > 0
                 || outcome.targets_frozen > 0
                 || outcome.weapon_equipped
+                || outcome.weapon_buffed
                 || outcome.mana_gained > 0
                 || outcome.discover_options_created > 0
                 || outcome.secret_registered

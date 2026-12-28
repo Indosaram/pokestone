@@ -642,3 +642,283 @@ async fn default_register_limit_allows_once_per_30_minutes_per_ip_with_remaining
         .expect("other ip register");
     assert_eq!(other_ip.status(), StatusCode::CREATED);
 }
+
+#[tokio::test]
+async fn logout_revokes_session_token_immediately_and_requires_bearer() {
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db, AppConfig::default());
+
+    let reg_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/register",
+            json!({ "nickname": "Cynthia", "starter_class": "esper" }),
+        ))
+        .await
+        .expect("register");
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let reg: RegisterResponse = read_json(reg_resp).await;
+
+    // Missing bearer on logout -> 401
+    let no_auth_logout = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/logout")
+        .body(Body::empty())
+        .expect("no auth logout");
+    let no_auth_resp = app.clone().oneshot(no_auth_logout).await.expect("logout");
+    assert_eq!(no_auth_resp.status(), StatusCode::UNAUTHORIZED);
+
+    // Valid logout -> 204 No Content
+    let logout_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/logout")
+        .header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", reg.session_token),
+        )
+        .body(Body::empty())
+        .expect("logout req");
+    let logout_resp = app.clone().oneshot(logout_req).await.expect("logout");
+    assert_eq!(logout_resp.status(), StatusCode::NO_CONTENT);
+
+    // Previously valid session token must now be rejected on /api/auth/me
+    let me_after = Request::builder()
+        .method(Method::GET)
+        .uri("/api/auth/me")
+        .header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", reg.session_token),
+        )
+        .body(Body::empty())
+        .expect("me req");
+    let me_resp = app.clone().oneshot(me_after).await.expect("me resp");
+    assert_eq!(me_resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn login_accepts_trimmed_uppercase_secret_key_and_sets_no_store_security_headers() {
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db, AppConfig::default());
+
+    let reg_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/register",
+            json!({ "nickname": "Brock", "starter_class": "steel_rock" }),
+        ))
+        .await
+        .expect("register");
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    assert_eq!(
+        reg_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(
+        reg_resp
+            .headers()
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(
+        reg_resp
+            .headers()
+            .get(header::X_FRAME_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("DENY")
+    );
+    assert_eq!(
+        reg_resp
+            .headers()
+            .get(header::REFERRER_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-referrer")
+    );
+    let reg: RegisterResponse = read_json(reg_resp).await;
+
+    // Uppercase hex parts + surrounding whitespace must still authenticate
+    let suffix = reg.secret_key.strip_prefix("pkst_").expect("pkst_ prefix");
+    let padded_upper = format!("  pkst_{}  ", suffix.to_ascii_uppercase());
+    let login_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/login",
+            json!({ "secret_key": padded_upper }),
+        ))
+        .await
+        .expect("login");
+    assert_eq!(login_resp.status(), StatusCode::OK);
+    assert_eq!(
+        login_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+}
+
+#[tokio::test]
+async fn xff_spoofing_cannot_bypass_register_rate_limit() {
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db, AppConfig::default());
+
+    let first = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "1.1.1.1, 203.0.113.20, 10.0.0.8",
+            json!({ "nickname": "SpoofOne", "starter_class": "fire" }),
+        ))
+        .await
+        .expect("first");
+    assert_eq!(first.status(), StatusCode::CREATED);
+
+    // Changing only the spoofed leftmost IP while proxy appends the same real client IP -> 429
+    let second = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "9.9.9.9, 203.0.113.20, 10.0.0.9",
+            json!({ "nickname": "SpoofTwo", "starter_class": "water" }),
+        ))
+        .await
+        .expect("second");
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn sliding_session_extends_expiry_and_expired_sessions_are_pruned() {
+    let guard = TempDbGuard::new("sliding_and_prune");
+    let db = Db::open_file(&guard.path).expect("open db");
+    let app = build_app_with_config(
+        db,
+        AppConfig {
+            session_ttl_secs: 60 * 60 * 24 * 30,
+            ..AppConfig::default()
+        },
+    );
+
+    let reg_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/register",
+            json!({ "nickname": "Erika", "starter_class": "grass" }),
+        ))
+        .await
+        .expect("register");
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let reg: RegisterResponse = read_json(reg_resp).await;
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+
+    // Backdate active session by 2 days (still valid, past 24h refresh threshold) and insert an expired row
+    {
+        let raw = Connection::open(&guard.path).expect("open raw sqlite");
+        let two_days_ago_exp = now + (60 * 60 * 24 * 28);
+        raw.execute(
+            "UPDATE sessions SET expires_at = ?1;",
+            [two_days_ago_exp],
+        )
+        .expect("backdate session");
+        raw.execute(
+            "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
+             VALUES ('expired_dummy_hash', ?1, ?2, ?3);",
+            [reg.account.id, now - 10, now - 100],
+        )
+        .expect("insert expired row");
+    }
+
+    // Calling /api/auth/me should slide the active session expiry back up toward +30 days
+    let me_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/auth/me")
+        .header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", reg.session_token),
+        )
+        .body(Body::empty())
+        .expect("me req");
+    let me_resp = app.clone().oneshot(me_req).await.expect("me resp");
+    assert_eq!(me_resp.status(), StatusCode::OK);
+
+    {
+        let raw = Connection::open(&guard.path).expect("open raw sqlite");
+        let new_exp: i64 = raw
+            .query_row(
+                "SELECT expires_at FROM sessions WHERE token_hash != 'expired_dummy_hash';",
+                [],
+                |r| r.get(0),
+            )
+            .expect("query new_exp");
+        assert!(
+            new_exp >= now + (60 * 60 * 24 * 29),
+            "expected sliding expiry near +30d, got {new_exp}"
+        );
+    }
+
+    // Logging in should prune the expired row
+    let login_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/login",
+            json!({ "secret_key": reg.secret_key }),
+        ))
+        .await
+        .expect("login");
+    assert_eq!(login_resp.status(), StatusCode::OK);
+
+    let raw = Connection::open(&guard.path).expect("open raw sqlite");
+    let expired_remaining: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sessions WHERE token_hash = 'expired_dummy_hash';",
+            [],
+            |r| r.get(0),
+        )
+        .expect("count expired");
+    assert_eq!(expired_remaining, 0);
+}
+
+#[tokio::test]
+async fn cors_blocks_untrusted_origin_and_allows_configured_origin() {
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(
+        db,
+        AppConfig {
+            cors_allowed_origins: Some(vec!["https://pokestone.example".to_string()]),
+            ..AppConfig::default()
+        },
+    );
+
+    let allowed_req = Request::builder()
+        .method(Method::GET)
+        .uri("/health")
+        .header(header::ORIGIN, "https://pokestone.example")
+        .body(Body::empty())
+        .expect("allowed req");
+    let allowed_resp = app.clone().oneshot(allowed_req).await.expect("allowed");
+    assert_eq!(
+        allowed_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .and_then(|v| v.to_str().ok()),
+        Some("https://pokestone.example")
+    );
+
+    let blocked_req = Request::builder()
+        .method(Method::GET)
+        .uri("/health")
+        .header(header::ORIGIN, "https://evil.example")
+        .body(Body::empty())
+        .expect("blocked req");
+    let blocked_resp = app.clone().oneshot(blocked_req).await.expect("blocked");
+    assert!(blocked_resp
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        .is_none());
+}

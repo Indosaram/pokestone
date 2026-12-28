@@ -21,6 +21,34 @@ pub enum MatchMetaOutcome {
     Arena(ArenaPostMatchOutcome),
 }
 
+/// Cosmetic Partner Pokemon equipped by a match seat (zero gameplay impact).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnerInfo {
+    pub dex_id: u16,
+    #[serde(default)]
+    pub shiny: bool,
+}
+
+impl Default for PartnerInfo {
+    fn default() -> Self {
+        Self {
+            dex_id: 25,
+            shiny: false,
+        }
+    }
+}
+
+/// Safe preset Partner Pokemon emote kinds relayed during a match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartnerEmoteKind {
+    Greet,
+    Cheer,
+    Sweat,
+    Think,
+    Gg,
+}
+
 /// Reason a match terminated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,6 +95,24 @@ impl From<&MatchRewardSettlement> for MatchEndReward {
             quest_updates: s.quest_updates.clone(),
         }
     }
+}
+
+/// Lightweight corroborating input telemetry optionally attached to `ClientMessage::GameAction`.
+/// Contains zero raw coordinate arrays or PII and is NEVER used as a standalone ban trigger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionClientMeta {
+    #[serde(default)]
+    pub input_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gesture_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer_samples: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_trusted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_blur_count: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms_since_focus: Option<u32>,
 }
 
 /// Incoming JSON frames sent by WebSocket clients.
@@ -119,6 +165,15 @@ pub enum ClientMessage {
     GameAction {
         match_id: String,
         action: GameAction,
+        #[serde(default)]
+        state_nonce: Option<u64>,
+        #[serde(default)]
+        client_meta: Option<ActionClientMeta>,
+    },
+    /// Send a purely cosmetic Partner Pokemon emote to the match (3s per-seat cooldown).
+    PartnerEmote {
+        match_id: String,
+        emote: PartnerEmoteKind,
     },
     /// Lightweight keep-alive ping.
     Ping,
@@ -157,12 +212,20 @@ pub enum ServerMessage {
         your_card_back: String,
         #[serde(default)]
         opponent_card_back: String,
+        #[serde(default)]
+        your_partner: PartnerInfo,
+        #[serde(default)]
+        opponent_partner: PartnerInfo,
+        #[serde(default)]
+        state_nonce: u64,
         state: RedactedGameState,
         valid_actions: Vec<ValidAction>,
     },
     MatchUpdate {
         match_id: String,
         your_player_id: PlayerId,
+        #[serde(default)]
+        state_nonce: u64,
         state: RedactedGameState,
         events: Vec<GameEvent>,
         valid_actions: Vec<ValidAction>,
@@ -179,6 +242,12 @@ pub enum ServerMessage {
         your_card_back: String,
         #[serde(default)]
         opponent_card_back: String,
+        #[serde(default)]
+        your_partner: PartnerInfo,
+        #[serde(default)]
+        opponent_partner: PartnerInfo,
+        #[serde(default)]
+        state_nonce: u64,
         state: RedactedGameState,
         valid_actions: Vec<ValidAction>,
         turn_remaining_ms: u64,
@@ -220,6 +289,11 @@ pub enum ServerMessage {
         reward: Option<MatchEndReward>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         meta_outcome: Option<MatchMetaOutcome>,
+    },
+    PartnerEmote {
+        match_id: String,
+        player: PlayerId,
+        emote: PartnerEmoteKind,
     },
     Error {
         code: String,

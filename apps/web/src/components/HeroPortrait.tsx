@@ -6,18 +6,19 @@ import { HERO_POWER_META } from './heroPowers';
 
 export interface HeroPortraitProps {
   option: StarterClassOption;
+  portraitSrc?: string;
   className?: string;
 }
 
 /** Round gold-rimmed hero portrait, lit in the hero's class color. */
-export function HeroPortrait({ option, className = '' }: HeroPortraitProps) {
+export function HeroPortrait({ option, portraitSrc, className = '' }: HeroPortraitProps) {
   return (
     <span
       className={`pk-medallion flex shrink-0 items-center justify-center ${className}`}
       style={classTone(option)}
     >
       <img
-        src={option.hero.trainerPortrait}
+        src={portraitSrc ?? option.hero.trainerPortrait}
         alt=""
         draggable={false}
         className="h-full w-full rounded-full object-cover object-[50%_15%]"

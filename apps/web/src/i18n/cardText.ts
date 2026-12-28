@@ -36,6 +36,9 @@ const TARGETS: Record<string, string> = {
   'a friendly minion': '아군 하수인 하나',
   'an enemy minion': '적 하수인 하나',
   'a target enemy minion': '적 하수인 하나',
+  'a damaged enemy minion': '피해를 입은 적 하수인 하나',
+  'an undamaged enemy minion': '피해를 입지 않은 적 하수인 하나',
+  'your weapon': '내 무기',
   'an enemy': '적 하나',
   'the target': '그 대상',
   it: '그 하수인',
@@ -89,6 +92,9 @@ const CONDITIONS: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^Whenever this takes damage, /, () => '피해를 받을 때마다'],
   [/^At the end of your turn, /, () => '내 턴이 끝날 때'],
   [/^If you control another (\w+) Pokemon, /, (m) => `다른 ${TYPES[m[1]]} 포켓몬이 있으면`],
+  [/^If you have no weapon, /, () => '무기가 없다면'],
+  [/^If that kills it, /, () => '그 하수인이 쓰러지면'],
+  [/^If it cannot evolve, /, () => '진화할 수 없다면'],
 ];
 
 const COUNTS: Record<string, string> = { two: '2', three: '3' };
@@ -129,11 +135,17 @@ const VERBS = {
   invert: ['반전시킵니다', '반전시키고'],
   negate: ['않습니다', '않고'],
   remove: ['제거합니다', '제거하고'],
+  counter: ['무효화합니다', '무효화하고'],
+  return: ['되돌립니다', '되돌리고'],
+  reduce: ['줄입니다', '줄이고'],
+  redirect: ['바꿉니다', '바꾸고'],
+  evolve: ['진화시킵니다', '진화시키고'],
 } as const;
 
 type Clause = [text: string, verb: keyof typeof VERBS];
 
 const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
+  [/^deal damage equal to your Armor to (.+)$/i, (m) => [`${TARGETS[m[1]]}에게 내 방어도만큼 피해를`, 'give']],
   [/^deal (\d+) more damage$/i, (m) => [`피해를 ${m[1]} 더`, 'give']],
   [/^(?:deal )?(\d+) damage to (.+)$/i, (m) => [`${TARGETS[m[2]]}에게 피해를 ${m[1]}`, 'give']],
   [/^deal (\d+) damage$/i, (m) => [`피해를 ${m[1]}`, 'give']],
@@ -147,6 +159,12 @@ const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
   [/^gain (\d+) Type Energy$/i, (m) => [`타입 에너지를 ${m[1]}`, 'gain']],
   [/^remove (\d+) Type Energy from the opponent$/i, (m) => [`상대의 타입 에너지를 ${m[1]}`, 'remove']],
   [/^cancel the bonus$/i, () => ['상성 추가 피해를', 'cancel']],
+  [/^counter it$/i, () => ['그 주문을', 'counter']],
+  [/^redirect the attack to a random other character$/i, () => ['공격 대상을 다른 무작위 캐릭터로', 'redirect']],
+  [/^return (.+) to its owner's hand$/i, (m) => [`${withObject(TARGETS[m[1]])} 주인의 손으로`, 'return']],
+  [/^reduce its Attack by (\d+)$/i, (m) => [`그 하수인의 공격력을 ${m[1]}`, 'reduce']],
+  [/^reduce (.+?)'s Attack by (\d+)$/i, (m) => [`${TARGETS[m[1]]}의 공격력을 ${m[2]}`, 'reduce']],
+  [/^evolve (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'evolve']],
   [/^change a minion's type to (\w+)$/i, (m) => [`하수인 하나의 타입을 ${withInstrumental(TYPES[m[1]])}`, 'change']],
   [/^change a friendly minion's type to (\w+)$/i, (m) => [`아군 하수인 하나의 타입을 ${withInstrumental(TYPES[m[1]])}`, 'change']],
   [/^give (.+) Type Guard$/i, (m) => [`${TARGETS[m[1]]}에게 타입 가드를`, 'give']],
@@ -157,8 +175,10 @@ const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
   [/^gain (\d+) Mana Crystals?$/i, (m) => [`마나 수정을 ${m[1]}개`, 'gain']],
   [/^give (.+) (\+\d+\/\+\d+) and Divine Shield$/i, (m) => [`${TARGETS[m[1]]}에게 ${m[2]}와 천상의 보호막을`, 'give']],
   [/^give (.+) (\+\d+\/\+\d+)$/i, (m) => [`${TARGETS[m[1]]}에게 ${withObject(m[2])}`, 'give']],
+  [/^give (.+) \+(\d+) Attack$/i, (m) => [`${TARGETS[m[1]]}에게 공격력을 +${m[2]}`, 'give']],
   [/^freeze (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'freeze']],
   [/^silence (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'silence']],
+  [/^destroy an enemy minion with (\d+) or more Attack$/i, (m) => [`공격력이 ${m[1]} 이상인 적 하수인 하나를`, 'destroy']],
   [/^destroy (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'destroy']],
   [/^summon an? (\d+\/\d+) (.+)$/i, (m) => [`${m[1]} ${withObject(NAMES[m[2]])}`, 'summon']],
   [/^summon a (.+)$/i, (m) => [withObject(NAMES[m[1]]), 'summon']],
@@ -168,7 +188,8 @@ const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
   [/^discover an? (\w+) card$/i, (m) => [`${NAMES[m[1]]} 카드를 1장`, 'discover']],
 ];
 
-const JOIN = /, and |, (?=draw )| and (?=(?:restore|give|draw|deal|summon|gain|freeze|take|\d+ damage)\b)/i;
+const JOIN =
+  /, and |, (?=(?:draw|freeze|restore|give|deal|summon|gain|reduce|return|remove|destroy|discover)\b)| and (?=(?:restore|give|draw|deal|summon|gain|freeze|take|reduce|return|remove|destroy|discover|\d+ damage)\b)/i;
 
 function effect(english: string): string {
   for (const [pattern, build] of CONDITIONS) {
@@ -200,16 +221,25 @@ function sentence(english: string): string {
   const prefixed = /^(Battlecry|Deathrattle|Combo|Secret|Choose One): (.+)$/.exec(english);
   if (!prefixed) return effect(english);
   const [, keyword, body] = prefixed;
+  const secretAttackHero = /^When an enemy attacks your hero, (.+)$/.exec(body);
   const secretAttack = /^When an enemy attacks, (.+)$/.exec(body);
+  const secretCastSpell = /^When your opponent casts a spell, (.+)$/.exec(body);
+  const secretPlayMinion = /^(?:When|After) your opponent plays a minion, (.+)$/.exec(body);
   const secretSuper = /^When an enemy deals Super Effective damage, (.+)$/.exec(body);
   const secretTaken = /^After a friendly minion takes Super Effective damage, (.+)$/.exec(body);
-  const korean = secretAttack
-    ? `적이 공격하면 ${effect(secretAttack[1])}`
-    : secretSuper
-      ? `적이 약점 피해를 주면 ${effect(secretSuper[1])}`
-      : secretTaken
-        ? `아군 하수인이 약점 피해를 받은 뒤 ${effect(secretTaken[1])}`
-        : body.split('; or ').map(effect).join('. 또는 ');
+  const korean = secretAttackHero
+    ? `적이 내 영웅을 공격하면 ${effect(secretAttackHero[1])}`
+    : secretAttack
+      ? `적이 공격하면 ${effect(secretAttack[1])}`
+      : secretCastSpell
+        ? `상대가 주문을 쓰면 ${effect(secretCastSpell[1])}`
+        : secretPlayMinion
+          ? `상대가 하수인을 낸 뒤 ${effect(secretPlayMinion[1])}`
+          : secretSuper
+            ? `적이 약점 피해를 주면 ${effect(secretSuper[1])}`
+            : secretTaken
+              ? `아군 하수인이 약점 피해를 받은 뒤 ${effect(secretTaken[1])}`
+              : body.split('; or ').map(effect).join('. 또는 ');
   return `${KEYWORDS[keyword]}: ${korean}`;
 }
 

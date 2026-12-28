@@ -110,7 +110,8 @@ function resolveArtworkChain(card: CardViewData): string[] {
     return [card.artworkUrl];
   }
   if (card.kind !== 'Minion') {
-    return [moveArtwork(card.cardId)];
+    const assets = getAssetsByDexId(card.dexId);
+    return [moveArtwork(card.cardId), assets.officialArtworkRegular];
   }
   const assets = getAssetsByDexId(card.dexId);
   if (card.finish === 'golden') {
@@ -123,7 +124,7 @@ function resolveArtworkChain(card: CardViewData): string[] {
   return [assets.officialArtworkRegular, assets.showdownGifRegular];
 }
 
-export const CardView: React.FC<CardViewProps> = ({
+export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   card,
   playable = false,
   comboActive = false,
@@ -345,4 +346,5 @@ export const CardView: React.FC<CardViewProps> = ({
       )}
     </div>
   );
-};
+});
+CardView.displayName = 'CardView';

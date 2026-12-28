@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { matchInputTelemetry, type ActionClientMeta, type GestureMeta } from './inputTelemetry';
 import type { HeroClass, PokemonType } from '../assets/manifest';
 import { getApiBase, syncAccountEconomy, type AccountSummary } from './authStore';
 import type { QuestSummary } from './collectionApi';
@@ -8,6 +9,20 @@ import { serverText } from '../i18n';
 export type PlayerId = 'P1' | 'P2';
 export type MatchMode = 'ai' | 'pvp' | 'league' | 'tower' | 'ranked' | 'arena';
 export type MatchEndReason = 'normal' | 'concede' | 'afk_auto_concede' | 'disconnect_forfeit';
+
+export interface PartnerInfo {
+  dex_id: number;
+  shiny: boolean;
+}
+
+export type PartnerEmoteKind = 'greet' | 'cheer' | 'sweat' | 'think' | 'gg';
+
+export interface PartnerEmoteEvent {
+  id: number;
+  player: PlayerId;
+  emote: PartnerEmoteKind;
+  receivedAt: number;
+}
 
 export interface PassiveEffect {
   kind: string;
@@ -93,7 +108,7 @@ export interface SecretInstance {
 export interface RedactedSecretMarker {
   owner: PlayerId;
   hero_class: HeroClass;
-  pokemon_type: PokemonType;
+  pokemon_type?: PokemonType;
 }
 
 export interface RedactedPlayerState {
@@ -271,7 +286,14 @@ export type ClientMessage =
   | { type: 'start_tower_match'; run_id: number }
   | { type: 'queue_arena_match'; run_id: number }
   | { type: 'start_arena_ai_match'; run_id: number }
-  | { type: 'game_action'; match_id: string; action: GameAction }
+  | {
+      type: 'game_action';
+      match_id: string;
+      action: GameAction;
+      state_nonce?: number;
+      client_meta?: ActionClientMeta;
+    }
+  | { type: 'partner_emote'; match_id: string; emote: PartnerEmoteKind }
   | { type: 'ping' };
 
 export type ServerMessage =
@@ -307,6 +329,9 @@ export type ServerMessage =
       opponent_class: string;
       your_card_back?: string;
       opponent_card_back?: string;
+      your_partner?: PartnerInfo;
+      opponent_partner?: PartnerInfo;
+      state_nonce?: number;
       state: RedactedGameState;
       valid_actions: ValidAction[];
     }
@@ -314,6 +339,7 @@ export type ServerMessage =
       type: 'match_update';
       match_id: string;
       your_player_id: PlayerId;
+      state_nonce?: number;
       state: RedactedGameState;
       events: GameEvent[];
       valid_actions: ValidAction[];
@@ -329,6 +355,9 @@ export type ServerMessage =
       opponent_class: string;
       your_card_back?: string;
       opponent_card_back?: string;
+      your_partner?: PartnerInfo;
+      opponent_partner?: PartnerInfo;
+      state_nonce?: number;
       state: RedactedGameState;
       valid_actions: ValidAction[];
       turn_remaining_ms: number;
@@ -371,6 +400,12 @@ export type ServerMessage =
       duration_secs: number;
       reward?: MatchEndReward | null;
       meta_outcome?: MatchMetaOutcome | null;
+    }
+  | {
+      type: 'partner_emote';
+      match_id: string;
+      player: PlayerId;
+      emote: PartnerEmoteKind;
     }
   | {
       type: 'error';
@@ -435,6 +470,10 @@ export interface ActiveMatchState {
   opponentClass: string;
   yourCardBack?: string;
   opponentCardBack?: string;
+  yourPartner?: PartnerInfo;
+  opponentPartner?: PartnerInfo;
+  lastPartnerEmote?: PartnerEmoteEvent | null;
+  stateNonce?: number;
   state: RedactedGameState;
   validActions: ValidAction[];
   lastEvents: GameEvent[];
@@ -502,7 +541,7 @@ export const DEFAULT_PING_INTERVAL_MS = 20_000;
 
 const WS_OPEN = 1;
 const MAX_EVENT_LOG = 120;
-const FATAL_AUTH_ERROR_CODES = new Set(['invalid_session', 'unauthenticated', 'auth_timeout']);
+const FATAL_AUTH_ERROR_CODES = new Set(['invalid_session', 'unauthenticated']);
 
 export function targetsEqual(a: TargetRef | null | undefined, b: TargetRef | null | undefined): boolean {
   if (!a || !b) return false;
@@ -877,7 +916,7 @@ export class MatchClient {
     });
   }
 
-  sendAction(action: GameAction): boolean {
+  sendAction(action: GameAction, gestureMeta?: GestureMeta | ActionClientMeta): boolean {
     const matchId = this.snapshot.activeMatch?.matchId ?? this.snapshot.activeMatchId;
     if (!matchId) {
       this.setSnapshot({
@@ -889,10 +928,26 @@ export class MatchClient {
       });
       return false;
     }
+    const stateNonce = this.snapshot.activeMatch?.stateNonce;
+    const clientMeta = matchInputTelemetry.consumeActionMeta(gestureMeta);
     return this.sendOrQueue({
       type: 'game_action',
       match_id: matchId,
       action,
+      ...(typeof stateNonce === 'number' ? { state_nonce: stateNonce } : {}),
+      ...(clientMeta ? { client_meta: clientMeta } : {}),
+    });
+  }
+
+  sendPartnerEmote(emote: PartnerEmoteKind): boolean {
+    const matchId = this.snapshot.activeMatch?.matchId ?? this.snapshot.activeMatchId;
+    if (!matchId) {
+      return false;
+    }
+    return this.sendOrQueue({
+      type: 'partner_emote',
+      match_id: matchId,
+      emote,
     });
   }
 
@@ -1108,6 +1163,13 @@ export class MatchClient {
             ...(msg.account.equipped_card_back
               ? { equipped_card_back: msg.account.equipped_card_back }
               : {}),
+            ...(typeof msg.account.equipped_partner_dex_id === 'number' &&
+            msg.account.equipped_partner_dex_id > 0
+              ? { equipped_partner_dex_id: msg.account.equipped_partner_dex_id }
+              : {}),
+            ...(typeof msg.account.equipped_partner_shiny === 'boolean'
+              ? { equipped_partner_shiny: msg.account.equipped_partner_shiny }
+              : {}),
           });
         }
         const activeMatchId = msg.active_match_id ?? null;
@@ -1174,6 +1236,10 @@ export class MatchClient {
           opponentClass: msg.opponent_class,
           ...(msg.your_card_back ? { yourCardBack: msg.your_card_back } : {}),
           ...(msg.opponent_card_back ? { opponentCardBack: msg.opponent_card_back } : {}),
+          ...(msg.your_partner ? { yourPartner: msg.your_partner } : {}),
+          ...(msg.opponent_partner ? { opponentPartner: msg.opponent_partner } : {}),
+          lastPartnerEmote: null,
+          ...(typeof msg.state_nonce === 'number' ? { stateNonce: msg.state_nonce } : {}),
           state: normalizeRedactedState(msg.state),
           validActions: msg.valid_actions,
           lastEvents: [],
@@ -1219,6 +1285,10 @@ export class MatchClient {
           opponentClass: msg.opponent_class,
           ...(msg.your_card_back ? { yourCardBack: msg.your_card_back } : {}),
           ...(msg.opponent_card_back ? { opponentCardBack: msg.opponent_card_back } : {}),
+          ...(msg.your_partner ? { yourPartner: msg.your_partner } : {}),
+          ...(msg.opponent_partner ? { opponentPartner: msg.opponent_partner } : {}),
+          lastPartnerEmote: this.snapshot.activeMatch?.lastPartnerEmote ?? null,
+          ...(typeof msg.state_nonce === 'number' ? { stateNonce: msg.state_nonce } : {}),
           state: normalizeRedactedState(msg.state),
           validActions: msg.valid_actions,
           lastEvents: [],
@@ -1258,12 +1328,31 @@ export class MatchClient {
           activeMatch: {
             ...current,
             yourPlayerId: msg.your_player_id,
+            ...(typeof msg.state_nonce === 'number' ? { stateNonce: msg.state_nonce } : {}),
             state: nextState,
             validActions: msg.valid_actions,
             lastEvents: msg.events,
             eventLog: trimmedLog,
             rope: turnChanged ? null : current.rope,
             lastUpdatedAt: now,
+          },
+        });
+        break;
+      }
+
+      case 'partner_emote': {
+        const current = this.snapshot.activeMatch;
+        if (!current || current.matchId !== msg.match_id) break;
+        const nextId = (current.lastPartnerEmote?.id ?? 0) + 1;
+        this.setSnapshot({
+          activeMatch: {
+            ...current,
+            lastPartnerEmote: {
+              id: nextId,
+              player: msg.player,
+              emote: msg.emote,
+              receivedAt: now,
+            },
           },
         });
         break;
@@ -1389,6 +1478,9 @@ export class MatchClient {
             timestamp: now,
           },
         });
+        if (msg.code === 'stale_state_nonce' && this.snapshot.activeMatchId) {
+          this.requestReconnect(this.snapshot.activeMatchId);
+        }
         break;
       }
 

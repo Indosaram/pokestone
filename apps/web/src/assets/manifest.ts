@@ -1,4 +1,4 @@
-import { pokemonName, t } from '../i18n';
+import { moveName, pokemonName, t } from '../i18n';
 import rawManifest from './manifest.json';
 
 export type PokemonType =
@@ -111,7 +111,7 @@ export const assetManifest: AssetManifest = {
   })),
   cards: englishManifest.cards.map((card) => {
     // Moves and held items are named in the dictionary, species by their dex number
-    const translated = t(card.name);
+    const translated = moveName(card.name);
     return { ...card, name: translated === card.name ? pokemonName(card.name, card.dexId) : translated };
   }),
   tokens: englishManifest.tokens.map((token) => ({
@@ -206,4 +206,29 @@ export function getItemIcon(key: string): { slug: string; name: string; iconUrl:
 /** Painted art of a spell or weapon card. Minions use their species art instead. */
 export function moveArtwork(cardId: string): string {
   return `/ui/moves/${cardId}.webp`;
+}
+
+const LEAGUE_BOSS_PORTRAITS: Record<string, string> = {
+  e4_1_lorelei: '/ui/trainers/Lorelei.webp',
+  lorelei: '/ui/trainers/Lorelei.webp',
+  칸나: '/ui/trainers/Lorelei.webp',
+  e4_2_bruno: '/ui/trainers/Bruno.webp',
+  bruno: '/ui/trainers/Bruno.webp',
+  시바: '/ui/trainers/Bruno.webp',
+  e4_3_lance: '/ui/trainers/Lance.webp',
+  lance: '/ui/trainers/Lance.webp',
+  목호: '/ui/trainers/Lance.webp',
+  e4_4_blue: '/ui/trainers/Blue.webp',
+  'master blue': '/ui/trainers/Blue.webp',
+  '그랜드마스터 그린': '/ui/trainers/Blue.webp',
+};
+
+/** Dedicated trainer portrait for Indigo Elite Four bosses, if distinct from the 9 class heroes. */
+export function getLeagueBossPortrait(bossIdOrName: string): string | undefined {
+  const key = bossIdOrName
+    .trim()
+    .replace(/^Elite\s+/i, '')
+    .replace(/^엘리트\s+/, '')
+    .toLowerCase();
+  return LEAGUE_BOSS_PORTRAITS[key];
 }

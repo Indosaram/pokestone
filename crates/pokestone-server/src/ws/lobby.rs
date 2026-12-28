@@ -4,15 +4,19 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use pokestone_core::{
-    hero_class_meta, CardDatabase, CardFinish, DeckEntry, GameAction, HeroClass, MatchModifiers,
-    PassiveEffect, DECK_SIZE,
+    hero_class_meta, CardDatabase, CardFinish, CardKind, DeckEntry, GameAction, HeroClass,
+    MatchModifiers, PassiveEffect, Rarity, DECK_SIZE,
 };
 use rand::{rngs::OsRng, Rng, RngCore};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
+use crate::anticheat::{
+    count_completed_legit_matches, get_account_trust_state, is_shadow_or_worse,
+    played_ranked_recently, queue_activity_bucket,
+};
 use crate::arena::load_arena_run_for_match;
 use crate::auth::AccountSummary;
 use crate::decks::{
@@ -27,11 +31,14 @@ use crate::tower::{build_tower_floor_encounter, load_run_for_match, relics_to_pa
 use crate::ws::match_actor::{
     spawn_match_actor, HumanSeat, MatchCommand, MatchMetaContext, MatchSeat,
 };
-use crate::ws::protocol::ServerMessage;
+use crate::ws::protocol::{ActionClientMeta, PartnerEmoteKind, ServerMessage};
+use crate::ws::{send_ws, WsOutTx};
 use crate::AppState;
 
 const ROOM_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_CODE_LEN: usize = 6;
+const MAX_WAITING_ROOMS: usize = 500;
+const WAITING_ROOM_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// Converts Special Rule Room mutator slugs into symmetric `PassiveEffect`s for both players.
 pub fn room_mutators_to_passives(mutators: &[String]) -> Vec<PassiveEffect> {
@@ -81,9 +88,12 @@ struct WaitingRoom {
     host_account_id: i64,
     host_nickname: String,
     host_deck: ValidatedDeck,
-    host_tx: mpsc::UnboundedSender<ServerMessage>,
+    host_tx: WsOutTx,
+    host_ip_hash: String,
+    host_subnet_hash: String,
     board_theme: String,
     mutators: Vec<String>,
+    created_at: Instant,
 }
 
 #[derive(Debug)]
@@ -92,10 +102,21 @@ struct QueuedPlayer {
     account_id: i64,
     nickname: String,
     deck: ValidatedDeck,
-    tx: mpsc::UnboundedSender<ServerMessage>,
+    tx: WsOutTx,
+    ip_hash: String,
+    subnet_hash: String,
+    is_shadow: bool,
     ranked_rp: i64,
     queued_at: Instant,
     arena_run_id: Option<i64>,
+}
+
+struct OnlineConn {
+    account_id: i64,
+    ip_hash: String,
+    subnet_hash: String,
+    connected_at: Instant,
+    kick_tx: Option<oneshot::Sender<()>>,
 }
 
 #[derive(Default)]
@@ -104,9 +125,9 @@ struct LobbyInner {
     quick_match_queue: VecDeque<QueuedPlayer>,
     ranked_match_queue: VecDeque<QueuedPlayer>,
     arena_match_queue: VecDeque<QueuedPlayer>,
-    active_matches: HashMap<String, mpsc::UnboundedSender<MatchCommand>>,
+    active_matches: HashMap<String, mpsc::Sender<MatchCommand>>,
     account_matches: HashMap<i64, String>,
-    online_conns: HashMap<u64, i64>,
+    online_conns: HashMap<u64, OnlineConn>,
 }
 
 /// Thread-safe shared lobby & matchmaking state.
@@ -125,22 +146,96 @@ impl Lobby {
         self.next_conn_id.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    /// Registers an authenticated WebSocket connection for live lobby presence counts.
-    pub fn register_connection(&self, conn_id: u64, account_id: i64) {
-        let mut inner = self.lock_inner();
-        inner.online_conns.insert(conn_id, account_id);
+    /// Registers an authenticated WebSocket connection and enforces the per-account
+    /// simultaneous connection cap (evicting the oldest connection if exceeded).
+    pub fn register_connection(
+        &self,
+        conn_id: u64,
+        account_id: i64,
+        ip_hash: String,
+        subnet_hash: String,
+        kick_tx: oneshot::Sender<()>,
+        max_conns_per_account: usize,
+    ) {
+        let mut evicted_kicks = Vec::new();
+        {
+            let mut inner = self.lock_inner();
+            inner.online_conns.insert(
+                conn_id,
+                OnlineConn {
+                    account_id,
+                    ip_hash,
+                    subnet_hash,
+                    connected_at: Instant::now(),
+                    kick_tx: Some(kick_tx),
+                },
+            );
+            if max_conns_per_account > 0 {
+                let mut same_account: Vec<(u64, Instant)> = inner
+                    .online_conns
+                    .iter()
+                    .filter(|(_, c)| c.account_id == account_id)
+                    .map(|(&cid, c)| (cid, c.connected_at))
+                    .collect();
+                if same_account.len() > max_conns_per_account {
+                    same_account.sort_by_key(|&(_, ts)| ts);
+                    let to_evict = same_account.len() - max_conns_per_account;
+                    for (old_cid, _) in same_account.into_iter().take(to_evict) {
+                        if let Some(mut old) = inner.online_conns.remove(&old_cid) {
+                            if let Some(k) = old.kick_tx.take() {
+                                evicted_kicks.push(k);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for kick in evicted_kicks {
+            let _ = kick.send(());
+        }
     }
 
-    /// Returns live online trainers, queue sizes, and active match count.
+    fn conn_network_hashes(&self, conn_id: u64) -> (String, String) {
+        let inner = self.lock_inner();
+        inner
+            .online_conns
+            .get(&conn_id)
+            .map(|c| (c.ip_hash.clone(), c.subnet_hash.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Forces abandonment of any active match owned by `account_id` (used when retiring
+    /// Tower/Arena runs mid-battle via HTTP API).
+    pub fn abandon_active_match(&self, account_id: i64) {
+        let actor_tx = {
+            let mut inner = self.lock_inner();
+            inner
+                .account_matches
+                .remove(&account_id)
+                .and_then(|mid| inner.active_matches.get(&mid).cloned())
+        };
+        if let Some(tx) = actor_tx {
+            let _ = tx.try_send(MatchCommand::Abandoned { account_id });
+        }
+    }
+
+    /// Returns live online trainers, coarsened queue buckets (anti-queue-sniping), and active match count.
     pub fn presence(&self) -> LobbyPresenceResponse {
         let inner = self.lock_inner();
-        let unique_online: HashSet<i64> = inner.online_conns.values().copied().collect();
+        let unique_online: HashSet<i64> =
+            inner.online_conns.values().map(|c| c.account_id).collect();
+        let (ranked_act, ranked_bucket) = queue_activity_bucket(inner.ranked_match_queue.len());
+        let (quick_act, quick_bucket) = queue_activity_bucket(inner.quick_match_queue.len());
+        let (arena_act, arena_bucket) = queue_activity_bucket(inner.arena_match_queue.len());
         LobbyPresenceResponse {
             online_trainers: unique_online.len(),
-            ranked_queue_size: inner.ranked_match_queue.len(),
-            quick_queue_size: inner.quick_match_queue.len(),
-            arena_queue_size: inner.arena_match_queue.len(),
+            ranked_queue_size: ranked_bucket,
+            quick_queue_size: quick_bucket,
+            arena_queue_size: arena_bucket,
             active_matches: inner.active_matches.len(),
+            ranked_queue_activity: ranked_act.to_string(),
+            quick_queue_activity: quick_act.to_string(),
+            arena_queue_activity: arena_act.to_string(),
         }
     }
 
@@ -179,7 +274,7 @@ impl Lobby {
         };
 
         if let Some(match_tx) = active_match_tx {
-            let _ = match_tx.send(MatchCommand::PlayerDisconnected {
+            let _ = match_tx.try_send(MatchCommand::PlayerDisconnected {
                 account_id,
                 conn_id,
             });
@@ -192,7 +287,7 @@ impl Lobby {
         conn_id: u64,
         account_id: i64,
         requested_match_id: Option<&str>,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) -> bool {
         let target_tx = {
             let inner = self.lock_inner();
@@ -204,25 +299,28 @@ impl Lobby {
         };
 
         let Some(match_tx) = target_tx else {
-            let _ = tx.send(ServerMessage::error(
-                "match_not_found",
-                "No active match found to reconnect to.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "match_not_found",
+                    "No active match found to reconnect to.",
+                ),
+            );
             return false;
         };
 
         if match_tx
-            .send(MatchCommand::PlayerReconnected {
+            .try_send(MatchCommand::PlayerReconnected {
                 account_id,
                 conn_id,
                 tx: tx.clone(),
             })
             .is_err()
         {
-            let _ = tx.send(ServerMessage::error(
-                "match_ended",
-                "Match has already ended.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("match_ended", "Match has already ended."),
+            );
             return false;
         }
         true
@@ -236,22 +334,40 @@ impl Lobby {
         account: &AccountSummary,
         deck_id: i64,
         mutators: Vec<String>,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
 
+        let (host_ip_hash, host_subnet_hash) = self.conn_network_hashes(conn_id);
         let theme = random_board_theme();
         let clean_mutators = sanitize_room_mutators(mutators);
+        let now = Instant::now();
         let room_code = {
             let mut inner = self.lock_inner();
-            // Remove any prior room hosted by this same connection.
-            inner.rooms.retain(|_, r| r.host_conn_id != conn_id);
+            // Purge expired or disconnected rooms and any prior room hosted by this account.
+            inner.rooms.retain(|_, r| {
+                r.host_conn_id != conn_id
+                    && r.host_account_id != account.id
+                    && !r.host_tx.is_closed()
+                    && now.saturating_duration_since(r.created_at) < WAITING_ROOM_TTL
+            });
+
+            if inner.rooms.len() >= MAX_WAITING_ROOMS {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "lobby_full",
+                        "Too many open rooms right now; please try again shortly.",
+                    ),
+                );
+                return;
+            }
 
             let mut code = generate_room_code();
             while inner.rooms.contains_key(&code) {
@@ -266,27 +382,28 @@ impl Lobby {
                     host_nickname: account.nickname.clone(),
                     host_deck: deck,
                     host_tx: tx.clone(),
+                    host_ip_hash,
+                    host_subnet_hash,
                     board_theme: theme.clone(),
                     mutators: clean_mutators.clone(),
+                    created_at: now,
                 },
             );
             code
         };
 
-        let _ = tx.send(ServerMessage::RoomCreated {
-            room_code,
-            board_theme: theme,
-            mutators: clean_mutators,
-        });
+        let _ = send_ws(
+            tx,
+            ServerMessage::RoomCreated {
+                room_code,
+                board_theme: theme,
+                mutators: clean_mutators,
+            },
+        );
     }
 
     /// Handles `cancel_room { room_code }`.
-    pub fn cancel_room(
-        &self,
-        conn_id: u64,
-        room_code: &str,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
-    ) {
+    pub fn cancel_room(&self, conn_id: u64, room_code: &str, tx: &WsOutTx) {
         let normalized = room_code.trim().to_ascii_uppercase();
         let removed = {
             let mut inner = self.lock_inner();
@@ -300,14 +417,20 @@ impl Lobby {
         };
 
         if removed {
-            let _ = tx.send(ServerMessage::RoomCanceled {
-                room_code: normalized,
-            });
+            let _ = send_ws(
+                tx,
+                ServerMessage::RoomCanceled {
+                    room_code: normalized,
+                },
+            );
         } else {
-            let _ = tx.send(ServerMessage::error(
-                "room_not_found",
-                "Room code not found or not owned by you.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "room_not_found",
+                    "Room code not found or not owned by you.",
+                ),
+            );
         }
     }
 
@@ -319,7 +442,7 @@ impl Lobby {
         account: &AccountSummary,
         room_code: &str,
         deck_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let normalized = room_code.trim().to_ascii_uppercase();
         if normalized.len() != ROOM_CODE_LEN
@@ -327,56 +450,69 @@ impl Lobby {
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         {
-            let _ = tx.send(ServerMessage::error(
-                "room_not_found",
-                "Invalid room code format.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("room_not_found", "Invalid room code format."),
+            );
             return;
         }
 
         let joiner_deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
 
         let room = {
             let mut inner = self.lock_inner();
+            let now = Instant::now();
             match inner.rooms.get(&normalized) {
                 None => {
-                    let _ = tx.send(ServerMessage::error(
-                        "room_not_found",
-                        format!("Room '{normalized}' does not exist."),
-                    ));
+                    let _ = send_ws(
+                        tx,
+                        ServerMessage::error(
+                            "room_not_found",
+                            format!("Room '{normalized}' does not exist."),
+                        ),
+                    );
                     return;
                 }
                 Some(r) if r.host_account_id == account.id => {
-                    let _ = tx.send(ServerMessage::error(
-                        "cannot_join_own_room",
-                        "You cannot join your own room.",
-                    ));
+                    let _ = send_ws(
+                        tx,
+                        ServerMessage::error(
+                            "cannot_join_own_room",
+                            "You cannot join your own room.",
+                        ),
+                    );
                     return;
                 }
-                Some(r) if r.host_tx.is_closed() => {
+                Some(r)
+                    if r.host_tx.is_closed()
+                        || now.saturating_duration_since(r.created_at) >= WAITING_ROOM_TTL =>
+                {
                     inner.rooms.remove(&normalized);
-                    let _ = tx.send(ServerMessage::error(
-                        "room_not_found",
-                        "Room host has disconnected.",
-                    ));
+                    let _ = send_ws(
+                        tx,
+                        ServerMessage::error("room_not_found", "Room host has disconnected."),
+                    );
                     return;
                 }
                 Some(_) => inner.rooms.remove(&normalized).expect("checked above"),
             }
         };
 
+        let (joiner_ip_hash, joiner_subnet_hash) = self.conn_network_hashes(conn_id);
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id: room.host_conn_id,
             account_id: room.host_account_id,
             nickname: room.host_nickname,
             deck: room.host_deck,
             tx: room.host_tx.clone(),
+            ip_hash: room.host_ip_hash,
+            subnet_hash: room.host_subnet_hash,
         });
         let p2 = MatchSeat::Human(HumanSeat {
             conn_id,
@@ -384,9 +520,17 @@ impl Lobby {
             nickname: account.nickname.clone(),
             deck: joiner_deck,
             tx: tx.clone(),
+            ip_hash: joiner_ip_hash,
+            subnet_hash: joiner_subnet_hash,
         });
 
         let shared_passives = room_mutators_to_passives(&room.mutators);
+        let match_mode = if shared_passives.is_empty() {
+            MatchMode::Pvp
+        } else {
+            // Special Rule Mutator rooms never grant gold/dust/quest progress.
+            MatchMode::Custom
+        };
         let modifiers = MatchModifiers {
             p1: shared_passives.clone(),
             p2: shared_passives,
@@ -394,17 +538,18 @@ impl Lobby {
 
         if let Err(err) = self.launch_match_with_meta(
             state,
-            MatchMode::Pvp,
+            match_mode,
             room.board_theme,
             p1,
             p2,
             modifiers,
             MatchMetaContext::Standard,
         ) {
-            let _ = room
-                .host_tx
-                .send(ServerMessage::error("match_init_failed", err.clone()));
-            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            let _ = send_ws(
+                &room.host_tx,
+                ServerMessage::error("match_init_failed", err.clone()),
+            );
+            let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
         }
     }
 
@@ -415,15 +560,18 @@ impl Lobby {
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
+        let trust_state = get_account_trust_state(&state.db, account.id).await;
+        let is_shadow = is_shadow_or_worse(&trust_state);
 
         let paired_opponent = {
             let mut inner = self.lock_inner();
@@ -436,15 +584,22 @@ impl Lobby {
                 .iter()
                 .any(|q| q.account_id == account.id)
             {
-                let _ = tx.send(ServerMessage::error(
-                    "already_in_queue",
-                    "You are already in the Quick Match queue.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "already_in_queue",
+                        "You are already in the Quick Match queue.",
+                    ),
+                );
                 return;
             }
 
-            if let Some(opponent) = inner.quick_match_queue.pop_front() {
-                Some(opponent)
+            let match_idx = inner
+                .quick_match_queue
+                .iter()
+                .position(|q| q.is_shadow == is_shadow);
+            if let Some(idx) = match_idx {
+                inner.quick_match_queue.remove(idx)
             } else {
                 inner.quick_match_queue.push_back(QueuedPlayer {
                     conn_id,
@@ -452,12 +607,15 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck,
                     tx: tx.clone(),
+                    ip_hash,
+                    subnet_hash,
+                    is_shadow,
                     ranked_rp: account.ranked_rp,
                     queued_at: Instant::now(),
                     arena_run_id: None,
                 });
                 let position = inner.quick_match_queue.len();
-                let _ = tx.send(ServerMessage::QueueJoined { position });
+                let _ = send_ws(tx, ServerMessage::QueueJoined { position });
                 return;
             }
         };
@@ -470,6 +628,8 @@ impl Lobby {
                 nickname: opp.nickname,
                 deck: opp.deck,
                 tx: opp.tx.clone(),
+                ip_hash: opp.ip_hash,
+                subnet_hash: opp.subnet_hash,
             });
             let p2 = MatchSeat::Human(HumanSeat {
                 conn_id,
@@ -477,19 +637,19 @@ impl Lobby {
                 nickname: account.nickname.clone(),
                 deck,
                 tx: tx.clone(),
+                ip_hash,
+                subnet_hash,
             });
 
             if let Err(err) = self.launch_match(state, MatchMode::Pvp, chosen_theme, p1, p2) {
-                let _ = opp
-                    .tx
-                    .send(ServerMessage::error("match_init_failed", err.clone()));
-                let _ = tx.send(ServerMessage::error("match_init_failed", err));
+                let _ = send_ws(&opp.tx, ServerMessage::error("match_init_failed", err.clone()));
+                let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
             }
         }
     }
 
     /// Handles `cancel_queue` for Quick Match, Ranked, and Arena queues.
-    pub fn cancel_queue(&self, account_id: i64, tx: &mpsc::UnboundedSender<ServerMessage>) {
+    pub fn cancel_queue(&self, account_id: i64, tx: &WsOutTx) {
         {
             let mut inner = self.lock_inner();
             inner
@@ -502,30 +662,53 @@ impl Lobby {
                 .arena_match_queue
                 .retain(|q| q.account_id != account_id);
         }
-        let _ = tx.send(ServerMessage::QueueCanceled);
+        let _ = send_ws(tx, ServerMessage::QueueCanceled);
     }
 
-    /// Handles `queue_ranked_match { deck_id }` using RP-range expanding matchmaking:
-    /// prefers opponents within ±150 RP (0–15s), expanding to ±350 RP (15–30s) and any RP (30s+).
+    /// Handles `queue_ranked_match { deck_id }` with RP-range expanding matchmaking,
+    /// ranked unlock gate, shadow pool isolation, same-IP/subnet blocking, and rematch cooldown.
     pub async fn queue_ranked_match(
         &self,
         state: &AppState,
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
+        let min_matches = state.config.anticheat.min_matches_for_ranked;
+        if min_matches > 0 {
+            let completed = count_completed_legit_matches(&state.db, account.id).await;
+            if completed < min_matches {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "ranked_locked",
+                        format!(
+                            "Complete at least {min_matches} legitimate matches before entering Ranked PvP."
+                        ),
+                    ),
+                );
+                return;
+            }
+        }
+
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
+        let trust_state = get_account_trust_state(&state.db, account.id).await;
+        let is_shadow = is_shadow_or_worse(&trust_state);
+        let block_same_ip = state.config.anticheat.block_same_ip_ranked;
+        let rematch_cooldown = state.config.anticheat.recent_opponent_cooldown_secs;
         let my_rp = account.ranked_rp;
         let now = Instant::now();
 
-        let paired_opponent = {
+        // Snapshot eligible candidate account IDs under lock, then verify DB rematch cooldown async.
+        let candidate_ids: Vec<(i64, i64)> = {
             let mut inner = self.lock_inner();
             inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
             if inner
@@ -533,10 +716,13 @@ impl Lobby {
                 .iter()
                 .any(|q| q.account_id == account.id)
             {
-                let _ = tx.send(ServerMessage::error(
-                    "already_queued",
-                    "You are already in the Ranked PvP queue.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "already_queued",
+                        "You are already in the Ranked PvP queue.",
+                    ),
+                );
                 return;
             }
             inner
@@ -547,11 +733,19 @@ impl Lobby {
                 .retain(|q| q.account_id != account.id);
             inner.rooms.retain(|_, r| r.host_account_id != account.id);
 
-            let best_idx = inner
+            let mut list: Vec<(i64, i64)> = inner
                 .ranked_match_queue
                 .iter()
-                .enumerate()
-                .filter_map(|(idx, q)| {
+                .filter_map(|q| {
+                    if q.is_shadow != is_shadow {
+                        return None;
+                    }
+                    if block_same_ip
+                        && ((!ip_hash.is_empty() && q.ip_hash == ip_hash)
+                            || (!subnet_hash.is_empty() && q.subnet_hash == subnet_hash))
+                    {
+                        return None;
+                    }
                     let diff = (q.ranked_rp - my_rp).abs();
                     let waited_secs = now.saturating_duration_since(q.queued_at).as_secs();
                     let allowed_gap = if waited_secs >= 30 {
@@ -562,16 +756,52 @@ impl Lobby {
                         150
                     };
                     if diff <= allowed_gap {
-                        Some((idx, diff))
+                        Some((q.account_id, diff))
                     } else {
                         None
                     }
                 })
-                .min_by_key(|&(_, diff)| diff)
-                .map(|(idx, _)| idx);
+                .collect();
+            list.sort_by_key(|&(_, diff)| diff);
+            list
+        };
 
-            if let Some(idx) = best_idx {
-                inner.ranked_match_queue.remove(idx)
+        let mut chosen_opp_account_id: Option<i64> = None;
+        for (cand_id, _) in candidate_ids {
+            if !played_ranked_recently(&state.db, account.id, cand_id, rematch_cooldown).await {
+                chosen_opp_account_id = Some(cand_id);
+                break;
+            }
+        }
+
+        let paired_opponent = {
+            let mut inner = self.lock_inner();
+            inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
+            if let Some(target_id) = chosen_opp_account_id {
+                if let Some(idx) = inner
+                    .ranked_match_queue
+                    .iter()
+                    .position(|q| q.account_id == target_id)
+                {
+                    inner.ranked_match_queue.remove(idx)
+                } else {
+                    inner.ranked_match_queue.push_back(QueuedPlayer {
+                        conn_id,
+                        account_id: account.id,
+                        nickname: account.nickname.clone(),
+                        deck: deck.clone(),
+                        tx: tx.clone(),
+                        ip_hash: ip_hash.clone(),
+                        subnet_hash: subnet_hash.clone(),
+                        is_shadow,
+                        ranked_rp: my_rp,
+                        queued_at: now,
+                        arena_run_id: None,
+                    });
+                    let position = inner.ranked_match_queue.len();
+                    let _ = send_ws(tx, ServerMessage::QueueJoined { position });
+                    None
+                }
             } else {
                 inner.ranked_match_queue.push_back(QueuedPlayer {
                     conn_id,
@@ -579,12 +809,15 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck: deck.clone(),
                     tx: tx.clone(),
+                    ip_hash: ip_hash.clone(),
+                    subnet_hash: subnet_hash.clone(),
+                    is_shadow,
                     ranked_rp: my_rp,
                     queued_at: now,
                     arena_run_id: None,
                 });
                 let position = inner.ranked_match_queue.len();
-                let _ = tx.send(ServerMessage::QueueJoined { position });
+                let _ = send_ws(tx, ServerMessage::QueueJoined { position });
                 None
             }
         };
@@ -597,6 +830,8 @@ impl Lobby {
                 nickname: opp.nickname,
                 deck: opp.deck,
                 tx: opp.tx.clone(),
+                ip_hash: opp.ip_hash,
+                subnet_hash: opp.subnet_hash,
             });
             let p2 = MatchSeat::Human(HumanSeat {
                 conn_id,
@@ -604,6 +839,8 @@ impl Lobby {
                 nickname: account.nickname.clone(),
                 deck,
                 tx: tx.clone(),
+                ip_hash,
+                subnet_hash,
             });
             if let Err(err) = self.launch_match_with_meta(
                 state,
@@ -614,8 +851,8 @@ impl Lobby {
                 MatchModifiers::default(),
                 MatchMetaContext::Ranked,
             ) {
-                let _ = opp.tx.send(ServerMessage::error("match_init_failed", err.clone()));
-                let _ = tx.send(ServerMessage::error("match_init_failed", err));
+                let _ = send_ws(&opp.tx, ServerMessage::error("match_init_failed", err.clone()));
+                let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
             }
         }
     }
@@ -630,13 +867,13 @@ impl Lobby {
         deck_id: i64,
         boss_id: &str,
         difficulty: LeagueDifficulty,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let Some(boss) = find_boss(boss_id) else {
-            let _ = tx.send(ServerMessage::error(
-                "boss_not_found",
-                "Unknown Pokemon League boss.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("boss_not_found", "Unknown Pokemon League boss."),
+            );
             return;
         };
 
@@ -644,17 +881,20 @@ impl Lobby {
             .await
             .unwrap_or(false);
         if !unlocked {
-            let _ = tx.send(ServerMessage::error(
-                "boss_locked",
-                "This Pokemon League challenger is still locked.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "boss_locked",
+                    "This Pokemon League challenger is still locked.",
+                ),
+            );
             return;
         }
 
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
@@ -674,12 +914,15 @@ impl Lobby {
             boss.trainer_name.to_string()
         };
 
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck,
             tx: tx.clone(),
+            ip_hash,
+            subnet_hash,
         });
         let p2 = MatchSeat::Ai {
             nickname: boss_label,
@@ -696,7 +939,7 @@ impl Lobby {
             modifiers,
             meta_context,
         ) {
-            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
         }
     }
 
@@ -707,29 +950,35 @@ impl Lobby {
         conn_id: u64,
         account: &AccountSummary,
         run_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let loaded = match load_run_for_match(&state.db, account.id, run_id).await {
             Ok(Ok(pair)) => pair,
             Ok(Err(_)) => {
-                let _ = tx.send(ServerMessage::error(
-                    "tower_run_unavailable",
-                    "Battle Tower run is not ready for battle (finish your draft or start a new run).",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "tower_run_unavailable",
+                        "Battle Tower run is not ready for battle (finish your draft or start a new run).",
+                    ),
+                );
                 return;
             }
             Err(_) => {
-                let _ = tx.send(ServerMessage::error(
-                    "internal_error",
-                    "Could not load Battle Tower run.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error("internal_error", "Could not load Battle Tower run."),
+                );
                 return;
             }
         };
 
         let (run, seed) = loaded;
         let Some(hero_class) = parse_hero_class(&run.hero_class) else {
-            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Tower hero class."));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("InvalidHeroClass", "Invalid Tower hero class."),
+            );
             return;
         };
 
@@ -767,12 +1016,15 @@ impl Lobby {
             p2: encounter.ai_passives,
         };
 
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck: player_deck,
             tx: tx.clone(),
+            ip_hash,
+            subnet_hash,
         });
         let p2 = MatchSeat::Ai {
             nickname: encounter.opponent_name,
@@ -792,7 +1044,7 @@ impl Lobby {
                 floor: run.floor,
             },
         ) {
-            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
         }
     }
 
@@ -803,27 +1055,33 @@ impl Lobby {
         conn_id: u64,
         account: &AccountSummary,
         run_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let run = match load_arena_run_for_match(&state.db, account.id, run_id).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => {
-                let _ = tx.send(ServerMessage::error(
-                    "arena_run_unavailable",
-                    "Draft Arena run is not ready for battle.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "arena_run_unavailable",
+                        "Draft Arena run is not ready for battle.",
+                    ),
+                );
                 return;
             }
             Err(_) => {
-                let _ = tx.send(ServerMessage::error(
-                    "internal_error",
-                    "Could not load Draft Arena run.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error("internal_error", "Could not load Draft Arena run."),
+                );
                 return;
             }
         };
         let Some(hero_class) = parse_hero_class(&run.hero_class) else {
-            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."),
+            );
             return;
         };
 
@@ -844,12 +1102,15 @@ impl Lobby {
         let ai_class = HeroClass::ALL[opp_idx];
         let ai_deck = build_legal_ai_deck(ai_class);
 
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck: player_deck,
             tx: tx.clone(),
+            ip_hash,
+            subnet_hash,
         });
         let p2 = MatchSeat::Ai {
             nickname: format!("Arena Challenger ({ai_class:?})"),
@@ -869,7 +1130,7 @@ impl Lobby {
                 p2_run_id: None,
             },
         ) {
-            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
         }
     }
 
@@ -880,27 +1141,33 @@ impl Lobby {
         conn_id: u64,
         account: &AccountSummary,
         run_id: i64,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let run = match load_arena_run_for_match(&state.db, account.id, run_id).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => {
-                let _ = tx.send(ServerMessage::error(
-                    "arena_run_unavailable",
-                    "Draft Arena run is not ready for battle.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "arena_run_unavailable",
+                        "Draft Arena run is not ready for battle.",
+                    ),
+                );
                 return;
             }
             Err(_) => {
-                let _ = tx.send(ServerMessage::error(
-                    "internal_error",
-                    "Could not load Draft Arena run.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error("internal_error", "Could not load Draft Arena run."),
+                );
                 return;
             }
         };
         let Some(hero_class) = parse_hero_class(&run.hero_class) else {
-            let _ = tx.send(ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("InvalidHeroClass", "Invalid Arena hero class."),
+            );
             return;
         };
 
@@ -917,6 +1184,11 @@ impl Lobby {
                 .collect(),
         };
 
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
+        let trust_state = get_account_trust_state(&state.db, account.id).await;
+        let is_shadow = is_shadow_or_worse(&trust_state);
+        let block_same_ip = state.config.anticheat.block_same_ip_ranked;
+
         let paired_opponent = {
             let mut inner = self.lock_inner();
             inner.arena_match_queue.retain(|q| !q.tx.is_closed());
@@ -925,18 +1197,27 @@ impl Lobby {
                 .iter()
                 .any(|q| q.account_id == account.id)
             {
-                let _ = tx.send(ServerMessage::error(
-                    "already_queued",
-                    "You are already in the Draft Arena queue.",
-                ));
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "already_queued",
+                        "You are already in the Draft Arena queue.",
+                    ),
+                );
                 return;
             }
             inner.quick_match_queue.retain(|q| q.account_id != account.id);
             inner.ranked_match_queue.retain(|q| q.account_id != account.id);
             inner.rooms.retain(|_, r| r.host_account_id != account.id);
 
-            if let Some(opp) = inner.arena_match_queue.pop_front() {
-                Some(opp)
+            let match_idx = inner.arena_match_queue.iter().position(|q| {
+                q.is_shadow == is_shadow
+                    && (!block_same_ip
+                        || ((ip_hash.is_empty() || q.ip_hash != ip_hash)
+                            && (subnet_hash.is_empty() || q.subnet_hash != subnet_hash)))
+            });
+            if let Some(idx) = match_idx {
+                inner.arena_match_queue.remove(idx)
             } else {
                 inner.arena_match_queue.push_back(QueuedPlayer {
                     conn_id,
@@ -944,12 +1225,15 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck: deck.clone(),
                     tx: tx.clone(),
+                    ip_hash: ip_hash.clone(),
+                    subnet_hash: subnet_hash.clone(),
+                    is_shadow,
                     ranked_rp: account.ranked_rp,
                     queued_at: Instant::now(),
                     arena_run_id: Some(run.id),
                 });
                 let position = inner.arena_match_queue.len();
-                let _ = tx.send(ServerMessage::QueueJoined { position });
+                let _ = send_ws(tx, ServerMessage::QueueJoined { position });
                 None
             }
         };
@@ -961,6 +1245,8 @@ impl Lobby {
                 nickname: opp.nickname,
                 deck: opp.deck,
                 tx: opp.tx.clone(),
+                ip_hash: opp.ip_hash,
+                subnet_hash: opp.subnet_hash,
             });
             let p2 = MatchSeat::Human(HumanSeat {
                 conn_id,
@@ -968,6 +1254,8 @@ impl Lobby {
                 nickname: account.nickname.clone(),
                 deck,
                 tx: tx.clone(),
+                ip_hash,
+                subnet_hash,
             });
             if let Err(err) = self.launch_match_with_meta(
                 state,
@@ -981,8 +1269,8 @@ impl Lobby {
                     p2_run_id: Some(run.id),
                 },
             ) {
-                let _ = opp.tx.send(ServerMessage::error("match_init_failed", err.clone()));
-                let _ = tx.send(ServerMessage::error("match_init_failed", err));
+                let _ = send_ws(&opp.tx, ServerMessage::error("match_init_failed", err.clone()));
+                let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
             }
         }
     }
@@ -995,12 +1283,12 @@ impl Lobby {
         account: &AccountSummary,
         deck_id: i64,
         ai_class_raw: Option<String>,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        tx: &WsOutTx,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
             Ok(d) => d,
             Err(err) => {
-                let _ = tx.send(deck_err_to_ws(err));
+                let _ = send_ws(tx, deck_err_to_ws(err));
                 return;
             }
         };
@@ -1009,10 +1297,13 @@ impl Lobby {
             Some(raw) if !raw.trim().is_empty() => match parse_hero_class(&raw) {
                 Some(hc) => hc,
                 None => {
-                    let _ = tx.send(ServerMessage::error(
-                        "InvalidHeroClass",
-                        "AI hero class must be one of the 9 playable Pokemon classes.",
-                    ));
+                    let _ = send_ws(
+                        tx,
+                        ServerMessage::error(
+                            "InvalidHeroClass",
+                            "AI hero class must be one of the 9 playable Pokemon classes.",
+                        ),
+                    );
                     return;
                 }
             },
@@ -1022,12 +1313,15 @@ impl Lobby {
         let ai_deck = build_legal_ai_deck(ai_class);
         let theme = random_board_theme();
 
+        let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id,
             account_id: account.id,
             nickname: account.nickname.clone(),
             deck,
             tx: tx.clone(),
+            ip_hash,
+            subnet_hash,
         });
         let p2 = MatchSeat::Ai {
             nickname: format!("Pokestone AI ({ai_class:?})"),
@@ -1036,17 +1330,19 @@ impl Lobby {
         };
 
         if let Err(err) = self.launch_match(state, MatchMode::Ai, theme, p1, p2) {
-            let _ = tx.send(ServerMessage::error("match_init_failed", err));
+            let _ = send_ws(tx, ServerMessage::error("match_init_failed", err));
         }
     }
 
-    /// Routes an incoming `game_action { match_id, action }` to its active match actor.
+    /// Routes an incoming `game_action { match_id, action, state_nonce, client_meta }` to its active match actor.
     pub fn forward_game_action(
         &self,
         account_id: i64,
         match_id: &str,
         action: GameAction,
-        tx: &mpsc::UnboundedSender<ServerMessage>,
+        state_nonce: Option<u64>,
+        client_meta: Option<ActionClientMeta>,
+        tx: &WsOutTx,
     ) {
         let target_tx = {
             let inner = self.lock_inner();
@@ -1054,21 +1350,56 @@ impl Lobby {
         };
 
         let Some(match_tx) = target_tx else {
-            let _ = tx.send(ServerMessage::error(
-                "match_not_found",
-                format!("Active match '{match_id}' not found."),
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "match_not_found",
+                    format!("Active match '{match_id}' not found."),
+                ),
+            );
             return;
         };
 
         if match_tx
-            .send(MatchCommand::GameAction { account_id, action })
+            .try_send(MatchCommand::GameAction {
+                account_id,
+                action,
+                state_nonce,
+                client_meta,
+            })
             .is_err()
         {
-            let _ = tx.send(ServerMessage::error(
-                "match_ended",
-                "Match has already ended.",
-            ));
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("match_ended", "Match has already ended."),
+            );
+        }
+    }
+
+    pub fn forward_partner_emote(
+        &self,
+        account_id: i64,
+        match_id: &str,
+        emote: PartnerEmoteKind,
+        tx: &WsOutTx,
+    ) {
+        let target_tx = {
+            let inner = self.lock_inner();
+            inner.active_matches.get(match_id).cloned()
+        };
+
+        let Some(match_tx) = target_tx else {
+            return;
+        };
+
+        if match_tx
+            .try_send(MatchCommand::PartnerEmote { account_id, emote })
+            .is_err()
+        {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error("match_ended", "Match has already ended."),
+            );
         }
     }
 
@@ -1123,8 +1454,10 @@ impl Lobby {
             modifiers,
             meta_context,
             state.config.match_config,
+            state.config.anticheat.clone(),
             state.db.clone(),
             self.clone(),
+            state.replay_tx.clone(),
         )?;
 
         let mut inner = self.lock_inner();
@@ -1137,7 +1470,7 @@ impl Lobby {
             inner.arena_match_queue.retain(|q| q.account_id != account_id);
             let previous = inner.account_matches.insert(account_id, match_id.clone());
             if let Some(actor) = previous.and_then(|mid| inner.active_matches.get(&mid).cloned()) {
-                let _ = actor.send(MatchCommand::Abandoned { account_id });
+                let _ = actor.try_send(MatchCommand::Abandoned { account_id });
             }
         }
         Ok(match_id)
@@ -1185,20 +1518,70 @@ pub fn build_legal_ai_deck(hero_class: HeroClass) -> Vec<(String, CardFinish)> {
     let db = CardDatabase::standard_core();
     let mut deck = Vec::with_capacity(DECK_SIZE);
 
-    let mut class_cards = db.class_cards(hero_class);
-    class_cards.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+    let class_cards = db.class_cards(hero_class);
+    let mut legendaries: Vec<_> = class_cards
+        .iter()
+        .copied()
+        .filter(|c| c.def.rarity == Rarity::Legendary)
+        .collect();
+    legendaries.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
 
-    for entry in class_cards {
-        let max_copies = entry.def.rarity.max_copies_in_deck();
-        for _ in 0..max_copies {
-            if deck.len() >= DECK_SIZE {
-                return deck;
-            }
+    let mut class_minions: Vec<_> = class_cards
+        .iter()
+        .copied()
+        .filter(|c| c.def.rarity != Rarity::Legendary && c.def.kind == CardKind::Minion)
+        .collect();
+    class_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+
+    let mut class_non_minions: Vec<_> = class_cards
+        .iter()
+        .copied()
+        .filter(|c| c.def.rarity != Rarity::Legendary && c.def.kind != CardKind::Minion)
+        .collect();
+    class_non_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+
+    // 1. Always include each class Legendary (1 copy each).
+    for entry in &legendaries {
+        if deck.len() < DECK_SIZE {
             deck.push((entry.def.id.clone(), CardFinish::Normal));
         }
     }
 
-    let mut neutral_cards = db.neutral_cards();
+    // 2. Include class minions (up to 16 total minions in the class core).
+    let mut minion_count = deck
+        .iter()
+        .filter(|(id, _)| db.get(id).is_some_and(|e| e.def.kind == CardKind::Minion))
+        .count();
+    for entry in &class_minions {
+        for _ in 0..entry.def.rarity.max_copies_in_deck() {
+            if minion_count >= 16 || deck.len() >= 26 {
+                break;
+            }
+            deck.push((entry.def.id.clone(), CardFinish::Normal));
+            minion_count += 1;
+        }
+    }
+
+    // 3. Include 1 copy of every class spell/secret/weapon (ensuring high-cost Epics & secrets appear),
+    //    then fill 2nd copies up to 26 total class cards.
+    for pass in 0..2 {
+        for entry in &class_non_minions {
+            if deck.len() >= 26 {
+                break;
+            }
+            let already = deck.iter().filter(|(id, _)| id == &entry.def.id).count();
+            if already <= pass && already < entry.def.rarity.max_copies_in_deck() {
+                deck.push((entry.def.id.clone(), CardFinish::Normal));
+            }
+        }
+    }
+
+    // 4. Fill remaining slots (at least 4) with balanced low/mid Neutral minions.
+    let mut neutral_cards: Vec<_> = db
+        .neutral_cards()
+        .into_iter()
+        .filter(|c| c.def.kind == CardKind::Minion && c.def.rarity != Rarity::Legendary)
+        .collect();
     neutral_cards.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
 
     for entry in neutral_cards {

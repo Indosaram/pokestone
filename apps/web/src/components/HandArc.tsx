@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CardView, type CardViewData } from './CardView';
+import { matchInputTelemetry, type GestureMeta } from '../state/inputTelemetry';
 
 export interface ScreenPoint {
   x: number;
@@ -18,11 +19,11 @@ export interface HandArcProps {
   selectedInstanceId?: string | null;
   draggingInstanceId?: string | null;
   cardSize?: 'sm' | 'md' | 'lg';
-  onCardClick?: (entry: HandCardEntry) => void;
+  onCardClick?: (entry: HandCardEntry, gesture?: GestureMeta) => void;
   onCardHover?: (entry: HandCardEntry | null) => void;
   onDragStart?: (entry: HandCardEntry, origin: ScreenPoint) => void;
   onDragMove?: (entry: HandCardEntry, point: ScreenPoint) => void;
-  onDragEnd?: (entry: HandCardEntry, point: ScreenPoint) => void;
+  onDragEnd?: (entry: HandCardEntry, point: ScreenPoint, gesture?: GestureMeta) => void;
   className?: string;
 }
 
@@ -43,12 +44,18 @@ export const HandArc: React.FC<HandArcProps> = ({
     entry: HandCardEntry;
     startPoint: ScreenPoint;
     started: boolean;
+    startedAt: number;
+    pointerSamples: number;
+    pointerType: string;
+    isTrusted: boolean;
   } | null>(null);
 
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const current = activeDragRef.current;
       if (!current) return;
+      current.pointerSamples += 1;
+      current.isTrusted = current.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
       const dist = Math.hypot(
         point.x - current.startPoint.x,
@@ -68,7 +75,14 @@ export const HandArc: React.FC<HandArcProps> = ({
       if (!current) return;
       activeDragRef.current = null;
       if (current.started) {
-        onDragEnd?.(current.entry, { x: e.clientX, y: e.clientY });
+        const gesture: GestureMeta = {
+          input_mode: current.pointerType === 'touch' ? 'touch' : 'drag',
+          gesture_ms: Math.max(1, Math.round(performance.now() - current.startedAt)),
+          pointer_samples: current.pointerSamples,
+          is_trusted: current.isTrusted && e.isTrusted,
+        };
+        matchInputTelemetry.recordGesture(gesture);
+        onDragEnd?.(current.entry, { x: e.clientX, y: e.clientY }, gesture);
       }
     };
 
@@ -135,7 +149,16 @@ export const HandArc: React.FC<HandArcProps> = ({
                 selected={isSelected}
                 hoverable={false}
                 size={cardSize}
-                onClick={() => onCardClick?.(entry)}
+                onClick={(_, e) => {
+                  const gesture: GestureMeta = {
+                    input_mode: 'click',
+                    gesture_ms: 1,
+                    pointer_samples: 1,
+                    is_trusted: e?.isTrusted ?? true,
+                  };
+                  matchInputTelemetry.recordGesture(gesture);
+                  onCardClick?.(entry, gesture);
+                }}
                 onMouseEnter={() => {
                   setHoveredId(entry.instanceId);
                   onCardHover?.(entry);
@@ -156,6 +179,10 @@ export const HandArc: React.FC<HandArcProps> = ({
                       y: rect.top + rect.height / 2,
                     },
                     started: false,
+                    startedAt: performance.now(),
+                    pointerSamples: 0,
+                    pointerType: e.pointerType || 'mouse',
+                    isTrusted: e.isTrusted,
                   };
                 }}
               />

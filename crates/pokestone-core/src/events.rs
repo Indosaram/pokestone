@@ -133,6 +133,17 @@ pub enum GameEvent {
         entity_id: EntityId,
         card_id: String,
     },
+    /// A board minion was returned to its owner's hand without dying.
+    MinionReturnedToHand {
+        owner: PlayerId,
+        entity_id: EntityId,
+        card_id: String,
+    },
+    /// A cast spell or secret was countered before resolving.
+    SpellCountered {
+        caster: PlayerId,
+        card_id: String,
+    },
     WeaponEquipped {
         player: PlayerId,
         entity_id: EntityId,

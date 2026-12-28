@@ -21,11 +21,13 @@ use crate::db::{DbQuery, OptionalExt};
 use crate::db_params;
 use serde::{Deserialize, Serialize};
 
+use crate::anticheat::{add_daily_usage, load_daily_usage, AntiCheatConfig};
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::{Db, DbError};
 use crate::gacha::{
     list_class_pack_tickets, CLASS_PACK_COST_GOLD, LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD,
 };
+use crate::tower::today_daily_key;
 use crate::AppState;
 
 /// Gold awarded for winning an AI match.
@@ -62,6 +64,7 @@ pub const MIN_REWARD_DURATION_SECS: u64 = 60;
 pub enum MatchMode {
     Ai,
     Pvp,
+    Custom,
     League,
     Tower,
     Ranked,
@@ -150,6 +153,7 @@ struct ErrorBody {
 pub enum EconomyError {
     Auth(AuthError),
     QuestNotFound,
+    QuestRerollLimited(String),
     Internal,
 }
 
@@ -168,6 +172,14 @@ impl IntoResponse for EconomyError {
                 Json(ErrorBody {
                     error: "quest_not_found",
                     message: "Challenge quest not found.".to_string(),
+                }),
+            )
+                .into_response(),
+            Self::QuestRerollLimited(msg) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(ErrorBody {
+                    error: "quest_reroll_limit",
+                    message: msg,
                 }),
             )
                 .into_response(),
@@ -216,6 +228,7 @@ pub const fn base_match_reward(mode: MatchMode, won: bool) -> i64 {
         (MatchMode::Ai, false) => AI_LOSS_GOLD,
         (MatchMode::Pvp, true) => PVP_WIN_GOLD,
         (MatchMode::Pvp, false) => PVP_LOSS_GOLD,
+        (MatchMode::Custom, _) => 0,
         (MatchMode::Ranked, true) => RANKED_WIN_GOLD,
         (MatchMode::Ranked, false) => RANKED_LOSS_GOLD,
         (MatchMode::League, true) => LEAGUE_WIN_GOLD,
@@ -234,6 +247,7 @@ pub const fn base_match_dust(mode: MatchMode, won: bool) -> i64 {
         (MatchMode::Ai, false) => 5,
         (MatchMode::Pvp, true) => 25,
         (MatchMode::Pvp, false) => 10,
+        (MatchMode::Custom, _) => 0,
         (MatchMode::Ranked, true) => 30,
         (MatchMode::Ranked, false) => 12,
         (MatchMode::League, true) => 25,
@@ -391,6 +405,7 @@ fn match_mode_str(mode: MatchMode) -> &'static str {
     match mode {
         MatchMode::Ai => "ai",
         MatchMode::Pvp => "pvp",
+        MatchMode::Custom => "custom",
         MatchMode::League => "league",
         MatchMode::Tower => "tower",
         MatchMode::Ranked => "ranked",
@@ -426,9 +441,15 @@ fn settle_account_in_tx<C: DbQuery>(
     turns_played: u32,
     duration_secs: u64,
     battle_stats: MatchBattleStats,
+    meaningful_actions: u32,
+    ac: &AntiCheatConfig,
+    day_key: &str,
     now: i64,
 ) -> Result<MatchRewardSettlement, DbError> {
-    let eligible = is_reward_eligible(turns_played, duration_secs);
+    let base_eligible = mode != MatchMode::Custom && is_reward_eligible(turns_played, duration_secs);
+    let actions_ok = ac.min_meaningful_actions_for_reward == 0
+        || meaningful_actions >= ac.min_meaningful_actions_for_reward;
+    let eligible = base_eligible && actions_ok;
     ensure_daily_quests(tx, account_id, now)?;
     ensure_challenge_quests(tx, account_id, now)?;
 
@@ -458,8 +479,21 @@ fn settle_account_in_tx<C: DbQuery>(
         });
     }
 
-    let match_gold = base_match_reward(mode, won);
-    let match_dust = base_match_dust(mode, won);
+    let daily_usage = load_daily_usage(tx, account_id, day_key)?;
+    let raw_match_gold = base_match_reward(mode, won);
+    let raw_match_dust = base_match_dust(mode, won);
+    let match_gold = if ac.daily_match_gold_cap > 0 {
+        let remaining = (ac.daily_match_gold_cap - daily_usage.match_gold_earned).max(0);
+        raw_match_gold.min(remaining)
+    } else {
+        raw_match_gold
+    };
+    let match_dust = if ac.daily_match_gold_cap > 0 && raw_match_gold > 0 && match_gold == 0 {
+        0
+    } else {
+        raw_match_dust
+    };
+
     let active_quests = list_active_quests(tx, account_id)?;
     let active_challenges = list_active_challenge_quests(tx, account_id)?;
 
@@ -467,7 +501,7 @@ fn settle_account_in_tx<C: DbQuery>(
     let mut quest_dust = 0_i64;
     let mut completed_quests = Vec::new();
     let mut quest_updates = Vec::new();
-    let mut completed_any_daily = false;
+    let mut completed_daily_count = 0_i64;
     let mut completed_any_challenge = false;
 
     for mut q in active_quests {
@@ -483,6 +517,12 @@ fn settle_account_in_tx<C: DbQuery>(
             _ => 0_i64,
         };
         if delta == 0 {
+            continue;
+        }
+        let under_daily_quest_cap = ac.daily_quest_completions_cap <= 0
+            || (daily_usage.daily_quests_completed + completed_daily_count)
+                < ac.daily_quest_completions_cap;
+        if !under_daily_quest_cap {
             continue;
         }
         let new_progress = (q.progress + delta).min(q.target_count);
@@ -508,7 +548,7 @@ fn settle_account_in_tx<C: DbQuery>(
 
         if now_completed {
             quest_gold += q.reward_gold;
-            completed_any_daily = true;
+            completed_daily_count += 1;
             completed_quests.push(q.clone());
         }
         quest_updates.push(q);
@@ -550,11 +590,25 @@ fn settle_account_in_tx<C: DbQuery>(
     }
 
     // Re-seed repeatable daily quests and rotate fresh challenge quests immediately.
-    if completed_any_daily {
+    if completed_daily_count > 0 {
         ensure_daily_quests(tx, account_id, now)?;
     }
     if completed_any_challenge {
         ensure_challenge_quests(tx, account_id, now)?;
+    }
+
+    if match_gold > 0 || match_dust > 0 || completed_daily_count > 0 {
+        add_daily_usage(
+            tx,
+            account_id,
+            day_key,
+            match_gold,
+            match_dust,
+            completed_daily_count,
+            0,
+            0,
+            now,
+        )?;
     }
 
     let total_gold_awarded = match_gold + quest_gold;
@@ -626,9 +680,12 @@ pub async fn settle_match_reward_with_stats(
     battle_stats: MatchBattleStats,
 ) -> Result<MatchRewardSettlement, DbError> {
     let now = unix_now_secs();
+    let day_key = today_daily_key();
+    let ac = AntiCheatConfig::default();
 
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        tx.lock_account(account_id)?;
         let settlement = settle_account_in_tx(
             &tx,
             account_id,
@@ -637,6 +694,9 @@ pub async fn settle_match_reward_with_stats(
             turns_played,
             duration_secs,
             battle_stats,
+            u32::MAX,
+            &ac,
+            &day_key,
             now,
         )?;
         tx.commit()?;
@@ -690,7 +750,46 @@ pub async fn settle_match_rewards_idempotent_with_stats(
     p1_stats: MatchBattleStats,
     p2_stats: MatchBattleStats,
 ) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
+    settle_match_rewards_idempotent_with_policy(
+        db,
+        match_id,
+        mode,
+        battlefield,
+        p1_account_id,
+        p2_account_id,
+        winner_account_id,
+        turns_played,
+        duration_secs,
+        p1_stats,
+        p2_stats,
+        u32::MAX,
+        u32::MAX,
+        &AntiCheatConfig::default(),
+    )
+    .await
+}
+
+/// Authoritative idempotent settlement enforcing daily caps and per-seat meaningful action counts.
+#[allow(clippy::too_many_arguments)]
+pub async fn settle_match_rewards_idempotent_with_policy(
+    db: &Db,
+    match_id: &str,
+    mode: MatchMode,
+    battlefield: &str,
+    p1_account_id: i64,
+    p2_account_id: Option<i64>,
+    winner_account_id: Option<i64>,
+    turns_played: u32,
+    duration_secs: u64,
+    p1_stats: MatchBattleStats,
+    p2_stats: MatchBattleStats,
+    p1_actions: u32,
+    p2_actions: u32,
+    ac: &AntiCheatConfig,
+) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
     let now = unix_now_secs();
+    let day_key = today_daily_key();
+    let ac = ac.clone();
     let match_id = match_id.to_string();
     let battlefield = battlefield.to_string();
     let mode_str = match_mode_str(mode).to_string();
@@ -699,15 +798,26 @@ pub async fn settle_match_rewards_idempotent_with_stats(
         p1_account_id,
         winner_account_id == Some(p1_account_id),
         p1_stats,
+        p1_actions,
     )];
     if let Some(p2_id) = p2_account_id {
         if p2_id != p1_account_id {
-            participants.push((p2_id, winner_account_id == Some(p2_id), p2_stats));
+            participants.push((
+                p2_id,
+                winner_account_id == Some(p2_id),
+                p2_stats,
+                p2_actions,
+            ));
         }
     }
 
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        if let Some(p2_id) = p2_account_id {
+            tx.lock_accounts_ordered(p1_account_id, p2_id)?;
+        } else {
+            tx.lock_account(p1_account_id)?;
+        }
 
         tx.execute(
             "INSERT INTO matches (
@@ -735,7 +845,7 @@ pub async fn settle_match_rewards_idempotent_with_stats(
 
         let mut results = HashMap::with_capacity(participants.len());
 
-        for (account_id, won, stats) in participants {
+        for (account_id, won, stats, meaningful_actions) in participants {
             let existing_json: Option<String> = tx
                 .query_row(
                     "SELECT settlement_json
@@ -761,6 +871,9 @@ pub async fn settle_match_rewards_idempotent_with_stats(
                 turns_played,
                 duration_secs,
                 stats,
+                meaningful_actions,
+                &ac,
+                &day_key,
                 now,
             )?;
 
@@ -858,11 +971,37 @@ pub async fn reroll_quest_handler(
     let account_id = account.id;
     let quest_id = payload.quest_id;
     let now = unix_now_secs();
+    let day_key = today_daily_key();
+    let reroll_cap = state.config.anticheat.daily_quest_reroll_cap;
+    let reroll_cooldown = state.config.anticheat.quest_reroll_cooldown_secs as i64;
 
     let res: Result<Result<Vec<QuestSummary>, EconomyError>, _> = state
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
+
+            let last_reroll: i64 = tx
+                .query_row(
+                    "SELECT last_quest_reroll_at FROM accounts WHERE id = ?1;",
+                    db_params![account_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            if reroll_cooldown > 0 && last_reroll > 0 && now.saturating_sub(last_reroll) < reroll_cooldown {
+                return Ok(Err(EconomyError::QuestRerollLimited(
+                    "Please wait a moment before rerolling another quest.".to_string(),
+                )));
+            }
+
+            let usage = load_daily_usage(&tx, account_id, &day_key)?;
+            if reroll_cap > 0 && usage.quest_rerolls_used >= reroll_cap {
+                return Ok(Err(EconomyError::QuestRerollLimited(format!(
+                    "Daily quest reroll limit reached ({reroll_cap}/day)."
+                ))));
+            }
+
             let active = list_active_challenge_quests(&tx, account_id)?;
             let Some(target) = active.iter().find(|q| q.id == quest_id) else {
                 return Ok(Err(EconomyError::QuestNotFound));
@@ -901,6 +1040,7 @@ pub async fn reroll_quest_handler(
                 "UPDATE accounts SET last_quest_reroll_at = ?1 WHERE id = ?2;",
                 db_params![now, account_id],
             )?;
+            add_daily_usage(&tx, account_id, &day_key, 0, 0, 0, 0, 1, now)?;
             let updated = list_active_challenge_quests(&tx, account_id)?;
             tx.commit()?;
             Ok(Ok(updated))

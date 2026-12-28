@@ -48,6 +48,13 @@ export function pokemonName(english: string, dexId: number): string {
   return language === 'ko' ? (koPokemonNames[dexId] ?? english) : english;
 }
 
+/** Translates a non-minion card name (spell, secret, weapon), preferring `##move` disambiguation keys. */
+export function moveName(english: string): string {
+  const moveKey = `${english}##move`;
+  if (language === 'ko' && moveKey in koStrings) return koStrings[moveKey];
+  return t(english);
+}
+
 export function cardText(english: string): string {
   return language === 'ko' ? cardTextToKorean(english) : english;
 }

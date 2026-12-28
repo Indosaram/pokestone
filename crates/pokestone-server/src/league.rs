@@ -12,8 +12,8 @@ use axum::{
     Json,
 };
 use pokestone_core::{
-    CardDatabase, CardFinish, DeckEntry, HeroClass, MatchModifiers, PassiveEffect, Rarity,
-    DECK_SIZE, TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
+    CardDatabase, CardFinish, CardKind, DeckEntry, HeroClass, MatchModifiers, PassiveEffect,
+    Rarity, DECK_SIZE, TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
 };
 use crate::db::{Db, DbError, DbQuery, OptionalExt};
 use crate::db_params;
@@ -393,34 +393,67 @@ pub fn build_boss_deck(boss: &LeagueBossDef, difficulty: LeagueDifficulty) -> Ve
     let db = CardDatabase::standard_core();
     let mut deck = Vec::with_capacity(DECK_SIZE);
 
-    // Prioritize higher-rarity class cards (with Golden finish for Champion/Elite prestige), then balanced curve.
-    let mut class_cards = db.class_cards(boss.hero_class);
-    class_cards.sort_by_key(|c| {
-        let rarity_rank = match c.def.rarity {
-            Rarity::Legendary => 0,
-            Rarity::Epic => 1,
-            Rarity::Rare => 2,
-            Rarity::Common => 3,
-        };
-        (rarity_rank, c.def.cost, c.def.id.as_str())
-    });
-
-    for entry in class_cards {
-        let max_copies = entry.def.rarity.max_copies_in_deck();
-        let finish = if entry.def.rarity == Rarity::Legendary || difficulty == LeagueDifficulty::Elite {
+    // Prioritize class Legendaries + balanced minion core (>= 16 minions) + high-rarity spells/weapons,
+    // preserving Golden finish for Champion/Elite prestige and leaving 4 slots for Neutral curve.
+    let class_cards = db.class_cards(boss.hero_class);
+    let finish_for = |rarity: Rarity| {
+        if rarity == Rarity::Legendary || difficulty == LeagueDifficulty::Elite {
             CardFinish::Golden
         } else {
             CardFinish::Normal
-        };
-        for _ in 0..max_copies {
-            if deck.len() >= DECK_SIZE {
-                return deck;
+        }
+    };
+    let rarity_rank = |rarity: Rarity| match rarity {
+        Rarity::Legendary => 0,
+        Rarity::Epic => 1,
+        Rarity::Rare => 2,
+        Rarity::Common => 3,
+    };
+
+    let mut class_minions: Vec<_> = class_cards
+        .iter()
+        .copied()
+        .filter(|c| c.def.kind == CardKind::Minion)
+        .collect();
+    class_minions.sort_by_key(|c| (rarity_rank(c.def.rarity), c.def.cost, c.def.id.as_str()));
+
+    let mut class_non_minions: Vec<_> = class_cards
+        .iter()
+        .copied()
+        .filter(|c| c.def.kind != CardKind::Minion)
+        .collect();
+    class_non_minions.sort_by_key(|c| (rarity_rank(c.def.rarity), c.def.cost, c.def.id.as_str()));
+
+    // 1. Add class minions up to 16 (keeps all Legendaries & evolution lines intact).
+    for entry in &class_minions {
+        let finish = finish_for(entry.def.rarity);
+        for _ in 0..entry.def.rarity.max_copies_in_deck() {
+            if deck.len() >= 16 {
+                break;
             }
             deck.push((entry.def.id.clone(), finish));
         }
     }
 
-    let mut neutrals = db.neutral_cards();
+    // 2. Add 1 copy of each high-rarity spell/secret/weapon first, then 2nd copies up to 26 class cards.
+    for pass in 0..2 {
+        for entry in &class_non_minions {
+            if deck.len() >= 26 {
+                break;
+            }
+            let already = deck.iter().filter(|(id, _)| id == &entry.def.id).count();
+            if already <= pass && already < entry.def.rarity.max_copies_in_deck() {
+                deck.push((entry.def.id.clone(), finish_for(entry.def.rarity)));
+            }
+        }
+    }
+
+    // 3. Fill remaining slots with low/mid Neutral minions so Elite/Champion decks stay board-consistent.
+    let mut neutrals: Vec<_> = db
+        .neutral_cards()
+        .into_iter()
+        .filter(|c| c.def.kind == CardKind::Minion && c.def.rarity != Rarity::Legendary)
+        .collect();
     neutrals.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
     for entry in neutrals {
         let max_copies = entry.def.rarity.max_copies_in_deck();

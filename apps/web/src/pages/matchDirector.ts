@@ -30,6 +30,8 @@ export interface MatchSceneRefs {
   layer: () => HTMLElement | null;
   minion: (entityId: number) => HTMLElement | null;
   hero: (player: PlayerId) => HTMLElement | null;
+  partner?: (player: PlayerId) => HTMLElement | null;
+  onPartnerReact?: (player: PlayerId, kind: 'cheer' | 'flinch') => void;
   handCard: (entityId: number) => HTMLElement | null;
   /** The card just dropped on the table, still waiting for the server. */
   placedCard: () => HTMLElement | null;
@@ -97,6 +99,15 @@ export class TableDirector implements MatchDirector {
     return this.handledAudioEvents.has(events);
   }
 
+  private pulsePartner(player: PlayerId, kind: 'cheer' | 'flinch', type: PokemonType): void {
+    this.refs.onPartnerReact?.(player, kind);
+    const el = this.refs.partner?.(player);
+    const fx = this.refs.fx();
+    if (kind === 'cheer' && el && fx) {
+      abilityPulse(fx, this.spot(el), type);
+    }
+  }
+
   private sound(): MatchAudioEngine | null {
     return this.refs.audio?.() ?? null;
   }
@@ -139,7 +150,17 @@ export class TableDirector implements MatchDirector {
     }
 
     const attack = pick<{ attacker: TargetRef; defender: TargetRef }>(events, 'AttackDeclared')[0];
+    const secret = pick<{ card_id: string }>(events, 'SecretTriggered')[0];
     if (attack) {
+      if (secret) {
+        this.refs.reveal(secret.card_id);
+        this.sound()?.playSecretTrigger();
+        this.later(REVEAL_MS, () => {
+          this.sound()?.playAttackLunge();
+          this.lunge(attack.attacker, attack.defender);
+        });
+        return REVEAL_MS + LUNGE_MS;
+      }
       this.sound()?.playAttackLunge();
       return this.lunge(attack.attacker, attack.defender);
     }
@@ -149,7 +170,10 @@ export class TableDirector implements MatchDirector {
     this.entry = played ? this.entryPoint(prev, played.player, played.card_id) : null;
     let hold = 0;
     const entering = played ? getCatalogCard(played.card_id) : undefined;
-    if (entering?.kind === 'Minion' && entering.rarity === 'Legendary') return this.announceLegendary(entering);
+    if (entering?.kind === 'Minion' && entering.rarity === 'Legendary') {
+      if (played) this.pulsePartner(played.player, 'cheer', entering.pokemonType);
+      return this.announceLegendary(entering);
+    }
     if (played && played.player !== prev.yourPlayerId) {
       this.refs.reveal(played.card_id);
       this.sound()?.playCardFlip();
@@ -157,7 +181,6 @@ export class TableDirector implements MatchDirector {
     } else if (played && (!entering || entering.kind === 'Minion')) {
       this.sound()?.playCardPlay();
     }
-    const secret = pick<{ card_id: string }>(events, 'SecretTriggered')[0];
     if (secret) {
       this.refs.reveal(secret.card_id);
       this.sound()?.playSecretTrigger();
@@ -242,9 +265,15 @@ export class TableDirector implements MatchDirector {
       rest = Math.max(rest, LAND_MS + i * 130);
     });
 
-    const evolved = pick<{ entity_id: number }>(events, 'MinionEvolved')[0];
+    const evolved = pick<{ entity_id: number; player?: PlayerId }>(events, 'MinionEvolved')[0];
     if (evolved) {
       this.evolve(next, evolved.entity_id);
+      const evOwner =
+        evolved.player ??
+        playersOf(next).find((p) => p.board.some((m) => m.entity_id === evolved.entity_id))?.id ??
+        next.state.active_player;
+      const evType = typeOf(next, { Minion: evolved.entity_id }) ?? 'Normal';
+      this.pulsePartner(evOwner, 'cheer', evType);
       rest = Math.max(rest, 900);
     }
 
@@ -316,6 +345,15 @@ export class TableDirector implements MatchDirector {
         if (fx) {
           if (isSuper) {
             superEffective(fx, at, type);
+            const src = hit.source;
+            const attackerOwner =
+              src && 'Hero' in src
+                ? src.Hero
+                : src && 'Minion' in src
+                  ? (playersOf(prev).find((p) => p.board.some((m) => m.entity_id === src.Minion))
+                      ?.id ?? prev.state.active_player)
+                  : prev.state.active_player;
+            this.pulsePartner(attackerOwner, 'cheer', type);
           } else {
             impact(fx, at, type, power);
           }
@@ -323,6 +361,9 @@ export class TableDirector implements MatchDirector {
             const from = this.whereIs(attack.attacker) ?? at;
             slash(fx, at, Math.atan2(at.y - from.y, at.x - from.x), type, power);
           }
+        }
+        if ('Hero' in hit.target && hit.amount >= 3) {
+          this.pulsePartner(hit.target.Hero, 'flinch', type);
         }
         this.number(at, `-${hit.amount}`, 'damage');
         this.flinch(hit.target);

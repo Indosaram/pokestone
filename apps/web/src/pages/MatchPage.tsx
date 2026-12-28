@@ -3,6 +3,7 @@ import {
   getAssetsByDexId,
   moveArtwork,
   getHeroByClass,
+  getLeagueBossPortrait,
   getTokenById,
   type HeroClass,
   type PokemonType,
@@ -17,6 +18,14 @@ import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
 import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
 import { MinionToken, type MinionTokenData } from '../components/MinionToken';
+import {
+  PartnerPedestal,
+  PartnerQuickMenu,
+  PartnerResultSpotlight,
+  computePartnerCoachSignal,
+  type LiveBoardTarget,
+  type PartnerMenuTab,
+} from '../components/PartnerCompanion';
 import { TargetingArrow } from '../components/TargetingArrow';
 import { TypeBurstGauge } from '../components/TypeBurstGauge';
 import { STAGE_HEIGHT, STAGE_WIDTH, useStageFit } from '../components/useStageFit';
@@ -26,11 +35,12 @@ import {
   type CardKeyword,
   type TypeDamagePreview,
 } from '../components/typeEffectiveness';
-import { boardAmbience } from '../fx/effects';
+import { abilityPulse, boardAmbience } from '../fx/effects';
 import type { FxEngine } from '../fx/fxEngine';
 import { prefersReducedMotion } from '../fx/FxSurface';
-import { hydrateSession, useAuthStore } from '../state/authStore';
-import { getCatalogCard } from '../state/collectionApi';
+import { matchInputTelemetry } from '../state/inputTelemetry';
+import { hydrateSession, resolveAccountPartner, useAuthStore } from '../state/authStore';
+import { fetchEconomyStatus, getCatalogCard, type QuestSummary } from '../state/collectionApi';
 import {
   canActivateTypeGuard,
   canAttackWith,
@@ -47,6 +57,7 @@ import {
   type HeroState,
   type MatchClient,
   type MinionInstance,
+  type PartnerEmoteKind,
   type PassiveEffect,
   type PlayerId,
   type TargetRef,
@@ -327,6 +338,29 @@ function formatGameEvent(
       icon: 'burst',
       label: t('Type Burst ({0})', effLabel),
       detail: `${who(p.player)}: ${p.attack_type} → ${p.defender_type}`,
+      tone: 'burst',
+    };
+  }
+
+  if ('MinionReturnedToHand' in event) {
+    const p = event.MinionReturnedToHand as { owner: PlayerId; card_id: string };
+    return {
+      id: `ev-${index}-bounce`,
+      icon: 'card',
+      artwork: resolveCardArtwork(p.card_id),
+      label: resolveCardName(p.card_id),
+      detail: t('{0} returned to hand', who(p.owner)),
+      tone: 'play',
+    };
+  }
+
+  if ('SpellCountered' in event) {
+    const p = event.SpellCountered as { caster: PlayerId; card_id: string };
+    return {
+      id: `ev-${index}-countered`,
+      icon: 'secret',
+      label: t('Spell countered'),
+      detail: `${who(p.caster)}: ${resolveCardName(p.card_id)}`,
       tone: 'burst',
     };
   }
@@ -772,6 +806,7 @@ function HeroPowerTip({ meta, above }: { meta: HeroPowerUiMeta; above: boolean }
 function HeroMedallion({
   hero,
   label,
+  portraitSrc,
   isEnemy,
   secretCount,
   targetable,
@@ -787,6 +822,7 @@ function HeroMedallion({
 }: {
   hero: HeroState;
   label: string;
+  portraitSrc?: string;
   isEnemy: boolean;
   secretCount: number;
   targetable: boolean;
@@ -801,7 +837,6 @@ function HeroMedallion({
   testId: string;
 }) {
   const heroMeta = getHeroByClass(hero.class);
-  const assets = getAssetsByDexId(heroMeta?.dexId ?? 25);
   const typeMeta = POKEMON_TYPE_META[hero.primary_type];
   const heroAttack = (hero.weapon ? hero.weapon.attack : 0) + (hero.temp_attack ?? 0);
   // Overkill damage leaves the server's value below zero.
@@ -853,8 +888,8 @@ function HeroMedallion({
         style={{ backgroundColor: typeMeta.bg, backgroundImage: `url('/ui/types/${hero.primary_type}.webp')` }}
       >
         <img
-          src={heroMeta?.trainerPortrait}
-          alt={heroMeta?.trainerName ?? hero.class}
+          src={portraitSrc ?? heroMeta?.trainerPortrait}
+          alt={portraitSrc ? label : (heroMeta?.trainerName ?? hero.class)}
           draggable={false}
         />
         {hero.frozen && (
@@ -866,7 +901,6 @@ function HeroMedallion({
       </div>
 
       <img src="/ui/hero.webp" alt="" draggable={false} className="pkst-hero-frame" />
-      <img src={assets.officialArtworkRegular} alt={heroMeta?.pokemonName ?? ''} draggable={false} className="pkst-hero-partner" />
 
       {/* Active Secrets Indicator Orbs */}
       {secretCount > 0 && (
@@ -947,6 +981,44 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   audioRef.current = audio;
   const minionRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const heroRefs = useRef<Record<PlayerId, HTMLDivElement | null>>({ P1: null, P2: null });
+  const partnerRefs = useRef<Record<PlayerId, HTMLButtonElement | null>>({ P1: null, P2: null });
+  const [partnerReaction, setPartnerReaction] = useState<
+    Record<PlayerId, 'none' | 'pet' | 'cheer' | 'flinch' | 'intro'>
+  >({ P1: 'intro', P2: 'intro' });
+  const partnerReactTimers = useRef<Record<PlayerId, ReturnType<typeof setTimeout> | null>>({
+    P1: null,
+    P2: null,
+  });
+  const triggerPartnerReaction = useCallback(
+    (player: PlayerId, kind: 'pet' | 'cheer' | 'flinch' | 'intro') => {
+      const prevTimer = partnerReactTimers.current[player];
+      if (prevTimer) clearTimeout(prevTimer);
+      setPartnerReaction((prev) => ({ ...prev, [player]: 'none' }));
+      requestAnimationFrame(() => {
+        setPartnerReaction((prev) => ({ ...prev, [player]: kind }));
+      });
+      partnerReactTimers.current[player] = setTimeout(() => {
+        setPartnerReaction((prev) => ({ ...prev, [player]: 'none' }));
+        partnerReactTimers.current[player] = null;
+      }, 620);
+    },
+    [],
+  );
+  const triggerPartnerReactionRef = useRef(triggerPartnerReaction);
+  triggerPartnerReactionRef.current = triggerPartnerReaction;
+
+  useEffect(() => {
+    const t0 = setTimeout(() => {
+      setPartnerReaction({ P1: 'none', P2: 'none' });
+    }, 620);
+    const timers = partnerReactTimers.current;
+    return () => {
+      clearTimeout(t0);
+      if (timers.P1) clearTimeout(timers.P1);
+      if (timers.P2) clearTimeout(timers.P2);
+    };
+  }, [live.matchId]);
+
   const [revealed, setRevealed] = useState<{ key: number; cardId: string } | null>(null);
   const [director] = useState(
     () =>
@@ -956,6 +1028,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         layer: () => fxLayerRef.current,
         minion: (entityId) => minionRefs.current[entityId] ?? null,
         hero: (player) => heroRefs.current[player],
+        partner: (player) => partnerRefs.current[player],
+        onPartnerReact: (player, kind) => triggerPartnerReactionRef.current(player, kind),
         placedCard: () => placingRef.current,
         handCard: (entityId) =>
           stageRef.current?.querySelector<HTMLElement>(`[data-testid="hand-slot-hand-${entityId}"]`) ?? null,
@@ -1743,11 +1817,25 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     [audio, beginEvolve, client, dispatchAttack, dispatchEvolve, dispatchHeroPower, dispatchPlayCard, evolveBases, isTargetValid, match.yourPlayerId, selection],
   );
 
+  useEffect(() => {
+    matchInputTelemetry.resetTurn();
+  }, [match.state.turn_number, match.state.active_player, match.matchId]);
+
   // Global pointer tracking for drag-to-attack from friendly minions / hero
   useEffect(() => {
+    let attackDragStartedAt = 0;
+    let attackPointerSamples = 0;
+    let attackIsTrusted = true;
     const handlePointerMove = (e: PointerEvent) => {
       const cur = attackDragRef.current;
       if (!cur) return;
+      if (attackDragStartedAt === 0) {
+        attackDragStartedAt = performance.now();
+        attackPointerSamples = 0;
+        attackIsTrusted = e.isTrusted;
+      }
+      attackPointerSamples += 1;
+      attackIsTrusted = attackIsTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
       if (!cur.started && Math.hypot(point.x - cur.origin.x, point.y - cur.origin.y) >= 8) {
         cur.started = true;
@@ -1769,6 +1857,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const cur = attackDragRef.current;
       if (!cur) return;
       attackDragRef.current = null;
+      const elapsedMs =
+        attackDragStartedAt > 0 ? Math.max(1, Math.round(performance.now() - attackDragStartedAt)) : 1;
+      const samples = attackPointerSamples;
+      const trusted = attackIsTrusted && e.isTrusted;
+      attackDragStartedAt = 0;
+      attackPointerSamples = 0;
+      attackIsTrusted = true;
       if (cur.started) {
         // Check if dropped on an enemy minion or opponent hero
         let droppedTarget: TargetRef | null = null;
@@ -1806,6 +1901,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             attacker: cur.attacker,
           });
           if (allowed.some((t) => targetsEqual(t, droppedTarget))) {
+            matchInputTelemetry.recordGesture({
+              input_mode: e.pointerType === 'touch' ? 'touch' : 'drag',
+              gesture_ms: elapsedMs,
+              pointer_samples: samples,
+              is_trusted: trusted,
+            });
             dispatchAttack(cur.attacker, droppedTarget);
           }
         }
@@ -1867,10 +1968,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       }
       if (selection?.kind === 'card') {
         if (!isTargetValid(target)) return null;
+        const canBurstTarget = match.validActions.some(
+          (va) =>
+            va.can_apply_type_effectiveness &&
+            'PlayCard' in va.action &&
+            va.action.PlayCard.hand_index === selection.handIndex &&
+            va.action.PlayCard.target != null &&
+            targetsEqual(va.action.PlayCard.target, target),
+        );
+        if (!canBurstTarget) return null;
         const base =
-          selection.card.kind === 'Spell'
-            ? extractDamageFromCardText(selection.card.text, 2)
-            : extractDamageFromCardText(selection.card.text, selection.card.attack ?? 1);
+          selection.card.cardId === 'steel_rock_12'
+            ? viewer.hero.armor + 3
+            : selection.card.kind === 'Spell'
+              ? extractDamageFromCardText(selection.card.text, 2)
+              : extractDamageFromCardText(selection.card.text, selection.card.attack ?? 1);
         const bonus = selection.card.kind === 'Spell' ? viewerSpellDamage : 0;
         return calculateTypeDamage(
           base,
@@ -1927,6 +2039,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       selection,
       typeBurstActive,
       viewer.board,
+      viewer.hero.armor,
       viewer.hero.class,
       viewer.hero.primary_type,
       viewer.hero.type_burst_charges,
@@ -1968,6 +2081,245 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         'ChooseDiscover' in va.action,
     );
   }, [isYourTurn, match.validActions]);
+
+  // Partner Pokemon state: purely cosmetic pedestals + diegetic coach + quick utility hub.
+  const yourPartner = useMemo(() => {
+    if (live.yourPartner && live.yourPartner.dex_id > 0) {
+      return { dexId: live.yourPartner.dex_id, shiny: live.yourPartner.shiny };
+    }
+    return resolveAccountPartner(auth.account);
+  }, [live.yourPartner, auth.account]);
+
+  const opponentPartner = useMemo(() => {
+    if (live.opponentPartner && live.opponentPartner.dex_id > 0) {
+      return { dexId: live.opponentPartner.dex_id, shiny: live.opponentPartner.shiny };
+    }
+    const oppMeta = getHeroByClass(opponent.hero.class);
+    return { dexId: oppMeta?.dexId ?? 25, shiny: false };
+  }, [live.opponentPartner, opponent.hero.class]);
+
+  const [partnerMenuOpen, setPartnerMenuOpen] = useState(false);
+  const [partnerMenuTab, setPartnerMenuTab] = useState<PartnerMenuTab>('types');
+  const [opponentEmotesMuted, setOpponentEmotesMuted] = useState(false);
+  const [partnerEmotesShown, setPartnerEmotesShown] = useState<
+    Record<PlayerId, PartnerEmoteKind | null>
+  >({ P1: null, P2: null });
+  const [emoteCooldownUntil, setEmoteCooldownUntil] = useState(0);
+  const [emoteNow, setEmoteNow] = useState(() => Date.now());
+  const [baseQuests, setBaseQuests] = useState<QuestSummary[]>([]);
+  const [questsLoading, setQuestsLoading] = useState(false);
+  const questsLoadedRef = useRef(false);
+  const lastEmoteIdRef = useRef<number>(0);
+
+  // Sync incoming partner emotes (both player and opponent) from live WebSocket state.
+  useEffect(() => {
+    const ev = live.lastPartnerEmote;
+    if (!ev || ev.id === lastEmoteIdRef.current) return;
+    lastEmoteIdRef.current = ev.id;
+    const isOpponent = ev.player !== match.yourPlayerId;
+    if (isOpponent && opponentEmotesMuted) return;
+
+    setPartnerEmotesShown((prev) => ({ ...prev, [ev.player]: ev.emote }));
+    triggerPartnerReaction(ev.player, 'cheer');
+    if (isOpponent) {
+      audio.playUiSelect();
+    }
+    const clearTimer = setTimeout(() => {
+      setPartnerEmotesShown((prev) =>
+        prev[ev.player] === ev.emote ? { ...prev, [ev.player]: null } : prev,
+      );
+    }, 3200);
+    return () => clearTimeout(clearTimer);
+  }, [live.lastPartnerEmote, match.yourPlayerId, opponentEmotesMuted, triggerPartnerReaction, audio]);
+
+  // Countdown tick only while emote cooldown is active (3s).
+  useEffect(() => {
+    if (emoteCooldownUntil <= Date.now()) return;
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setEmoteNow(now);
+      if (now >= emoteCooldownUntil) {
+        clearInterval(interval);
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [emoteCooldownUntil]);
+
+  // Load active quests on demand when the player opens the Partner Quests tab.
+  useEffect(() => {
+    if (!partnerMenuOpen || partnerMenuTab !== 'quests' || questsLoadedRef.current) return;
+    const token = auth.sessionToken;
+    if (!token) return;
+    questsLoadedRef.current = true;
+    setQuestsLoading(true);
+    let cancelled = false;
+    fetchEconomyStatus(token)
+      .then((econ) => {
+        if (cancelled) return;
+        setBaseQuests([...(econ.quests ?? []), ...(econ.challenge_quests ?? [])]);
+      })
+      .catch(() => {
+        questsLoadedRef.current = false;
+      })
+      .finally(() => {
+        if (!cancelled) setQuestsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [partnerMenuOpen, partnerMenuTab, auth.sessionToken]);
+
+  // Compute live in-match quest delta preview so players can track quest progress mid-match.
+  const livePartnerQuests = useMemo<QuestSummary[]>(() => {
+    if (baseQuests.length === 0) return [];
+    let evolvedCount = 0;
+    let burstCount = 0;
+    let spellsCast = 0;
+    let minionsPlayed = 0;
+    let enemyHeroDamage = 0;
+
+    for (const ev of match.eventLog) {
+      if ('MinionEvolved' in ev) {
+        const p = ev.MinionEvolved as { player?: PlayerId };
+        if (!p.player || p.player === match.yourPlayerId) evolvedCount += 1;
+      } else if ('TypeBurstActivated' in ev) {
+        const p = ev.TypeBurstActivated as { player?: PlayerId };
+        if (!p.player || p.player === match.yourPlayerId) burstCount += 1;
+      } else if ('CardPlayed' in ev) {
+        const p = ev.CardPlayed as { player?: PlayerId; card_id?: string };
+        if (p.player === match.yourPlayerId && p.card_id) {
+          const meta = getCatalogCard(p.card_id);
+          if (meta?.kind === 'Minion') minionsPlayed += 1;
+          else if (meta && (meta.kind === 'Spell' || meta.kind === 'Secret')) spellsCast += 1;
+        }
+      } else if ('DamageDealt' in ev) {
+        const p = ev.DamageDealt as { target?: TargetRef; amount?: number };
+        if (p.target && 'Hero' in p.target && p.target.Hero !== match.yourPlayerId) {
+          enemyHeroDamage += Math.max(0, p.amount ?? 0);
+        }
+      }
+    }
+
+    return baseQuests.map((q) => {
+      if (q.completed) return q;
+      let delta = 0;
+      switch (q.quest_type) {
+        case 'evolve_pokemon':
+          delta = evolvedCount;
+          break;
+        case 'use_type_burst':
+          delta = burstCount;
+          break;
+        case 'cast_spells':
+          delta = spellsCast;
+          break;
+        case 'play_minions':
+          delta = minionsPlayed;
+          break;
+        case 'deal_hero_damage':
+          delta = enemyHeroDamage;
+          break;
+        default:
+          delta = 0;
+      }
+      const nextProgress = Math.min(q.target_count, q.progress + delta);
+      return {
+        ...q,
+        progress: nextProgress,
+        completed: nextProgress >= q.target_count,
+      };
+    });
+  }, [baseQuests, match.eventLog, match.yourPlayerId]);
+
+  const partnerCoachSignal = useMemo(() => {
+    const canEvolveInHand =
+      isYourTurn && match.validActions.some((va) => 'Evolve' in va.action);
+    const burstReady =
+      isYourTurn &&
+      viewer.hero.type_burst_charges > 0 &&
+      (viewerCanGuard || match.validActions.some((va) => va.can_apply_type_effectiveness));
+    const ropeActive = Boolean(
+      match.rope && match.rope.player === match.yourPlayerId && isYourTurnShown,
+    );
+    return computePartnerCoachSignal({
+      isYourTurn,
+      isMulligan: isMulliganPhase,
+      isEnded: Boolean(match.ended),
+      ropeActive,
+      burstReady,
+      canEvolveInHand,
+      allDone: isYourTurn && !hasAnyOtherPlayableAction,
+      heroHp: viewer.hero.hp + viewer.hero.armor,
+    });
+  }, [
+    isYourTurn,
+    isYourTurnShown,
+    isMulliganPhase,
+    match.ended,
+    match.rope,
+    match.validActions,
+    match.yourPlayerId,
+    viewer.hero.type_burst_charges,
+    viewer.hero.hp,
+    viewer.hero.armor,
+    viewerCanGuard,
+    hasAnyOtherPlayableAction,
+  ]);
+
+  const enemyBoardTargets = useMemo<LiveBoardTarget[]>(() => {
+    const targets: LiveBoardTarget[] = [
+      { label: match.opponentNickname, pokemonType: opponent.hero.primary_type },
+    ];
+    for (const m of opponent.board) {
+      targets.push({ label: resolveCardName(m.card_id), pokemonType: m.pokemon_type });
+    }
+    return targets;
+  }, [match.opponentNickname, opponent.hero.primary_type, opponent.board]);
+
+  const emoteCooldownMs = Math.max(0, emoteCooldownUntil - emoteNow);
+
+  const handlePlayerPartnerClick = () => {
+    audio.playUiSelect();
+    triggerPartnerReaction(match.yourPlayerId, 'pet');
+    const stageEl = stageRef.current;
+    const pedEl = partnerRefs.current[match.yourPlayerId];
+    if (fxRef.current && stageEl && pedEl) {
+      const sr = stageEl.getBoundingClientRect();
+      const pr = pedEl.getBoundingClientRect();
+      const sx = STAGE_WIDTH / Math.max(1, sr.width);
+      const sy = STAGE_HEIGHT / Math.max(1, sr.height);
+      const at = {
+        x: (pr.left + pr.width / 2 - sr.left) * sx,
+        y: (pr.top + pr.height * 0.45 - sr.top) * sy,
+      };
+      abilityPulse(fxRef.current, at, viewer.hero.primary_type);
+    }
+    setPartnerMenuOpen((prev) => !prev);
+  };
+
+  const handleOpponentPartnerClick = () => {
+    audio.playUiClick();
+    setOpponentEmotesMuted((prev) => {
+      const next = !prev;
+      if (next) {
+        setPartnerEmotesShown((curr) => ({ ...curr, [opponent.id]: null }));
+      }
+      return next;
+    });
+  };
+
+  const handleSendPartnerEmote = (emote: PartnerEmoteKind) => {
+    if (emoteCooldownMs > 0) return;
+    audio.playUiSelect();
+    const nowTs = Date.now();
+    setEmoteNow(nowTs);
+    setEmoteCooldownUntil(nowTs + 3000);
+    setPartnerMenuOpen(false);
+    // Show immediate local feedback if offline/mock; server echo deduplicates smoothly.
+    setPartnerEmotesShown((prev) => ({ ...prev, [match.yourPlayerId]: emote }));
+    triggerPartnerReaction(match.yourPlayerId, 'cheer');
+    client.sendPartnerEmote(emote);
+  };
 
   const handleToggleTypeBurst = () => {
     if (viewer.hero.type_burst_charges <= 0 || !isYourTurn) return;
@@ -2195,6 +2547,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               testId="opponent-hero-medallion"
               hero={opponent.hero}
               label={match.opponentNickname}
+              portraitSrc={
+                match.mode === 'league'
+                  ? getLeagueBossPortrait(match.opponentNickname)
+                  : undefined
+              }
               isEnemy={true}
               secretCount={match.state.opponent_secret_count}
               targetable={isTargetValid({ Hero: opponent.id })}
@@ -2255,6 +2612,22 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             className="pointer-events-auto absolute left-[1086px] top-[250px] z-24 -translate-x-1/2 -translate-y-1/2"
           >
             <DeckStack count={match.state.opponent_deck_count} cardBack={opponentCardBack} />
+          </div>
+
+          {/* OPPONENT PARTNER PEDESTAL (Top-Right corner, diagonally balanced with player partner) */}
+          <div className="pointer-events-auto absolute right-[16px] top-[64px] z-26">
+            <PartnerPedestal
+              ref={(el) => {
+                partnerRefs.current[opponent.id] = el;
+              }}
+              dexId={opponentPartner.dexId}
+              shiny={opponentPartner.shiny}
+              side="opponent"
+              activeEmote={opponentEmotesMuted ? null : partnerEmotesShown[opponent.id]}
+              reaction={partnerReaction[opponent.id]}
+              muted={opponentEmotesMuted}
+              onClick={handleOpponentPartnerClick}
+            />
           </div>
 
           <aside
@@ -2660,6 +3033,41 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             />
           </div>
 
+          {/* PLAYER PARTNER PEDESTAL & UTILITY HUB (Bottom-Left corner, unobstructed by hand or board) */}
+          <div className="pointer-events-auto absolute bottom-[14px] left-[14px] z-29">
+            <PartnerPedestal
+              ref={(el) => {
+                partnerRefs.current[match.yourPlayerId] = el;
+              }}
+              dexId={yourPartner.dexId}
+              shiny={yourPartner.shiny}
+              side="player"
+              coach={partnerCoachSignal}
+              activeEmote={partnerEmotesShown[match.yourPlayerId]}
+              reaction={partnerReaction[match.yourPlayerId]}
+              menuOpen={partnerMenuOpen}
+              onClick={handlePlayerPartnerClick}
+            />
+          </div>
+
+          <div className="pointer-events-auto">
+            <PartnerQuickMenu
+              open={partnerMenuOpen && !match.ended}
+              activeTab={partnerMenuTab}
+              onSelectTab={(tab) => {
+                audio.playUiClick();
+                setPartnerMenuTab(tab);
+              }}
+              onClose={() => setPartnerMenuOpen(false)}
+              enemyTargets={enemyBoardTargets}
+              inverseRoomActive={inverseRoomTurns > 0}
+              quests={livePartnerQuests}
+              questsLoading={questsLoading}
+              emoteCooldownMs={emoteCooldownMs}
+              onSendEmote={handleSendPartnerEmote}
+            />
+          </div>
+
           <div
             data-testid="mana-crystal-tray"
             className="pkst-mana-tray pointer-events-auto absolute bottom-[10px] right-[12px] z-27 flex items-center gap-2 rounded-full px-3 py-1"
@@ -2939,6 +3347,19 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     ? t('Draw Match')
                     : t('Defeat')}
               </h2>
+              <div className="pointer-events-none absolute -right-[118px] bottom-[8px] z-20">
+                <PartnerResultSpotlight
+                  dexId={yourPartner.dexId}
+                  shiny={yourPartner.shiny}
+                  mood={match.ended.winner === match.yourPlayerId ? 'victory' : 'defeat'}
+                  caption={
+                    match.ended.winner === match.yourPlayerId
+                      ? t('We did it!')
+                      : t('Next time!')
+                  }
+                  size={104}
+                />
+              </div>
             </div>
 
             <p className="text-[18px] font-semibold text-[#f3dcae] first-letter:uppercase">{t('{0} · {1} turns played on {2}', t(match.ended.reason === 'normal' ? 'normal##reason' : match.ended.reason).replace(/_/g, ' '), match.ended.turnsPlayed, boardTheme.name)}</p>

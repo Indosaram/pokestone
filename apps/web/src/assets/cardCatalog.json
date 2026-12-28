@@ -233,6 +233,47 @@
     "spellDamage": 2
   },
   {
+    "cardId": "esper_16",
+    "name": "Psyshock",
+    "dexId": 201,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Deal 3 damage to an enemy minion."
+  },
+  {
+    "cardId": "esper_17",
+    "name": "Magic Coat",
+    "dexId": 203,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 3,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When your opponent casts a spell, counter it."
+  },
+  {
+    "cardId": "esper_18",
+    "name": "Future Sight",
+    "dexId": 307,
+    "heroClass": "Esper",
+    "pokemonType": "Psychic",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [
+      "Freeze",
+      "Discover"
+    ],
+    "text": "Deal 6 damage to a target, Freeze all enemies, and Discover an Esper card."
+  },
+  {
     "cardId": "steel_rock_01",
     "name": "Geodude",
     "dexId": 74,
@@ -288,7 +329,7 @@
     "name": "Rock Throw",
     "dexId": 304,
     "heroClass": "SteelRock",
-    "pokemonType": "Steel",
+    "pokemonType": "Rock",
     "rarity": "Common",
     "kind": "Spell",
     "cost": 1,
@@ -413,9 +454,9 @@
     "pokemonType": "Steel",
     "rarity": "Epic",
     "kind": "Spell",
-    "cost": 4,
+    "cost": 3,
     "keywords": [],
-    "text": "Destroy a target enemy minion."
+    "text": "Gain 3 Armor. Deal damage equal to your Armor to an enemy minion."
   },
   {
     "cardId": "steel_rock_13",
@@ -468,6 +509,42 @@
     "text": "Battlecry: Discover a SteelRock card and gain 6 Armor.",
     "attack": 6,
     "health": 6
+  },
+  {
+    "cardId": "steel_rock_16",
+    "name": "Stone Edge",
+    "dexId": 185,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Destroy a damaged enemy minion."
+  },
+  {
+    "cardId": "steel_rock_17",
+    "name": "Iron Head",
+    "dexId": 299,
+    "heroClass": "SteelRock",
+    "pokemonType": "Steel",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Give your weapon +1/+1 and gain 3 Armor. If you have no weapon, equip a 2/2 Iron Blade."
+  },
+  {
+    "cardId": "steel_rock_18",
+    "name": "Rock Wrecker",
+    "dexId": 303,
+    "heroClass": "SteelRock",
+    "pokemonType": "Rock",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 6,
+    "keywords": [],
+    "text": "Deal 4 damage to all minions and gain 6 Armor."
   },
   {
     "cardId": "fire_01",
@@ -570,7 +647,7 @@
     "keywords": [
       "Secret"
     ],
-    "text": "Secret: When an enemy attacks, deal 3 damage to all enemies."
+    "text": "Secret: When an enemy attacks your hero, deal 2 damage to all enemies."
   },
   {
     "cardId": "fire_08",
@@ -697,6 +774,44 @@
     "text": "Charge. Battlecry: Deal 3 damage to the enemy hero.",
     "attack": 8,
     "health": 8
+  },
+  {
+    "cardId": "fire_16",
+    "name": "Flame Charge",
+    "dexId": 324,
+    "heroClass": "Fire",
+    "pokemonType": "Fire",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Deal 2 damage to an enemy minion and give all friendly minions +1 Attack."
+  },
+  {
+    "cardId": "fire_17",
+    "name": "Mirror Move",
+    "dexId": 276,
+    "heroClass": "Fire",
+    "pokemonType": "Flying",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 2,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: When an enemy attacks your hero, redirect the attack to a random other character."
+  },
+  {
+    "cardId": "fire_18",
+    "name": "Draco Meteor",
+    "dexId": 334,
+    "heroClass": "Fire",
+    "pokemonType": "Dragon",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [],
+    "text": "Deal 4 damage to all minions and 3 damage to the enemy hero."
   },
   {
     "cardId": "electric_01",
@@ -929,6 +1044,44 @@
     "health": 6
   },
   {
+    "cardId": "electric_16",
+    "name": "Thunderbolt",
+    "dexId": 311,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Deal 3 damage to a target."
+  },
+  {
+    "cardId": "electric_17",
+    "name": "Thunder Wave",
+    "dexId": 312,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Rare",
+    "kind": "Secret",
+    "cost": 1,
+    "keywords": [
+      "Secret"
+    ],
+    "text": "Secret: After your opponent plays a minion, deal 1 damage to it and Freeze it."
+  },
+  {
+    "cardId": "electric_18",
+    "name": "Discharge",
+    "dexId": 417,
+    "heroClass": "Electric",
+    "pokemonType": "Electric",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [],
+    "text": "Deal 2 damage to all enemy minions and give all friendly minions +1/+1."
+  },
+  {
     "cardId": "fairy_01",
     "name": "Clefairy",
     "dexId": 35,
@@ -1027,9 +1180,9 @@
     "pokemonType": "Fairy",
     "rarity": "Rare",
     "kind": "Spell",
-    "cost": 4,
+    "cost": 2,
     "keywords": [],
-    "text": "Destroy a target enemy minion."
+    "text": "Destroy an enemy minion with 5 or more Attack."
   },
   {
     "cardId": "fairy_08",
@@ -1160,6 +1313,44 @@
     "text": "Divine Shield. Lifesteal. Battlecry: Discover a Fairy card.",
     "attack": 5,
     "health": 8
+  },
+  {
+    "cardId": "fairy_16",
+    "name": "Charm",
+    "dexId": 300,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Reduce an enemy minion's Attack by 3. Draw a card."
+  },
+  {
+    "cardId": "fairy_17",
+    "name": "Draining Kiss",
+    "dexId": 370,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [
+      "Lifesteal"
+    ],
+    "text": "Lifesteal. Deal 3 damage to an enemy minion."
+  },
+  {
+    "cardId": "fairy_18",
+    "name": "Moonlight",
+    "dexId": 488,
+    "heroClass": "Fairy",
+    "pokemonType": "Fairy",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [],
+    "text": "Destroy a target enemy minion, restore 6 Health to all friendly characters, and draw a card."
   },
   {
     "cardId": "dark_poison_01",
@@ -1401,6 +1592,46 @@
     "text": "Lifesteal. Battlecry: Destroy a target enemy minion and draw a card.",
     "attack": 7,
     "health": 6
+  },
+  {
+    "cardId": "dark_poison_16",
+    "name": "Sucker Punch",
+    "dexId": 261,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 0,
+    "keywords": [],
+    "text": "Deal 2 damage to an undamaged enemy minion."
+  },
+  {
+    "cardId": "dark_poison_17",
+    "name": "U-turn",
+    "dexId": 193,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Bug",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [
+      "Combo"
+    ],
+    "text": "Return an enemy minion to its owner's hand. Combo: Draw a card."
+  },
+  {
+    "cardId": "dark_poison_18",
+    "name": "Dark Pulse",
+    "dexId": 302,
+    "heroClass": "DarkPoison",
+    "pokemonType": "Dark",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 5,
+    "keywords": [
+      "Combo"
+    ],
+    "text": "Deal 3 damage to a target. Combo: Deal 2 damage to all enemy minions."
   },
   {
     "cardId": "water_01",
@@ -1646,6 +1877,46 @@
     "health": 9
   },
   {
+    "cardId": "water_16",
+    "name": "Aqua Jet",
+    "dexId": 223,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [
+      "Overload"
+    ],
+    "text": "Deal 2 damage to an enemy minion and draw a card. Overload: (1)."
+  },
+  {
+    "cardId": "water_17",
+    "name": "Scald",
+    "dexId": 222,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Deal 4 damage to an enemy minion and reduce its Attack by 2."
+  },
+  {
+    "cardId": "water_18",
+    "name": "Hydro Pump",
+    "dexId": 321,
+    "heroClass": "Water",
+    "pokemonType": "Water",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [
+      "Overload"
+    ],
+    "text": "Deal 6 damage to a target and 3 damage to all enemy minions. Overload: (2)."
+  },
+  {
     "cardId": "ghost_01",
     "name": "Gastly",
     "dexId": 92,
@@ -1885,6 +2156,42 @@
     "health": 5
   },
   {
+    "cardId": "ghost_16",
+    "name": "Shadow Sneak",
+    "dexId": 292,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Deal 1 damage to an enemy minion. If that kills it, draw a card."
+  },
+  {
+    "cardId": "ghost_17",
+    "name": "Night Shade",
+    "dexId": 479,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [],
+    "text": "Deal 3 damage to an enemy minion and remove 1 Type Energy from the opponent."
+  },
+  {
+    "cardId": "ghost_18",
+    "name": "Perish Song",
+    "dexId": 562,
+    "heroClass": "Ghost",
+    "pokemonType": "Ghost",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 7,
+    "keywords": [],
+    "text": "Destroy all minions."
+  },
+  {
     "cardId": "grass_01",
     "name": "Growth",
     "dexId": 1,
@@ -2112,6 +2419,46 @@
     "text": "Taunt. Battlecry: Give all friendly minions +2/+2 and restore 4 Health to your hero.",
     "attack": 4,
     "health": 6
+  },
+  {
+    "cardId": "grass_16",
+    "name": "Leech Seed",
+    "dexId": 285,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 1,
+    "keywords": [],
+    "text": "Deal 2 damage to an enemy minion and restore 3 Health to your hero."
+  },
+  {
+    "cardId": "grass_17",
+    "name": "Giga Drain",
+    "dexId": 270,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 3,
+    "keywords": [
+      "ChooseOne"
+    ],
+    "text": "Choose One: Deal 3 damage to an enemy minion and restore 3 Health to your hero; or Draw 2 cards."
+  },
+  {
+    "cardId": "grass_18",
+    "name": "Solar Beam",
+    "dexId": 192,
+    "heroClass": "Grass",
+    "pokemonType": "Grass",
+    "rarity": "Epic",
+    "kind": "Spell",
+    "cost": 8,
+    "keywords": [
+      "ChooseOne"
+    ],
+    "text": "Choose One: Deal 6 damage to an enemy minion and draw 3 cards; or Give all friendly minions +3/+3 and gain 8 Armor."
   },
   {
     "cardId": "neutral_01",
@@ -3477,5 +3824,29 @@
     "text": "Battlecry: Remove 1 Type Energy from the opponent.",
     "attack": 4,
     "health": 5
+  },
+  {
+    "cardId": "neutral_84",
+    "name": "Evolution Stone",
+    "dexId": 235,
+    "heroClass": "Neutral",
+    "pokemonType": "Normal",
+    "rarity": "Rare",
+    "kind": "Spell",
+    "cost": 4,
+    "keywords": [],
+    "text": "Evolve a friendly minion. If it cannot evolve, give it +3/+3 and draw a card."
+  },
+  {
+    "cardId": "neutral_85",
+    "name": "Tailwind",
+    "dexId": 278,
+    "heroClass": "Neutral",
+    "pokemonType": "Flying",
+    "rarity": "Common",
+    "kind": "Spell",
+    "cost": 2,
+    "keywords": [],
+    "text": "Give all friendly minions +1 Attack and draw a card."
   }
 ]

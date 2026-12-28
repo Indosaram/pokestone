@@ -1,4 +1,4 @@
-//! All 135 collectible class cards (15 per class x 9 Pokemon classes), aligned 1:1 with
+//! All 162 collectible class cards (18 per class x 9 Pokemon classes), aligned 1:1 with
 //! `apps/web/src/assets/manifest.json`.
 
 use crate::cards::{minion, secret, spell, weapon, CardEffect, CardEntry, SecretTrigger};
@@ -6,7 +6,7 @@ use crate::mechanics::{TriggerEffect, TriggerEvent};
 use crate::types::{HeroClass, Keyword, PokemonType, Rarity};
 
 pub(crate) fn all_class_cards() -> Vec<CardEntry> {
-    let mut cards = Vec::with_capacity(135);
+    let mut cards = Vec::with_capacity(162);
     cards.extend(esper_cards());
     cards.extend(steel_rock_cards());
     cards.extend(fire_cards());
@@ -40,6 +40,9 @@ fn esper_cards() -> Vec<CardEntry> {
         minion("esper_13", "Reuniclus", 579, Some(Esper), Psychic, Epic, 6, 5, 7, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: Gain 4 Armor and draw a card.", CardEffect::Compound(vec![CardEffect::GainArmor { amount: 4 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
         minion("esper_14", "Mew", 151, Some(Esper), Psychic, Legendary, 6, 5, 5, &[Keyword::Battlecry, Keyword::Discover], 0, 0, "Battlecry: Discover a card and draw a card.", CardEffect::Compound(vec![CardEffect::DiscoverCard { class_filter: None }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
         minion("esper_15", "Deoxys", 386, Some(Esper), Psychic, Legendary, 9, 7, 8, &[Keyword::SpellDamage, Keyword::Battlecry], 2, 0, "Spell Damage +2. Battlecry: Deal 4 damage to all enemies.", CardEffect::DealDamageAoe { amount: 4, include_hero: true, freeze: false }),
+        spell("esper_16", "Psyshock", 201, Some(Esper), Psychic, Common, 1, &[], 0, "Deal 3 damage to an enemy minion.", CardEffect::DealDamageToMinion { amount: 3, undamaged_only: false, draw_if_killed: false }),
+        secret("esper_17", "Magic Coat", 203, Some(Esper), Psychic, Rare, 3, "Secret: When your opponent casts a spell, counter it.", SecretTrigger::OnEnemyCastSpell, CardEffect::CounterSpell),
+        spell("esper_18", "Future Sight", 307, Some(Esper), Psychic, Epic, 7, &[Keyword::Freeze, Keyword::Discover], 0, "Deal 6 damage to a target, Freeze all enemies, and Discover an Esper card.", CardEffect::Compound(vec![CardEffect::DealDamage { amount: 6, freeze: false }, CardEffect::FreezeEnemies { all_enemies: true }, CardEffect::DiscoverCard { class_filter: Some(Esper) }])),
     ]
 }
 
@@ -52,7 +55,7 @@ fn steel_rock_cards() -> Vec<CardEntry> {
         minion("steel_rock_01", "Geodude", 74, Some(SteelRock), Rock, Common, 1, 2, 4, &[Keyword::Taunt], 0, 0, "Taunt.", CardEffect::Vanilla),
         minion("steel_rock_02", "Graveler", 75, Some(SteelRock), Rock, Common, 3, 3, 6, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: If you control another Rock Pokemon, gain 4 Armor.", CardEffect::Vanilla).with_ally(PokemonType::Rock, CardEffect::GainArmor { amount: 4 }),
         minion("steel_rock_03", "Onix", 95, Some(SteelRock), Rock, Common, 4, 3, 7, &[Keyword::Taunt], 0, 0, "Taunt. Whenever this takes damage, gain +1 Attack.", CardEffect::Vanilla).whenever(TriggerEvent::ThisTakesDamage, TriggerEffect::BuffSelf { attack: 1, health: 0 }),
-        spell("steel_rock_04", "Rock Throw", 304, Some(SteelRock), Steel, Common, 1, &[], 0, "Deal 1 damage to all minions.", CardEffect::DealDamageAllMinions { amount: 1 }),
+        spell("steel_rock_04", "Rock Throw", 304, Some(SteelRock), Rock, Common, 1, &[], 0, "Deal 1 damage to all minions.", CardEffect::DealDamageAllMinions { amount: 1 }),
         weapon("steel_rock_05", "Iron Blade", 305, Some(SteelRock), Steel, Common, 3, 3, 3, &[], "Equip a 3/3 Iron Blade."),
         spell("steel_rock_06", "Harden", 374, Some(SteelRock), Steel, Common, 2, &[], 0, "Gain 5 Armor. Draw a card.", CardEffect::Compound(vec![CardEffect::GainArmor { amount: 5 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
         minion("steel_rock_07", "Golem", 76, Some(SteelRock), PokemonType::Ground, Rare, 5, 5, 7, &[Keyword::Taunt], 0, 0, "Taunt. Whenever this takes damage, gain 2 Armor.", CardEffect::Vanilla).whenever(TriggerEvent::ThisTakesDamage, TriggerEffect::Card(CardEffect::GainArmor { amount: 2 })),
@@ -60,10 +63,13 @@ fn steel_rock_cards() -> Vec<CardEntry> {
         weapon("steel_rock_09", "Meteor Hammer", 375, Some(SteelRock), Steel, Rare, 4, 5, 3, &[], "Equip a 5/3 Meteor Hammer."),
         minion("steel_rock_10", "Gigalith", 526, Some(SteelRock), Rock, Rare, 6, 5, 7, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: Gain 4 Armor.", CardEffect::GainArmor { amount: 4 }),
         minion("steel_rock_11", "Steelix", 208, Some(SteelRock), Steel, Epic, 7, 5, 8, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: Gain 5 Armor.", CardEffect::GainArmor { amount: 5 }),
-        spell("steel_rock_12", "Heavy Slam", 306, Some(SteelRock), Steel, Epic, 4, &[], 0, "Destroy a target enemy minion.", CardEffect::DestroyTargetMinion),
+        spell("steel_rock_12", "Heavy Slam", 306, Some(SteelRock), Steel, Epic, 3, &[], 0, "Gain 3 Armor. Deal damage equal to your Armor to an enemy minion.", CardEffect::Compound(vec![CardEffect::GainArmor { amount: 3 }, CardEffect::DamageByArmor])),
         minion("steel_rock_13", "Tyranitar", 248, Some(SteelRock), Rock, Epic, 8, 7, 8, &[Keyword::Rush, Keyword::Battlecry], 0, 0, "Rush. Battlecry: Deal 2 damage to all enemy minions.", CardEffect::DealDamageAoe { amount: 2, include_hero: false, freeze: false }),
         minion("steel_rock_14", "Registeel", 379, Some(SteelRock), Steel, Legendary, 7, 4, 8, &[Keyword::Taunt, Keyword::DivineShield, Keyword::Battlecry], 0, 0, "Taunt. Divine Shield. Battlecry: Gain 8 Armor.", CardEffect::GainArmor { amount: 8 }),
         minion("steel_rock_15", "Jirachi", 385, Some(SteelRock), Steel, Legendary, 8, 6, 6, &[Keyword::Battlecry, Keyword::Discover], 0, 0, "Battlecry: Discover a SteelRock card and gain 6 Armor.", CardEffect::Compound(vec![CardEffect::DiscoverCard { class_filter: Some(SteelRock) }, CardEffect::GainArmor { amount: 6 }])),
+        spell("steel_rock_16", "Stone Edge", 185, Some(SteelRock), Rock, Common, 2, &[], 0, "Destroy a damaged enemy minion.", CardEffect::DestroyDamagedMinion),
+        spell("steel_rock_17", "Iron Head", 299, Some(SteelRock), Steel, Rare, 2, &[], 0, "Give your weapon +1/+1 and gain 3 Armor. If you have no weapon, equip a 2/2 Iron Blade.", CardEffect::Compound(vec![CardEffect::UpgradeWeapon { attack: 1, durability: 1, fallback_attack: 2, fallback_durability: 2 }, CardEffect::GainArmor { amount: 3 }])),
+        spell("steel_rock_18", "Rock Wrecker", 303, Some(SteelRock), Rock, Epic, 6, &[], 0, "Deal 4 damage to all minions and gain 6 Armor.", CardEffect::Compound(vec![CardEffect::DealDamageAllMinions { amount: 4 }, CardEffect::GainArmor { amount: 6 }])),
     ]
 }
 
@@ -79,7 +85,7 @@ fn fire_cards() -> Vec<CardEntry> {
         minion("fire_04", "Growlithe", 58, Some(Fire), FireType, Common, 2, 3, 2, &[Keyword::Rush], 0, 0, "Rush. After you play another Fire Pokemon, gain +1/+1.", CardEffect::Vanilla).whenever(TriggerEvent::YouPlay(PokemonType::Fire), TriggerEffect::BuffSelf { attack: 1, health: 1 }),
         minion("fire_05", "Ponyta", 77, Some(Fire), FireType, Common, 3, 4, 2, &[Keyword::Charge], 0, 0, "Charge.", CardEffect::Vanilla),
         spell("fire_06", "Flamethrower", 155, Some(Fire), FireType, Common, 3, &[], 0, "Deal 6 damage to the enemy hero.", CardEffect::DealDamageToEnemyHero { amount: 6 }),
-        secret("fire_07", "Fire Spin", 38, Some(Fire), FireType, Rare, 2, "Secret: When an enemy attacks, deal 3 damage to all enemies.", SecretTrigger::OnEnemyAttack, CardEffect::DealDamageAoe { amount: 3, include_hero: true, freeze: false }),
+        secret("fire_07", "Fire Spin", 38, Some(Fire), FireType, Rare, 2, "Secret: When an enemy attacks your hero, deal 2 damage to all enemies.", SecretTrigger::OnEnemyAttack, CardEffect::ExplosiveTrap { damage: 2 }),
         minion("fire_08", "Rapidash", 78, Some(Fire), FireType, Rare, 5, 5, 5, &[Keyword::Charge], 0, 0, "Charge.", CardEffect::Vanilla),
         minion("fire_09", "Magmar", 126, Some(Fire), FireType, Rare, 4, 4, 4, &[], 0, 0, "At the end of your turn, deal 2 damage to a random enemy.", CardEffect::Vanilla).whenever(TriggerEvent::EndOfYourTurn, TriggerEffect::DamageRandomEnemy { amount: 2 }),
         weapon("fire_10", "Flame Fang", 136, Some(Fire), FireType, Rare, 3, 3, 3, &[], "Equip a 3/3 Flame Fang."),
@@ -88,6 +94,9 @@ fn fire_cards() -> Vec<CardEntry> {
         minion("fire_13", "Blaziken", 257, Some(Fire), PokemonType::Fighting, Epic, 6, 6, 4, &[Keyword::Charge, Keyword::Windfury], 0, 0, "Charge. Windfury.", CardEffect::Vanilla),
         minion("fire_14", "Moltres", 146, Some(Fire), FireType, Legendary, 8, 7, 6, &[Keyword::Battlecry], 0, 0, "Battlecry: Deal 4 damage to all enemies.", CardEffect::DealDamageAoe { amount: 4, include_hero: true, freeze: false }),
         minion("fire_15", "Entei", 244, Some(Fire), FireType, Legendary, 8, 8, 8, &[Keyword::Charge, Keyword::Battlecry], 0, 0, "Charge. Battlecry: Deal 3 damage to the enemy hero.", CardEffect::DealDamageToEnemyHero { amount: 3 }),
+        spell("fire_16", "Flame Charge", 324, Some(Fire), FireType, Common, 2, &[], 0, "Deal 2 damage to an enemy minion and give all friendly minions +1 Attack.", CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 2, undamaged_only: false, draw_if_killed: false }, CardEffect::BuffAllFriendly { attack: 1, health: 0 }])),
+        secret("fire_17", "Mirror Move", 276, Some(Fire), PokemonType::Flying, Rare, 2, "Secret: When an enemy attacks your hero, redirect the attack to a random other character.", SecretTrigger::OnEnemyAttack, CardEffect::RedirectAttack),
+        spell("fire_18", "Draco Meteor", 334, Some(Fire), PokemonType::Dragon, Epic, 7, &[], 0, "Deal 4 damage to all minions and 3 damage to the enemy hero.", CardEffect::Compound(vec![CardEffect::DealDamageAllMinions { amount: 4 }, CardEffect::DealDamageToEnemyHero { amount: 3 }])),
     ]
 }
 
@@ -112,6 +121,9 @@ fn electric_cards() -> Vec<CardEntry> {
         minion("electric_13", "Luxray", 405, Some(Electric), ElecType, Epic, 6, 4, 4, &[Keyword::DivineShield, Keyword::Battlecry], 0, 0, "Divine Shield. Battlecry: Give all friendly minions +1/+1.", CardEffect::BuffAllFriendly { attack: 1, health: 1 }),
         minion("electric_14", "Zapdos", 145, Some(Electric), PokemonType::Flying, Legendary, 8, 5, 6, &[Keyword::DivineShield, Keyword::Taunt, Keyword::Deathrattle], 0, 0, "Divine Shield. Taunt. Deathrattle: Equip a 5/3 Thunder Lance.", CardEffect::EquipWeapon { attack: 5, durability: 3 }),
         minion("electric_15", "Raikou", 243, Some(Electric), ElecType, Legendary, 8, 6, 6, &[Keyword::DivineShield, Keyword::Battlecry], 0, 0, "Divine Shield. Battlecry: Summon two 1/1 Pichus and give all friendly minions +1/+1.", CardEffect::Compound(vec![CardEffect::SummonToken { token_card_id: "token_pichu".to_string(), count: 2 }, CardEffect::BuffAllFriendly { attack: 1, health: 1 }])),
+        spell("electric_16", "Thunderbolt", 311, Some(Electric), ElecType, Common, 2, &[], 0, "Deal 3 damage to a target.", CardEffect::DealDamage { amount: 3, freeze: false }),
+        secret("electric_17", "Thunder Wave", 312, Some(Electric), ElecType, Rare, 1, "Secret: After your opponent plays a minion, deal 1 damage to it and Freeze it.", SecretTrigger::OnEnemyPlayMinion, CardEffect::Compound(vec![CardEffect::DealDamage { amount: 1, freeze: false }, CardEffect::FreezeEnemies { all_enemies: false }])),
+        spell("electric_18", "Discharge", 417, Some(Electric), ElecType, Epic, 5, &[], 0, "Deal 2 damage to all enemy minions and give all friendly minions +1/+1.", CardEffect::Compound(vec![CardEffect::DealDamageAoe { amount: 2, include_hero: false, freeze: false }, CardEffect::BuffAllFriendly { attack: 1, health: 1 }])),
     ]
 }
 
@@ -127,7 +139,7 @@ fn fairy_cards() -> Vec<CardEntry> {
         spell("fairy_04", "Sweet Kiss", 174, Some(Fairy), FairyType, Common, 1, &[Keyword::Silence], 0, "Silence an enemy minion. Draw a card.", CardEffect::Compound(vec![CardEffect::SilenceTarget, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
         minion("fairy_05", "Togepi", 175, Some(Fairy), FairyType, Common, 2, 1, 4, &[], 0, 0, "After another friendly Pokemon evolves, draw a card.", CardEffect::Vanilla).whenever(TriggerEvent::YouEvolve, TriggerEffect::Card(CardEffect::DrawCards { count: 1, self_damage: 0 })),
         minion("fairy_06", "Snubbull", 209, Some(Fairy), FairyType, Common, 3, 3, 4, &[Keyword::Battlecry], 0, 0, "Battlecry: If you control another Fairy Pokemon, give all friendly minions +1/+1.", CardEffect::Vanilla).with_ally(PokemonType::Fairy, CardEffect::BuffAllFriendly { attack: 1, health: 1 }),
-        spell("fairy_07", "Moonblast", 36, Some(Fairy), FairyType, Rare, 4, &[], 0, "Destroy a target enemy minion.", CardEffect::DestroyTargetMinion),
+        spell("fairy_07", "Moonblast", 36, Some(Fairy), FairyType, Rare, 2, &[], 0, "Destroy an enemy minion with 5 or more Attack.", CardEffect::DestroyMinionWithMinAttack { min_attack: 5 }),
         minion("fairy_08", "Wigglytuff", 40, Some(Fairy), FairyType, Rare, 4, 3, 6, &[Keyword::Taunt], 0, 0, "Taunt. At the end of your turn, restore 1 Health to all friendly characters.", CardEffect::Vanilla).whenever(TriggerEvent::EndOfYourTurn, TriggerEffect::Card(CardEffect::RestoreAllFriendly { amount: 1 })),
         minion("fairy_09", "Togetic", 176, Some(Fairy), FairyType, Rare, 4, 3, 4, &[Keyword::Lifesteal, Keyword::Battlecry], 0, 0, "Lifesteal. Battlecry: Draw a card.", CardEffect::DrawCards { count: 1, self_damage: 0 }),
         spell("fairy_10", "Dazzling Gleam", 210, Some(Fairy), FairyType, Rare, 4, &[], 0, "Deal 3 damage to all enemy minions and restore 3 Health to all friendly characters.", CardEffect::Compound(vec![CardEffect::DealDamageAoe { amount: 3, include_hero: false, freeze: false }, CardEffect::RestoreAllFriendly { amount: 3 }])),
@@ -136,6 +148,9 @@ fn fairy_cards() -> Vec<CardEntry> {
         minion("fairy_13", "Mimikyu", 778, Some(Fairy), PokemonType::Ghost, Epic, 5, 4, 5, &[Keyword::DivineShield, Keyword::Battlecry, Keyword::Silence], 0, 0, "Divine Shield. Battlecry: Silence an enemy minion.", CardEffect::SilenceTarget),
         minion("fairy_14", "Xerneas", 716, Some(Fairy), FairyType, Legendary, 8, 5, 8, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: Restore 6 Health to all friendly characters and give them +1/+2.", CardEffect::Compound(vec![CardEffect::RestoreAllFriendly { amount: 6 }, CardEffect::BuffAllFriendly { attack: 1, health: 2 }])),
         minion("fairy_15", "Diancie", 719, Some(Fairy), FairyType, Legendary, 7, 5, 8, &[Keyword::DivineShield, Keyword::Lifesteal, Keyword::Battlecry], 0, 0, "Divine Shield. Lifesteal. Battlecry: Discover a Fairy card.", CardEffect::DiscoverCard { class_filter: Some(Fairy) }),
+        spell("fairy_16", "Charm", 300, Some(Fairy), FairyType, Common, 2, &[], 0, "Reduce an enemy minion's Attack by 3. Draw a card.", CardEffect::Compound(vec![CardEffect::ReduceAttack { amount: 3 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
+        spell("fairy_17", "Draining Kiss", 370, Some(Fairy), FairyType, Rare, 2, &[Keyword::Lifesteal], 0, "Lifesteal. Deal 3 damage to an enemy minion.", CardEffect::DealDamageToMinion { amount: 3, undamaged_only: false, draw_if_killed: false }),
+        spell("fairy_18", "Moonlight", 488, Some(Fairy), FairyType, Epic, 7, &[], 0, "Destroy a target enemy minion, restore 6 Health to all friendly characters, and draw a card.", CardEffect::Compound(vec![CardEffect::DestroyTargetMinion, CardEffect::RestoreAllFriendly { amount: 6 }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
     ]
 }
 
@@ -160,6 +175,9 @@ fn dark_poison_cards() -> Vec<CardEntry> {
         minion("dark_poison_13", "Weavile", 461, Some(DarkPoison), Dark, Epic, 6, 6, 5, &[Keyword::Rush, Keyword::Combo], 0, 0, "Rush. Combo: Destroy a target enemy minion.", CardEffect::Combo { base: Box::new(CardEffect::Vanilla), bonus: Box::new(CardEffect::DestroyTargetMinion) }),
         minion("dark_poison_14", "Darkrai", 491, Some(DarkPoison), Dark, Legendary, 7, 5, 5, &[Keyword::Stealth, Keyword::Battlecry], 0, 0, "Stealth. Battlecry: Deal 3 damage to all enemy minions and Freeze them.", CardEffect::DealDamageAoe { amount: 3, include_hero: false, freeze: true }),
         minion("dark_poison_15", "Yveltal", 717, Some(DarkPoison), Dark, Legendary, 8, 7, 6, &[Keyword::Lifesteal, Keyword::Battlecry], 0, 0, "Lifesteal. Battlecry: Destroy a target enemy minion and draw a card.", CardEffect::Compound(vec![CardEffect::DestroyTargetMinion, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
+        spell("dark_poison_16", "Sucker Punch", 261, Some(DarkPoison), Dark, Common, 0, &[], 0, "Deal 2 damage to an undamaged enemy minion.", CardEffect::DealDamageToMinion { amount: 2, undamaged_only: true, draw_if_killed: false }),
+        spell("dark_poison_17", "U-turn", 193, Some(DarkPoison), PokemonType::Bug, Rare, 3, &[Keyword::Combo], 0, "Return an enemy minion to its owner's hand. Combo: Draw a card.", CardEffect::Combo { base: Box::new(CardEffect::BounceToHand), bonus: Box::new(CardEffect::DrawCards { count: 1, self_damage: 0 }) }),
+        spell("dark_poison_18", "Dark Pulse", 302, Some(DarkPoison), Dark, Epic, 5, &[Keyword::Combo], 0, "Deal 3 damage to a target. Combo: Deal 2 damage to all enemy minions.", CardEffect::Combo { base: Box::new(CardEffect::DealDamage { amount: 3, freeze: false }), bonus: Box::new(CardEffect::DealDamageAoe { amount: 2, include_hero: false, freeze: false }) }),
     ]
 }
 
@@ -184,6 +202,9 @@ fn water_cards() -> Vec<CardEntry> {
         minion("water_13", "Milotic", 350, Some(Water), WaterType, Epic, 6, 4, 7, &[], 0, 0, "At the end of your turn, restore 2 Health to all friendly characters.", CardEffect::Vanilla).whenever(TriggerEvent::EndOfYourTurn, TriggerEffect::Card(CardEffect::RestoreAllFriendly { amount: 2 })),
         minion("water_14", "Suicune", 245, Some(Water), WaterType, Legendary, 8, 5, 7, &[Keyword::Charge, Keyword::Windfury, Keyword::DivineShield, Keyword::Taunt], 0, 0, "Charge. Windfury. Divine Shield. Taunt.", CardEffect::Vanilla),
         minion("water_15", "Kyogre", 382, Some(Water), WaterType, Legendary, 10, 7, 9, &[Keyword::Battlecry, Keyword::Overload], 0, 2, "Battlecry: Deal 3 damage to all enemies and summon a Horsea Totem. Overload: (2).", CardEffect::Compound(vec![CardEffect::DealDamageAoe { amount: 3, include_hero: true, freeze: false }, CardEffect::SummonToken { token_card_id: "token_water_totem_spell".to_string(), count: 1 }])),
+        spell("water_16", "Aqua Jet", 223, Some(Water), WaterType, Common, 1, &[Keyword::Overload], 1, "Deal 2 damage to an enemy minion and draw a card. Overload: (1).", CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 2, undamaged_only: false, draw_if_killed: false }, CardEffect::DrawCards { count: 1, self_damage: 0 }])),
+        spell("water_17", "Scald", 222, Some(Water), WaterType, Rare, 3, &[], 0, "Deal 4 damage to an enemy minion and reduce its Attack by 2.", CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 4, undamaged_only: false, draw_if_killed: false }, CardEffect::ReduceAttack { amount: 2 }])),
+        spell("water_18", "Hydro Pump", 321, Some(Water), WaterType, Epic, 7, &[Keyword::Overload], 2, "Deal 6 damage to a target and 3 damage to all enemy minions. Overload: (2).", CardEffect::Compound(vec![CardEffect::DealDamage { amount: 6, freeze: false }, CardEffect::DealDamageAoe { amount: 3, include_hero: false, freeze: false }])),
     ]
 }
 
@@ -208,6 +229,9 @@ fn ghost_cards() -> Vec<CardEntry> {
         minion("ghost_13", "Chandelure", 609, Some(Ghost), GhostType, Epic, 6, 5, 5, &[Keyword::SpellDamage, Keyword::Lifesteal], 1, 0, "Spell Damage +1. Lifesteal. After you cast a spell, deal 2 damage to a random enemy.", CardEffect::Vanilla).whenever(TriggerEvent::YouCastSpell, TriggerEffect::DamageRandomEnemy { amount: 2 }),
         minion("ghost_14", "Giratina", 487, Some(Ghost), GhostType, Legendary, 9, 7, 7, &[Keyword::Lifesteal, Keyword::Battlecry], 0, 0, "Lifesteal. Battlecry: Deal 3 damage to all minions and draw 2 cards.", CardEffect::Compound(vec![CardEffect::DealDamageAllMinions { amount: 3 }, CardEffect::DrawCards { count: 2, self_damage: 0 }])),
         minion("ghost_15", "Marshadow", 802, Some(Ghost), GhostType, Legendary, 7, 6, 5, &[Keyword::Stealth, Keyword::Rush, Keyword::Battlecry], 0, 0, "Stealth. Rush. Battlecry: Destroy a target enemy minion.", CardEffect::DestroyTargetMinion),
+        spell("ghost_16", "Shadow Sneak", 292, Some(Ghost), GhostType, Common, 1, &[], 0, "Deal 1 damage to an enemy minion. If that kills it, draw a card.", CardEffect::DealDamageToMinion { amount: 1, undamaged_only: false, draw_if_killed: true }),
+        spell("ghost_17", "Night Shade", 479, Some(Ghost), GhostType, Rare, 3, &[], 0, "Deal 3 damage to an enemy minion and remove 1 Type Energy from the opponent.", CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 3, undamaged_only: false, draw_if_killed: false }, CardEffect::DrainOpponentTypeEnergy { amount: 1 }])),
+        spell("ghost_18", "Perish Song", 562, Some(Ghost), GhostType, Epic, 7, &[], 0, "Destroy all minions.", CardEffect::DestroyAllMinions),
     ]
 }
 
@@ -232,5 +256,8 @@ fn grass_cards() -> Vec<CardEntry> {
         spell("grass_13", "Grassy Terrain", 470, Some(Grass), GrassType, Epic, 4, &[], 0, "Give all friendly minions +2/+2 and gain 3 Armor.", CardEffect::Compound(vec![CardEffect::BuffAllFriendly { attack: 2, health: 2 }, CardEffect::GainArmor { amount: 3 }])),
         minion("grass_14", "Celebi", 251, Some(Grass), GrassType, Legendary, 8, 6, 8, &[Keyword::Battlecry, Keyword::ChooseOne], 0, 0, "Choose One: Gain 2 Mana Crystals and draw 2 cards; or Restore 8 Health to all friendly characters.", CardEffect::ChooseOne { option_a: Box::new(CardEffect::Compound(vec![CardEffect::RampMana { amount: 2 }, CardEffect::DrawCards { count: 2, self_damage: 0 }])), option_b: Box::new(CardEffect::RestoreAllFriendly { amount: 8 }) }),
         minion("grass_15", "Shaymin", 492, Some(Grass), GrassType, Legendary, 6, 4, 6, &[Keyword::Taunt, Keyword::Battlecry], 0, 0, "Taunt. Battlecry: Give all friendly minions +2/+2 and restore 4 Health to your hero.", CardEffect::Compound(vec![CardEffect::BuffAllFriendly { attack: 2, health: 2 }, CardEffect::RestoreHeroHealth { amount: 4 }])),
+        spell("grass_16", "Leech Seed", 285, Some(Grass), GrassType, Common, 1, &[], 0, "Deal 2 damage to an enemy minion and restore 3 Health to your hero.", CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 2, undamaged_only: false, draw_if_killed: false }, CardEffect::RestoreHeroHealth { amount: 3 }])),
+        spell("grass_17", "Giga Drain", 270, Some(Grass), GrassType, Rare, 3, &[Keyword::ChooseOne], 0, "Choose One: Deal 3 damage to an enemy minion and restore 3 Health to your hero; or Draw 2 cards.", CardEffect::ChooseOne { option_a: Box::new(CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 3, undamaged_only: false, draw_if_killed: false }, CardEffect::RestoreHeroHealth { amount: 3 }])), option_b: Box::new(CardEffect::DrawCards { count: 2, self_damage: 0 }) }),
+        spell("grass_18", "Solar Beam", 192, Some(Grass), GrassType, Epic, 8, &[Keyword::ChooseOne], 0, "Choose One: Deal 6 damage to an enemy minion and draw 3 cards; or Give all friendly minions +3/+3 and gain 8 Armor.", CardEffect::ChooseOne { option_a: Box::new(CardEffect::Compound(vec![CardEffect::DealDamageToMinion { amount: 6, undamaged_only: false, draw_if_killed: false }, CardEffect::DrawCards { count: 3, self_damage: 0 }])), option_b: Box::new(CardEffect::Compound(vec![CardEffect::BuffAllFriendly { attack: 3, health: 3 }, CardEffect::GainArmor { amount: 8 }])) }),
     ]
 }

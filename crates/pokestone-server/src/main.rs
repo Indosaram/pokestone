@@ -1,7 +1,9 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
-use pokestone_server::{build_app_with_config, db::Db, AppConfig};
+use pokestone_server::{
+    anticheat::AntiCheatConfig, build_app_with_config, db::Db, AppConfig,
+};
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -36,6 +38,16 @@ async fn main() {
         .ok()
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from);
+    let cors_allowed_origins = std::env::var("POKESTONE_CORS_ORIGINS")
+        .ok()
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .filter(|list| !list.is_empty());
 
     let db = if let Some(ref url) = database_url {
         Db::open_postgres(url)
@@ -50,8 +62,36 @@ async fn main() {
         .await
         .expect("failed to bind pokestone-server TCP listener");
 
+    let mut anticheat = AntiCheatConfig::production();
+    if let Ok(token) = std::env::var("POKESTONE_ADMIN_TOKEN") {
+        let trimmed = token.trim().to_string();
+        if !trimmed.is_empty() {
+            anticheat.admin_token = Some(trimmed);
+        }
+    }
+    if let Some(pow_bits) = std::env::var("POKESTONE_REGISTER_POW_BITS")
+        .ok()
+        .and_then(|v| v.parse::<u8>().ok())
+    {
+        anticheat.register_pow_bits = pow_bits.min(24);
+    }
+    if let Some(min_ranked) = std::env::var("POKESTONE_MIN_RANKED_MATCHES")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+    {
+        anticheat.min_matches_for_ranked = min_ranked.max(0);
+    }
+    if let Ok(strict_ip) = std::env::var("POKESTONE_STRICT_IP_MATCHING") {
+        let lower = strict_ip.trim().to_ascii_lowercase();
+        if matches!(lower.as_str(), "0" | "false" | "off") {
+            anticheat.block_same_ip_ranked = false;
+        }
+    }
+
     let mut config = AppConfig {
         static_dir: static_dir.clone(),
+        cors_allowed_origins,
+        anticheat,
         ..AppConfig::default()
     };
     if let Some(register_max) = std::env::var("POKESTONE_REGISTER_MAX")
@@ -68,7 +108,10 @@ async fn main() {
         ?static_dir,
         "pokestone-server listening"
     );
-    axum::serve(listener, build_app_with_config(db, config))
-        .await
-        .expect("pokestone-server exited with error");
+    axum::serve(
+        listener,
+        build_app_with_config(db, config).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("pokestone-server exited with error");
 }

@@ -14,7 +14,7 @@ use pokestone_server::auth::{RateLimitConfig, RegisterResponse};
 use pokestone_server::db::Db;
 use pokestone_server::decks::DeckResponse;
 use pokestone_server::economy::MatchMode;
-use pokestone_server::ws::protocol::{MatchEndReason, ServerMessage};
+use pokestone_server::ws::protocol::{MatchEndReason, PartnerEmoteKind, ServerMessage};
 use pokestone_server::ws::MatchConfig;
 use pokestone_server::{build_app_with_config, AppConfig};
 use serde_json::{json, Value};
@@ -23,7 +23,20 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use tower::ServiceExt;
 
-type WsClient = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+type RawWsClient = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+struct WsClient {
+    stream: RawWsClient,
+    last_nonce: Option<u64>,
+}
+
+impl WsClient {
+    async fn next(
+        &mut self,
+    ) -> Option<Result<WsMessage, tokio_tungstenite::tungstenite::Error>> {
+        self.stream.next().await
+    }
+}
 
 struct TestServer {
     addr: SocketAddr,
@@ -132,25 +145,49 @@ async fn create_player_with_starter_deck(
 
 async fn ws_connect(addr: SocketAddr) -> WsClient {
     let url = format!("ws://{addr}/ws");
-    let (ws, _) = connect_async(&url).await.expect("connect ws");
-    ws
+    let (stream, _) = connect_async(&url).await.expect("connect ws");
+    WsClient {
+        stream,
+        last_nonce: None,
+    }
 }
 
-async fn ws_send_json(ws: &mut WsClient, payload: Value) {
-    ws.send(WsMessage::Text(payload.to_string().into()))
+async fn ws_send_json(ws: &mut WsClient, mut payload: Value) {
+    if payload.get("type").and_then(|v| v.as_str()) == Some("game_action")
+        && payload.get("state_nonce").is_none()
+    {
+        if let Some(nonce) = ws.last_nonce {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("state_nonce".to_string(), json!(nonce));
+            }
+        }
+    }
+    ws.stream
+        .send(WsMessage::Text(payload.to_string().into()))
         .await
         .expect("send ws text");
 }
 
 async fn ws_recv_msg(ws: &mut WsClient) -> ServerMessage {
-    let frame = tokio::time::timeout(Duration::from_secs(5), ws.next())
+    let frame = tokio::time::timeout(Duration::from_secs(5), ws.stream.next())
         .await
         .expect("timed out waiting for ws frame")
         .expect("ws stream ended unexpectedly")
         .expect("ws frame error");
     match frame {
-        WsMessage::Text(txt) => serde_json::from_str(&txt)
-            .unwrap_or_else(|e| panic!("failed to parse ServerMessage `{txt}`: {e}")),
+        WsMessage::Text(txt) => {
+            let msg: ServerMessage = serde_json::from_str(&txt)
+                .unwrap_or_else(|e| panic!("failed to parse ServerMessage `{txt}`: {e}"));
+            match &msg {
+                ServerMessage::MatchStarted { state_nonce, .. }
+                | ServerMessage::MatchUpdate { state_nonce, .. }
+                | ServerMessage::MatchReconnected { state_nonce, .. } => {
+                    ws.last_nonce = Some(*state_nonce);
+                }
+                _ => {}
+            }
+            msg
+        }
         other => panic!("expected Text frame, got {other:?}"),
     }
 }
@@ -1111,4 +1148,98 @@ async fn ranked_match_ignores_client_board_theme_and_assigns_shared_valid_random
 
     assert_eq!(m1, m2);
     assert_eq!(theme_1, theme_2);
+}
+
+#[tokio::test]
+async fn pvp_match_syncs_partner_pokemon_and_relays_partner_emotes_with_cooldown() {
+    let srv = spawn_test_server(MatchConfig::default()).await;
+    let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Ash", "fire").await;
+    let (p2_reg, p2_deck) = create_player_with_starter_deck(&srv.app, "Misty", "water").await;
+
+    let mut ws1 = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
+    let mut ws2 = ws_connect_and_auth(srv.addr, &p2_reg.session_token).await;
+
+    ws_send_json(
+        &mut ws1,
+        json!({ "type": "create_room", "deck_id": p1_deck.id }),
+    )
+    .await;
+    let room_code = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::RoomCreated { room_code, .. } => room_code,
+        other => panic!("expected RoomCreated, got {other:?}"),
+    };
+
+    ws_send_json(
+        &mut ws2,
+        json!({ "type": "join_room", "room_code": room_code, "deck_id": p2_deck.id }),
+    )
+    .await;
+
+    let (match_id, p1_pid) = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::MatchStarted {
+            match_id,
+            your_player_id,
+            your_partner,
+            opponent_partner,
+            ..
+        } => {
+            assert_eq!(your_partner.dex_id, 6); // Fire starter Charizard
+            assert_eq!(opponent_partner.dex_id, 130); // Water starter Gyarados
+            (match_id, your_player_id)
+        }
+        other => panic!("expected MatchStarted for P1, got {other:?}"),
+    };
+    match ws_recv_msg(&mut ws2).await {
+        ServerMessage::MatchStarted {
+            your_partner,
+            opponent_partner,
+            ..
+        } => {
+            assert_eq!(your_partner.dex_id, 130);
+            assert_eq!(opponent_partner.dex_id, 6);
+        }
+        other => panic!("expected MatchStarted for P2, got {other:?}"),
+    }
+
+    // P1 sends Greet emote -> both P1 and P2 receive PartnerEmote.
+    ws_send_json(
+        &mut ws1,
+        json!({
+            "type": "partner_emote",
+            "match_id": match_id,
+            "emote": "greet"
+        }),
+    )
+    .await;
+
+    match ws_recv_msg(&mut ws1).await {
+        ServerMessage::PartnerEmote { player, emote, .. } => {
+            assert_eq!(player, p1_pid);
+            assert_eq!(emote, PartnerEmoteKind::Greet);
+        }
+        other => panic!("expected PartnerEmote echo for P1, got {other:?}"),
+    }
+    match ws_recv_msg(&mut ws2).await {
+        ServerMessage::PartnerEmote { player, emote, .. } => {
+            assert_eq!(player, p1_pid);
+            assert_eq!(emote, PartnerEmoteKind::Greet);
+        }
+        other => panic!("expected PartnerEmote relay for P2, got {other:?}"),
+    }
+
+    // Immediate second emote from P1 is throttled by the 3s server cooldown; subsequent Ping returns Pong first.
+    ws_send_json(
+        &mut ws1,
+        json!({
+            "type": "partner_emote",
+            "match_id": match_id,
+            "emote": "cheer"
+        }),
+    )
+    .await;
+    ws_send_json(&mut ws1, json!({ "type": "ping" })).await;
+    match ws_recv_msg(&mut ws1).await {
+        ServerMessage::Pong => {}
+        other => panic!("expected Pong (throttled emote dropped), got {other:?}"),
+    }
 }

@@ -40,7 +40,7 @@ pub const PACK_COST_GOLD: i64 = 100;
 /// Cost in gameplay-earned coins for one class-focused gacha pack.
 pub const CLASS_PACK_COST_GOLD: i64 = 120;
 /// Base Pocket Dust granted by every opened pack (in addition to duplicate bonus dust).
-pub const BASE_PACK_DUST: i64 = 10;
+pub const BASE_PACK_DUST: i64 = 15;
 /// Number of cards yielded per pack.
 pub const CARDS_PER_PACK: usize = 5;
 /// Guaranteed Legendary on the 40th pack without a Legendary.
@@ -801,6 +801,7 @@ pub async fn open_pack_for_account_with_class(
     let result: Result<Result<OpenPackResponse, GachaError>, _> = db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
 
             // 1. Check idempotency cache first (replays stored pack result with zero second debit).
             let cached: Option<(String, i64, i64, String)> = tx
@@ -1093,6 +1094,7 @@ pub async fn open_bulk_packs_for_account(
     let result: Result<Result<OpenBulkPacksResponse, GachaError>, _> = db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
 
             // 1. Check idempotency cache first (replays stored bulk pack result with zero second debit).
             let cached: Option<(String, i64, i64, String)> = tx
@@ -1497,6 +1499,7 @@ pub async fn craft_card_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let existing: (i64, i64) = tx
                 .query_row(
                     "SELECT normal_count, golden_count

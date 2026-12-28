@@ -364,3 +364,122 @@ async fn ranked_season_rollover_archives_soft_resets_and_claims_reward_plus_elit
     assert!(passives.contains(&PassiveEffect::StartingExtraMana { extra: 2 }));
     assert!(passives.contains(&PassiveEffect::StartingBonusLegendary { cost_reduction: 3 }));
 }
+
+#[tokio::test]
+async fn partner_pokemon_cosmetics_unlock_shiny_and_starter_default() {
+    let db = Db::open_in_memory().unwrap();
+    let app = build_app_with_config(db.clone(), cfg());
+    // Fire starter defaults to Charizard (dex 6).
+    let reg = register(&app, "PartnerTester", "fire").await;
+    let aid = reg.account.id;
+    assert_eq!(reg.account.equipped_partner_dex_id, 6);
+    assert!(!reg.account.equipped_partner_shiny);
+
+    let initial: CosmeticsResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/cosmetics", &reg.session_token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(initial.equipped_partner_dex_id, 6);
+    assert!(!initial.equipped_partner_shiny);
+    assert!(initial
+        .partners
+        .iter()
+        .any(|p| p.dex_id == 6 && p.unlocked && p.equipped && p.is_starter_default));
+
+    // Find a collectible non-starter minion species (e.g., first non-6 minion in CardDatabase).
+    let target_card = CardDatabase::standard_core()
+        .collectible_cards()
+        .find(|c| c.def.kind == pokestone_core::CardKind::Minion && c.def.dex_id != 0 && c.def.dex_id != 6)
+        .expect("non-starter collectible minion")
+        .def
+        .clone();
+
+    // Unowned partner cannot be equipped yet.
+    let locked_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/cosmetics/equip",
+            json!({ "partner_dex_id": target_card.dex_id }),
+            Some(&reg.session_token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(locked_resp.status(), StatusCode::BAD_REQUEST);
+
+    // Grant 1 normal copy -> unlocks regular partner, but shiny still rejected.
+    let card_id_for_db = target_card.id.clone();
+    db.call(move |conn| {
+        conn.execute(
+            "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+             VALUES (?1, ?2, 1, 0, 1000);",
+            db_params![aid, card_id_for_db],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let equip_normal: CosmeticsResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/cosmetics/equip",
+                json!({ "partner_dex_id": target_card.dex_id }),
+                Some(&reg.session_token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(equip_normal.equipped_partner_dex_id, target_card.dex_id);
+    assert!(!equip_normal.equipped_partner_shiny);
+
+    let shiny_locked_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/cosmetics/equip",
+            json!({ "partner_dex_id": target_card.dex_id, "partner_shiny": true }),
+            Some(&reg.session_token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(shiny_locked_resp.status(), StatusCode::BAD_REQUEST);
+
+    // Grant golden copy -> shiny form unlocks and persists across /api/auth/me.
+    let card_id_for_golden = target_card.id.clone();
+    db.call(move |conn| {
+        conn.execute(
+            "UPDATE collection SET golden_count = 1 WHERE account_id = ?1 AND card_id = ?2;",
+            db_params![aid, card_id_for_golden],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let equip_shiny: CosmeticsResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/cosmetics/equip",
+                json!({ "partner_dex_id": target_card.dex_id, "partner_shiny": true }),
+                Some(&reg.session_token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(equip_shiny.equipped_partner_dex_id, target_card.dex_id);
+    assert!(equip_shiny.equipped_partner_shiny);
+
+    let me: pokestone_server::auth::AccountSummary = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/auth/me", &reg.session_token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(me.equipped_partner_dex_id, target_card.dex_id);
+    assert!(me.equipped_partner_shiny);
+}

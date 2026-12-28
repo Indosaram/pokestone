@@ -570,11 +570,15 @@ impl GameState {
         &mut self.players[id.index()]
     }
 
-    /// Allocates the next unique `EntityId`.
+    /// Allocates the next unique, opaque, non-sequential `EntityId`.
+    ///
+    /// Uses a deterministic 4-round 32-bit Feistel permutation keyed from `self.seed`
+    /// so IDs are collision-free, stay well within JS `Number.MAX_SAFE_INTEGER`, remain
+    /// 100% deterministic for replays, and never leak deck order or hidden generation counts.
     pub fn alloc_entity_id(&mut self) -> EntityId {
-        let id = EntityId(self.next_entity_id);
+        let raw = self.next_entity_id as u32;
         self.next_entity_id += 1;
-        id
+        EntityId(permute_entity_id(raw, self.seed))
     }
 
     /// Allocates the next monotonically increasing summon/play sequence number.
@@ -583,6 +587,30 @@ impl GameState {
         self.next_summon_seq += 1;
         seq
     }
+}
+
+fn feistel_round_key(seed: u64, round: u64) -> u16 {
+    let mut z = seed
+        .wrapping_add(0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(round.wrapping_add(1)));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) & 0xFFFF) as u16
+}
+
+fn permute_entity_id(index: u32, seed: u64) -> u64 {
+    let mut l = (index >> 16) as u16;
+    let mut r = (index & 0xFFFF) as u16;
+    for round in 0..4 {
+        let k = feistel_round_key(seed, round);
+        let mixed = ((u32::from(r) ^ u32::from(k)).wrapping_mul(0x9E37_79B1)) >> 16;
+        let f = (mixed as u16).rotate_left(5) ^ k.rotate_right(3);
+        let next_r = l ^ f;
+        l = r;
+        r = next_r;
+    }
+    let permuted = (u64::from(l) << 16) | u64::from(r);
+    // Shift by +1 so EntityId(0) remains exclusively reserved as the redacted sentinel.
+    permuted + 1
 }
 
 #[cfg(test)]

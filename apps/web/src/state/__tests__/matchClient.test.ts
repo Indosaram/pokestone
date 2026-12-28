@@ -11,6 +11,7 @@ import {
   type ValidAction,
   type WebSocketLike,
 } from '../matchClient';
+import { matchInputTelemetry } from '../inputTelemetry';
 
 class FakeWebSocket implements WebSocketLike {
   static instances: FakeWebSocket[] = [];
@@ -536,5 +537,74 @@ describe('MatchClient', () => {
     vi.advanceTimersByTime(120_000);
     expect(FakeWebSocket.instances).toHaveLength(countBeforeDisconnect);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('echoes state_nonce, attaches gesture client_meta, and resyncs on stale_state_nonce', () => {
+    const client = new MatchClient({
+      wsUrl: 'ws://127.0.0.1:8787/ws',
+      WebSocketImpl: FakeWebSocket,
+      pingIntervalMs: 0,
+      syncEconomy: false,
+    });
+
+    client.connect('pksess_nonce_token');
+    const ws = FakeWebSocket.instances[0];
+    ws.simulateOpen();
+    ws.simulateServerMessage({ type: 'authenticated', account: SAMPLE_ACCOUNT });
+    ws.simulateServerMessage({
+      type: 'match_started',
+      match_id: 'm_nonce',
+      mode: 'ranked',
+      your_player_id: 'P1',
+      board_theme: 'cinnabar-volcano-caldera',
+      opponent_nickname: 'Rival',
+      opponent_class: 'water',
+      state_nonce: 7,
+      state: makeSampleState(1, 'P1'),
+      valid_actions: [{ action: { EndTurn: { player: 'P1' } }, can_apply_type_effectiveness: false }],
+    });
+
+    matchInputTelemetry.resetTurn();
+    matchInputTelemetry.recordGesture({
+      input_mode: 'drag',
+      gesture_ms: 240,
+      pointer_samples: 9,
+      is_trusted: true,
+    });
+
+    expect(client.sendAction({ EndTurn: { player: 'P1' } })).toBe(true);
+    const sent = JSON.parse(ws.sentFrames.at(-1)!);
+    expect(sent.state_nonce).toBe(7);
+    expect(sent.client_meta).toMatchObject({
+      input_mode: 'drag',
+      gesture_ms: 240,
+      pointer_samples: 9,
+      is_trusted: true,
+    });
+
+    // Subsequent match_update advances state_nonce
+    ws.simulateServerMessage({
+      type: 'match_update',
+      match_id: 'm_nonce',
+      your_player_id: 'P1',
+      state_nonce: 9,
+      state: makeSampleState(2, 'P1'),
+      events: [],
+      valid_actions: [],
+    });
+    expect(client.getSnapshot().activeMatch?.stateNonce).toBe(9);
+
+    // Server rejecting a stale nonce triggers an automatic reconnect frame to fetch a fresh snapshot
+    ws.simulateServerMessage({
+      type: 'error',
+      code: 'stale_state_nonce',
+      message: 'Match state nonce out of sync.',
+    });
+    expect(JSON.parse(ws.sentFrames.at(-1)!)).toEqual({
+      type: 'reconnect',
+      match_id: 'm_nonce',
+    });
+
+    client.disconnect(true);
   });
 });

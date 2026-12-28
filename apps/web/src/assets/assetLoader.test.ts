@@ -86,8 +86,8 @@ describe('Pokemon Asset Manifest', () => {
     }
   });
 
-  it('covers 218 distinct collectible card slots (15 x 9 classes + 83 neutral) with valid dexIds and URLs', () => {
-    expect(assetManifest.cards).toHaveLength(218);
+  it('covers 247 distinct collectible card slots (18 x 9 classes + 85 neutral) with valid dexIds and URLs', () => {
+    expect(assetManifest.cards).toHaveLength(247);
 
     const classes: HeroClass[] = [
       'Esper',
@@ -101,9 +101,9 @@ describe('Pokemon Asset Manifest', () => {
       'Grass',
     ];
     for (const heroClass of classes) {
-      expect(getCardsByClass(heroClass)).toHaveLength(15);
+      expect(getCardsByClass(heroClass)).toHaveLength(18);
     }
-    expect(getCardsByClass('Neutral')).toHaveLength(83);
+    expect(getCardsByClass('Neutral')).toHaveLength(85);
 
     const seenCardIds = new Set<string>();
     const seenDexIds = new Set<number>();
@@ -390,6 +390,20 @@ describe('Local Draco Decoder Bundle', () => {
       const fullPath = pathMod.resolve(dracoDir, file);
       expect(fsMod.existsSync(fullPath)).toBe(true);
       expect(fsMod.statSync(fullPath).size).toBeGreaterThan(1024);
+    }
+
+    // Also verify every non-minion collectible card has its painted move artwork `.webp` on disk.
+    const catalogRaw = (await import('./cardCatalog.json')).default as Array<{
+      cardId: string;
+      kind: string;
+    }>;
+    const movesDir = pathMod.resolve(currentDir, '../../public/ui/moves');
+    const nonMinions = catalogRaw.filter((c) => c.kind !== 'Minion');
+    expect(nonMinions.length).toBe(79);
+    for (const card of nonMinions) {
+      const artPath = pathMod.resolve(movesDir, `${card.cardId}.webp`);
+      expect(fsMod.existsSync(artPath), `missing move artwork ${card.cardId}.webp`).toBe(true);
+      expect(fsMod.statSync(artPath).size).toBeGreaterThan(1024);
     }
   });
 });

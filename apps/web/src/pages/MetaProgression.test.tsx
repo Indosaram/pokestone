@@ -116,6 +116,10 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
       />,
     );
 
+    const championImg = screen.getByTestId('league-boss-champion_red').querySelector('img');
+    expect(championImg?.getAttribute('src')).toBe('/ui/trainers/Fire.webp');
+    expect(championImg?.className).toContain('object-[50%_38%]');
+
     fireEvent.click(screen.getByTestId('league-diff-elite'));
     fireEvent.click(screen.getByTestId('league-boss-gym_1_steven'));
     fireEvent.click(screen.getByTestId('league-challenge-button'));
@@ -317,6 +321,8 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
     const cosmeticsData: CosmeticsResponse = {
       equipped_title: 'rookie_trainer',
       equipped_card_back: 'classic',
+      equipped_partner_dex_id: 6,
+      equipped_partner_shiny: false,
       titles: [
         {
           id: 'rookie_trainer',
@@ -345,22 +351,63 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
           equipped: true,
         },
       ],
+      partners: [
+        {
+          dex_id: 6,
+          name: 'Charizard',
+          primary_type: 'Fire',
+          hero_class: 'fire',
+          unlocked: true,
+          shiny_unlocked: true,
+          equipped: true,
+          equipped_shiny: false,
+          is_starter_default: true,
+        },
+        {
+          dex_id: 25,
+          name: 'Pikachu',
+          primary_type: 'Electric',
+          hero_class: 'electric',
+          unlocked: true,
+          shiny_unlocked: false,
+          equipped: false,
+          equipped_shiny: false,
+          is_starter_default: false,
+        },
+      ],
     };
 
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith('/api/leaderboard')) return Promise.resolve(mockJson(200, boardData));
       if (url.endsWith('/api/tower/daily-leaderboard')) {
         return Promise.resolve(mockJson(200, dailyData));
       }
       if (url.endsWith('/api/cosmetics')) return Promise.resolve(mockJson(200, cosmeticsData));
       if (url.endsWith('/api/cosmetics/equip')) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const nextDex =
+          typeof body.partner_dex_id === 'number'
+            ? body.partner_dex_id
+            : cosmeticsData.equipped_partner_dex_id;
+        const nextShiny =
+          typeof body.partner_shiny === 'boolean'
+            ? body.partner_shiny
+            : cosmeticsData.equipped_partner_shiny;
         return Promise.resolve(
           mockJson(200, {
             ...cosmeticsData,
-            equipped_title: 'indigo_champion',
+            equipped_title:
+              typeof body.title === 'string' ? body.title : cosmeticsData.equipped_title,
+            equipped_partner_dex_id: nextDex,
+            equipped_partner_shiny: nextShiny,
             titles: cosmeticsData.titles.map((ti) => ({
               ...ti,
-              equipped: ti.id === 'indigo_champion',
+              equipped: ti.id === (typeof body.title === 'string' ? body.title : cosmeticsData.equipped_title),
+            })),
+            partners: cosmeticsData.partners?.map((p) => ({
+              ...p,
+              equipped: p.dex_id === nextDex,
+              equipped_shiny: p.dex_id === nextDex && Boolean(nextShiny),
             })),
           }),
         );
@@ -385,6 +432,27 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
     expect(screen.getByTestId('leaderboard-league-table').textContent).toContain('142/218');
 
     fireEvent.click(screen.getByTestId('leaderboard-tab-cosmetics'));
+    expect(screen.getByTestId('partner-cosmetics-section')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('partner-shiny-toggle'));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/cosmetics/equip',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ partner_dex_id: 6, partner_shiny: true }),
+        }),
+      );
+    });
+    fireEvent.click(screen.getByTestId('equip-partner-25'));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/cosmetics/equip',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ partner_dex_id: 25, partner_shiny: false }),
+        }),
+      );
+    });
     fireEvent.click(screen.getByTestId('equip-title-indigo_champion'));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -666,7 +734,9 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
       />,
     );
     fireEvent.click(screen.getByTestId('league-region-elite_four'));
-    fireEvent.click(screen.getByTestId('league-boss-e4_4_blue'));
+    const blueTile = screen.getByTestId('league-boss-e4_4_blue');
+    expect(blueTile.querySelector('img')?.getAttribute('src')).toBe('/ui/trainers/Blue.webp');
+    fireEvent.click(blueTile);
     fireEvent.click(screen.getByTestId('league-challenge-button'));
     expect(onChallenge).toHaveBeenCalledWith('e4_4_blue', 'normal');
   });

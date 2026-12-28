@@ -5,6 +5,7 @@ import { PackOpener } from '../components/PackOpener';
 import {
   STARTER_CLASS_OPTIONS,
   getStarterClassOption,
+  resolveAccountPartner,
   syncAccountEconomy,
   useAuthStore,
 } from '../state/authStore';
@@ -514,6 +515,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             }
             doneLabel={t('Claim Cards')}
             burstDurationMs={burstDurationMs}
+            partner={resolveAccountPartner(auth.account)}
             packArtUrl={activePack.packType === 'standard' ? '/scenes/pack-standard.webp' : undefined}
             onDone={handlePackDone}
             className="flex-1"

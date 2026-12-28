@@ -16,6 +16,7 @@ use crate::db::{DbQuery, OptionalExt};
 use crate::db_params;
 use serde::{Deserialize, Serialize};
 
+use crate::anticheat::{is_shadow_or_worse, RankedIntegrityVerdict};
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::{Db, DbError};
 use crate::tower::today_daily_key;
@@ -257,6 +258,12 @@ pub struct LobbyPresenceResponse {
     #[serde(default)]
     pub arena_queue_size: usize,
     pub active_matches: usize,
+    #[serde(default)]
+    pub ranked_queue_activity: String,
+    #[serde(default)]
+    pub quick_queue_activity: String,
+    #[serde(default)]
+    pub arena_queue_activity: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,9 +373,32 @@ pub async fn settle_ranked_match(
     p2_account_id: i64,
     winner_account_id: Option<i64>,
 ) -> Result<std::collections::HashMap<i64, RankedPostMatchOutcome>, DbError> {
+    settle_ranked_match_with_verdict(
+        db,
+        p1_account_id,
+        p2_account_id,
+        winner_account_id,
+        RankedIntegrityVerdict {
+            rp_allowed: true,
+            promotion_allowed: true,
+            suspected_wintrade: false,
+        },
+    )
+    .await
+}
+
+/// Like [`settle_ranked_match`], applying anti-wintrading verdict and deadlock-free account locks.
+pub async fn settle_ranked_match_with_verdict(
+    db: &Db,
+    p1_account_id: i64,
+    p2_account_id: i64,
+    winner_account_id: Option<i64>,
+    verdict: RankedIntegrityVerdict,
+) -> Result<std::collections::HashMap<i64, RankedPostMatchOutcome>, DbError> {
     let now = unix_now_secs();
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        tx.lock_accounts_ordered(p1_account_id, p2_account_id)?;
         let _ = ensure_account_ranked_season(&tx, p1_account_id, now)?;
         let _ = ensure_account_ranked_season(&tx, p2_account_id, now)?;
         let load = |id: i64| -> Result<(i64, i64, i64), DbError> {
@@ -384,8 +414,13 @@ pub async fn settle_ranked_match(
 
         let mut out = std::collections::HashMap::with_capacity(2);
 
-        // Draw -> 0 RP change.
-        let Some(winner_id) = winner_account_id else {
+        // Draw or blocked anti-wintrade match -> 0 RP change.
+        let effective_winner = if verdict.rp_allowed {
+            winner_account_id
+        } else {
+            None
+        };
+        let Some(winner_id) = effective_winner else {
             for (aid, rp, streak) in [(p1_account_id, p1_rp, p1_streak), (p2_account_id, p2_rp, p2_streak)] {
                 out.insert(
                     aid,
@@ -450,23 +485,25 @@ pub async fn settle_ranked_match(
         let new_tier = tier_for_rp(win_new_rp);
         let mut promotion_gold = 0_i64;
         let mut promotion_dust = 0_i64;
-        for t in all_rank_tiers() {
-            if t.min_rp > 0 && win_new_rp >= t.min_rp && !claimed_tiers.contains(&t.id) {
-                tx.execute(
-                    "INSERT INTO ranked_tier_claims (account_id, tier_id, claimed_at)
-                     VALUES (?1, ?2, ?3);",
-                    db_params![winner_id, t.id, now],
-                )?;
-                promotion_gold += t.first_reach_gold;
-                promotion_dust += t.first_reach_dust;
-                claimed_tiers.insert(t.id);
+        if verdict.promotion_allowed {
+            for t in all_rank_tiers() {
+                if t.min_rp > 0 && win_new_rp >= t.min_rp && !claimed_tiers.contains(&t.id) {
+                    tx.execute(
+                        "INSERT INTO ranked_tier_claims (account_id, tier_id, claimed_at)
+                         VALUES (?1, ?2, ?3);",
+                        db_params![winner_id, t.id, now],
+                    )?;
+                    promotion_gold += t.first_reach_gold;
+                    promotion_dust += t.first_reach_dust;
+                    claimed_tiers.insert(t.id);
+                }
             }
-        }
-        if promotion_gold > 0 || promotion_dust > 0 {
-            tx.execute(
-                "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
-                db_params![promotion_gold, promotion_dust, winner_id],
-            )?;
+            if promotion_gold > 0 || promotion_dust > 0 {
+                tx.execute(
+                    "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
+                    db_params![promotion_gold, promotion_dust, winner_id],
+                )?;
+            }
         }
 
         let promoted_tier = if new_tier.min_rp > old_tier.min_rp {
@@ -596,6 +633,20 @@ pub async fn claim_season_reward_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
+            let trust_state: String = tx
+                .query_row(
+                    "SELECT trust_state FROM account_trust WHERE account_id = ?1;",
+                    db_params![account_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or_else(|| "clean".to_string());
+            if is_shadow_or_worse(&trust_state) {
+                return Ok(Err(RankedError::SeasonRewardUnavailable(
+                    "Season reward is temporarily held pending fair-play review.".to_string(),
+                )));
+            }
             let row: Option<(String, i64)> = tx
                 .query_row(
                     "SELECT final_tier_id, reward_claimed
@@ -616,11 +667,16 @@ pub async fn claim_season_reward_handler(
                 )));
             }
             let (reward_gold, reward_dust) = season_reward_for_tier(&tier_id);
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE ranked_season_history SET reward_claimed = 1
-                 WHERE account_id = ?1 AND season_id = ?2;",
+                 WHERE account_id = ?1 AND season_id = ?2 AND reward_claimed = 0;",
                 db_params![account_id, season_id],
             )?;
+            if updated != 1 {
+                return Ok(Err(RankedError::SeasonRewardUnavailable(
+                    "Season reward already claimed.".to_string(),
+                )));
+            }
             tx.execute(
                 "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
                 db_params![reward_gold, reward_dust, account_id],
@@ -663,16 +719,31 @@ pub async fn leaderboard_handler(
     headers: HeaderMap,
 ) -> Result<Json<LeaderboardResponse>, RankedError> {
     let _account = authenticate_bearer(&state, &headers).await?;
+    let ttl_secs = state.config.anticheat.leaderboard_cache_ttl_secs;
+    if ttl_secs > 0 {
+        let guard = state
+            .leaderboard_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some((cached_at, ref resp)) = *guard {
+            if cached_at.elapsed() < std::time::Duration::from_secs(ttl_secs) {
+                return Ok(Json(resp.clone()));
+            }
+        }
+    }
 
     let resp = state
         .db
         .call(move |conn| {
-            // 1. PvP Ranked board
+            // 1. PvP Ranked board (excluding shadow-restricted / banned accounts)
             let mut pvp_ranked = Vec::new();
             let pvp_rows = conn.query_map(
-                "SELECT nickname, equipped_title, starter_class, ranked_rp, ranked_peak_rp, ranked_wins, ranked_losses
-                 FROM accounts
-                 ORDER BY ranked_rp DESC, ranked_wins DESC, id ASC
+                "SELECT a.nickname, a.equipped_title, a.starter_class,
+                        a.ranked_rp, a.ranked_peak_rp, a.ranked_wins, a.ranked_losses
+                 FROM accounts a
+                 LEFT JOIN account_trust tr ON tr.account_id = a.id
+                 WHERE COALESCE(tr.trust_state, 'clean') NOT IN ('shadow_restricted', 'pending_wave_ban', 'banned')
+                 ORDER BY a.ranked_rp DESC, a.ranked_wins DESC, a.id ASC
                  LIMIT 50;",
                 db_params![],
                 |r| {
@@ -718,7 +789,9 @@ pub async fn leaderboard_handler(
                         MAX(tr.endless_mode) AS endless
                  FROM tower_runs tr
                  INNER JOIN accounts a ON a.id = tr.account_id
+                 LEFT JOIN account_trust at ON at.account_id = a.id
                  WHERE tr.highest_floor_cleared > 0
+                   AND COALESCE(at.trust_state, 'clean') NOT IN ('shadow_restricted', 'pending_wave_ban', 'banned')
                  GROUP BY a.id, a.nickname
                  ORDER BY best_floor DESC, clears DESC, a.id ASC
                  LIMIT 50;",
@@ -761,6 +834,8 @@ pub async fn leaderboard_handler(
                         (SELECT COUNT(*) FROM collection c
                          WHERE c.account_id = a.id AND (c.normal_count + c.golden_count) > 0) AS dex_unique
                  FROM accounts a
+                 LEFT JOIN account_trust at ON at.account_id = a.id
+                 WHERE COALESCE(at.trust_state, 'clean') NOT IN ('shadow_restricted', 'pending_wave_ban', 'banned')
                  ORDER BY elite_hof_count DESC, hof_count DESC, badges DESC, dex_unique DESC, a.id ASC
                  LIMIT 50;",
                 db_params![],
@@ -813,6 +888,14 @@ pub async fn leaderboard_handler(
         })
         .await
         .map_err(|_| RankedError::Internal)?;
+
+    if ttl_secs > 0 {
+        let mut guard = state
+            .leaderboard_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        *guard = Some((std::time::Instant::now(), resp.clone()));
+    }
 
     Ok(Json(resp))
 }

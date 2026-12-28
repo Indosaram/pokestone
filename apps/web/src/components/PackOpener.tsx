@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { matchAudio, type MatchAudioEngine } from '../audio/matchAudio';
 import { CardView, type CardViewData } from './CardView';
 import { GameIcon } from './GameIcon';
+import { PartnerResultSpotlight } from './PartnerCompanion';
 import { cardReveal, charge, packBurst, type FxPoint } from '../fx/effects';
 import type { FxEngine } from '../fx/fxEngine';
 import { FxSurface } from '../fx/FxSurface';
@@ -37,6 +38,8 @@ export interface PackOpenerProps {
   doneLabel?: string;
   /** Optional burst animation duration in ms (defaults to 1100ms). */
   burstDurationMs?: number;
+  /** Optional Partner Pokemon shown reacting beside the pack pedestal. */
+  partner?: { dexId: number; shiny?: boolean } | null;
   onDone?: (revealedCards: CardViewData[]) => void;
   onOpenAnother?: () => void;
   audio?: MatchAudioEngine;
@@ -263,6 +266,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   demoMode = false,
   doneLabel = t('Done'),
   burstDurationMs = 1100,
+  partner = null,
   onDone,
   onOpenAnother,
   audio = matchAudio,
@@ -556,6 +560,47 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       </header>
 
       <div className="relative flex min-h-[320px] w-full flex-1 flex-col items-center justify-center py-3">
+        {partner && (
+          <div className="pointer-events-none absolute bottom-2 left-3 z-20 hidden sm:block">
+            {(() => {
+              const revealedCards = isMassOpen
+                ? activeCards
+                : revealedIndices.map((idx) => activeCards[idx]).filter(Boolean);
+              const hasTopPull = revealedCards.some(
+                (c) => c.rarity === 'Legendary' || c.finish === 'golden',
+              );
+              const hasEpic = revealedCards.some((c) => c.rarity === 'Epic');
+              const mood =
+                stage === 'bursting'
+                  ? 'excited'
+                  : stage === 'revealing' && hasTopPull
+                    ? 'victory'
+                    : stage === 'revealing' && hasEpic
+                      ? 'excited'
+                      : 'curious';
+              const caption =
+                stage === 'sealed'
+                  ? t('What is inside?')
+                  : stage === 'bursting'
+                    ? t('Here it comes!')
+                    : hasTopPull
+                      ? t('Whoa! Amazing pull!')
+                      : hasEpic
+                        ? t('Awesome find!')
+                        : t('Flip the cards!');
+              return (
+                <PartnerResultSpotlight
+                  dexId={partner.dexId}
+                  shiny={Boolean(partner.shiny)}
+                  mood={mood}
+                  caption={caption}
+                  size={84}
+                  testId="pack-partner-companion"
+                />
+              );
+            })()}
+          </div>
+        )}
         {(stage === 'sealed' || stage === 'bursting') && (
           <div
             data-testid={stage === 'bursting' ? 'pack-burst-vfx' : undefined}

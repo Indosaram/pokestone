@@ -226,4 +226,21 @@ describe('PackOpener', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledWith(massCards);
   });
+
+  it('displays Partner companion reacting from curious to victory when a Legendary or Golden card is flipped', () => {
+    render(
+      <PackOpener
+        cards={CUSTOM_PACK}
+        burstDurationMs={0}
+        partner={{ dexId: 25, shiny: true }}
+      />,
+    );
+
+    expect(screen.getByTestId('pack-partner-companion').getAttribute('data-mood')).toBe('curious');
+
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+    // Flip Golden Legendary Mewtwo at index 4 -> Partner shifts to victory celebration mood
+    fireEvent.click(screen.getByTestId('pack-card-back-4'));
+    expect(screen.getByTestId('pack-partner-companion').getAttribute('data-mood')).toBe('victory');
+  });
 });

@@ -3,6 +3,7 @@ import { hallAmbience } from './fx/effects';
 import { FxSurface } from './fx/FxSurface';
 import { FanGameNotice } from './components/FanGameNotice';
 import { HeroPortrait } from './components/HeroPortrait';
+import { PartnerSprite } from './components/PartnerCompanion';
 import {
   OnboardingGuide,
   loadOnboardingProgress,
@@ -18,9 +19,13 @@ import { MatchPage } from './pages/MatchPage';
 import { MockupPage } from './pages/MockupPage';
 import { ShopPage } from './pages/ShopPage';
 import {
+  dismissUnackedKeyWarning,
   getStarterClassOption,
+  handleSessionExpired,
+  hasStoredSessionToken,
   hydrateSession,
   logoutTrainer,
+  resolveAccountPartner,
   useAuthStore,
 } from './state/authStore';
 import { DECK_SIZE, fetchDecks, type DeckResponse } from './state/collectionApi';
@@ -48,6 +53,7 @@ export default function App() {
   const auth = useAuthStore();
   const matchState = useMatchClient(matchClient);
   const [activeTab, setActiveTab] = useState<TavernTab>('hall');
+  const [ranksInitialTab, setRanksInitialTab] = useState<'pvp' | 'cosmetics'>('pvp');
   const [isOpeningPack, setIsOpeningPack] = useState(false);
   const [isTowerMode, setIsTowerMode] = useState(false);
   const [legalDecks, setLegalDecks] = useState<DeckResponse[]>([]);
@@ -100,6 +106,19 @@ export default function App() {
       setDecksLoaded(false);
     }
   }, [isMockup, isCardsPreview, isFullyAuthenticated, auth.sessionToken, auth.account?.public_id]);
+
+  // Automatically sign out and transition to login when the server rejects the live WS session.
+  useEffect(() => {
+    if (!isFullyAuthenticated) return;
+    if (
+      matchState.connectionStatus === 'auth_failed' &&
+      (matchState.lastError?.code === 'invalid_session' ||
+        matchState.lastError?.code === 'unauthenticated')
+    ) {
+      matchClient.disconnect(true);
+      handleSessionExpired(matchState.lastError?.message);
+    }
+  }, [isFullyAuthenticated, matchState.connectionStatus, matchState.lastError]);
 
   // Activate in-game onboarding automatically for new trainers (still have welcome packs or no legal deck)
   useEffect(() => {
@@ -160,6 +179,80 @@ export default function App() {
     return <CardsShowcase />;
   }
 
+  // While validating a stored session token, show a lounge loading screen instead of flashing AuthPage.
+  if ((auth.status === 'idle' || auth.status === 'hydrating') && hasStoredSessionToken()) {
+    return (
+      <div className="pk-hall" data-testid="auth-hydrating">
+        <FxSurface onReady={hallAmbience} />
+        <header className="flex items-center justify-center px-5 pt-4 md:justify-between">
+          <h1>
+            <span className="sr-only">{t('Pokestone')}</span>
+            <img src="/ui/logo.webp" alt="" className="pk-logo" />
+          </h1>
+        </header>
+        <main className="pk-stage flex flex-col items-center justify-center px-4 py-3">
+          <section className="pk-wood m-auto flex w-full max-w-[520px] flex-col items-center gap-4 px-8 pb-8 text-center">
+            <h2 className="pk-ribbon -mt-3">{t('Signing you in…')}</h2>
+            <p className="text-[18px] font-semibold text-[#ffe6b4]">
+              {t('Checking your Trainer session with the Pokémon Center.')}
+            </p>
+          </section>
+        </main>
+        <FanGameNotice />
+      </div>
+    );
+  }
+
+  // Transient network/5xx error while a stored session token still exists: allow retry without wiping the session.
+  if (auth.status === 'error') {
+    return (
+      <div className="pk-hall" data-testid="auth-hydration-error">
+        <FxSurface onReady={hallAmbience} />
+        <header className="flex items-center justify-center px-5 pt-4 md:justify-between">
+          <h1>
+            <span className="sr-only">{t('Pokestone')}</span>
+            <img src="/ui/logo.webp" alt="" className="pk-logo" />
+          </h1>
+        </header>
+        <main className="pk-stage flex flex-col items-center justify-center px-4 py-3">
+          <section className="pk-wood m-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-8 pb-8 text-center">
+            <h2 className="pk-ribbon -mt-3">{t('Connection Issue')}</h2>
+            {auth.error && (
+              <div role="alert" data-testid="auth-error" className="pk-message pk-message--error w-full">
+                {auth.error}
+              </div>
+            )}
+            <div className="flex w-full flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                data-testid="auth-retry-btn"
+                onClick={() => {
+                  matchAudio.playUiClick();
+                  void hydrateSession();
+                }}
+                className="pk-btn flex-1 text-[20px]"
+              >
+                {t('Retry')}
+              </button>
+              <button
+                type="button"
+                data-testid="auth-switch-trainer-btn"
+                onClick={() => {
+                  matchAudio.playUiClick();
+                  logoutTrainer();
+                }}
+                className="pk-btn pk-btn--stone text-[17px]"
+              >
+                {t('Switch Trainer')}
+              </button>
+            </div>
+          </section>
+        </main>
+        <FanGameNotice />
+      </div>
+    );
+  }
+
   // Show AuthPage until authenticated AND one-time secret key has been acknowledged.
   if (!isFullyAuthenticated || !auth.account) {
     return <AuthPage />;
@@ -198,6 +291,31 @@ export default function App() {
     <div className="pk-hall" data-testid="trainer-hall">
       <FxSurface onReady={hallAmbience} />
       <h1 className="sr-only">{t('Pokestone')}</h1>
+
+      {auth.unackedKeyWarning && (
+        <div
+          role="alert"
+          data-testid="unacked-key-warning"
+          className="pk-message pk-message--error mx-auto mt-2 flex w-[min(960px,calc(100%-24px))] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[15px]"
+        >
+          <span>
+            {t(
+              'Secret key not confirmed: this browser stays signed in while your session is active, but the one-time key cannot be shown again. If you log out or switch devices, this account cannot be recovered.',
+            )}
+          </span>
+          <button
+            type="button"
+            data-testid="dismiss-unacked-key-warning"
+            onClick={() => {
+              matchAudio.playUiClick();
+              dismissUnackedKeyWarning();
+            }}
+            className="pk-btn pk-btn--stone pk-btn--small shrink-0"
+          >
+            {t('Dismiss')}
+          </button>
+        </div>
+      )}
 
       {showOnboardingGuide && (
         <OnboardingGuide
@@ -244,11 +362,28 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'ranks' && <LeaderboardPage />}
+      {activeTab === 'ranks' && <LeaderboardPage initialTab={ranksInitialTab} />}
 
       <div className="pk-bar">
         <div className="flex items-center gap-2.5" data-testid="hall-trainer-badge">
           {starterOption && <HeroPortrait option={starterOption} className="h-12 w-12 !border-[3px]" />}
+          <button
+            type="button"
+            data-testid="hall-partner-badge"
+            title={t('Change Partner Pokémon')}
+            onClick={() => {
+              matchAudio.playUiSelect();
+              setRanksInitialTab('cosmetics');
+              setActiveTab('ranks');
+            }}
+            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#c99a3e] bg-[#261408] shadow-inner transition-transform hover:scale-105"
+          >
+            <PartnerSprite
+              dexId={resolveAccountPartner(auth.account).dexId}
+              shiny={resolveAccountPartner(auth.account).shiny}
+              size={40}
+            />
+          </button>
           <div className="flex flex-col leading-tight">
             <span className="pk-title max-w-[130px] sm:max-w-[180px] truncate text-[19px]">
               {auth.account.nickname}
@@ -277,6 +412,7 @@ export default function App() {
               aria-pressed={activeTab === tab.id}
               onClick={() => {
                 if (activeTab !== tab.id) matchAudio.playUiSelect();
+                if (tab.id === 'ranks') setRanksInitialTab('pvp');
                 setActiveTab(tab.id);
               }}
               className="pk-tab inline-flex items-center gap-1.5"

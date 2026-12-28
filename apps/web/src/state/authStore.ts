@@ -39,6 +39,8 @@ export interface AccountSummary {
   ranked_losses?: number;
   equipped_title?: string;
   equipped_card_back?: string;
+  equipped_partner_dex_id?: number;
+  equipped_partner_shiny?: boolean;
   created_at: number;
 }
 
@@ -60,7 +62,7 @@ interface ApiErrorBody {
   message?: string;
 }
 
-export type AuthStatus = 'idle' | 'hydrating' | 'authenticated' | 'unauthenticated';
+export type AuthStatus = 'idle' | 'hydrating' | 'authenticated' | 'unauthenticated' | 'error';
 
 export interface AuthState {
   status: AuthStatus;
@@ -72,11 +74,22 @@ export interface AuthState {
    * once the trainer acknowledges saving it (or logs out). Never persisted.
    */
   pendingSecretKey: string | null;
+  /**
+   * True when a newly registered trainer refreshed/closed the tab before
+   * acknowledging their one-time secret key. Never contains the secret key.
+   */
+  unackedKeyWarning: boolean;
+  /**
+   * True when an active or stored session was rejected by the server (401 / WS invalid_session).
+   */
+  sessionExpired: boolean;
   isSubmitting: boolean;
   error: string | null;
 }
 
 export const SESSION_TOKEN_STORAGE_KEY = 'pokestone.session_token';
+export const KNOWN_TRAINER_STORAGE_KEY = 'pokestone.has_trainer';
+export const UNACKED_KEY_ACCOUNT_STORAGE_KEY = 'pokestone.unacked_key_account';
 
 const HERO_CLASS_META: Record<
   HeroClass,
@@ -167,6 +180,10 @@ function readStoredSessionToken(): string | null {
   }
 }
 
+export function hasStoredSessionToken(): boolean {
+  return readStoredSessionToken() !== null;
+}
+
 function writeStoredSessionToken(token: string | null): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
@@ -174,6 +191,47 @@ function writeStoredSessionToken(token: string | null): void {
       window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
     } else {
       window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browser environments.
+  }
+}
+
+export function hasKnownTrainer(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(KNOWN_TRAINER_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markKnownTrainer(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(KNOWN_TRAINER_STORAGE_KEY, '1');
+  } catch {
+    // Ignore storage failures in restricted browser environments.
+  }
+}
+
+function readUnackedKeyAccount(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const publicId = window.localStorage.getItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY);
+    return publicId && publicId.trim().length > 0 ? publicId.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeUnackedKeyAccount(publicId: string | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (publicId) {
+      window.localStorage.setItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY, publicId);
+    } else {
+      window.localStorage.removeItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY);
     }
   } catch {
     // Ignore storage failures in restricted browser environments.
@@ -205,6 +263,8 @@ function createInitialState(): AuthState {
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    unackedKeyWarning: false,
+    sessionExpired: false,
     isSubmitting: false,
     error: null,
   };
@@ -241,6 +301,25 @@ export function clearAuthError(): void {
   }
 }
 
+export function handleSessionExpired(reason?: string): void {
+  writeStoredSessionToken(null);
+  writeUnackedKeyAccount(null);
+  markKnownTrainer();
+  setState({
+    status: 'unauthenticated',
+    sessionToken: null,
+    expiresAt: null,
+    account: null,
+    pendingSecretKey: null,
+    unackedKeyWarning: false,
+    sessionExpired: true,
+    isSubmitting: false,
+    error:
+      reason ??
+      t('Your session has expired. Please sign in again with your secret key.'),
+  });
+}
+
 export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<AccountSummary | null> {
   const token = readStoredSessionToken();
   if (!token) {
@@ -250,11 +329,20 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       expiresAt: null,
       account: null,
       pendingSecretKey: null,
+      unackedKeyWarning: false,
     });
     return null;
   }
 
-  setState({ status: 'hydrating', sessionToken: token, error: null });
+  const isBackgroundRefresh =
+    state.status === 'authenticated' &&
+    state.account !== null &&
+    state.sessionToken === token &&
+    !state.pendingSecretKey;
+
+  if (!isBackgroundRefresh) {
+    setState({ status: 'hydrating', sessionToken: token, error: null });
+  }
 
   try {
     const response = await fetchImpl(buildApiUrl('/api/auth/me'), {
@@ -265,34 +353,63 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       },
     });
 
+    if (response.status === 401) {
+      const message = await parseErrorMessage(
+        response,
+        t('Your session has expired. Please sign in again with your secret key.'),
+      );
+      handleSessionExpired(message);
+      return null;
+    }
+
     if (!response.ok) {
-      writeStoredSessionToken(null);
+      // Transient server error (5xx / 429): NEVER delete the stored session token.
+      if (isBackgroundRefresh) {
+        return null;
+      }
+      const message = await parseErrorMessage(
+        response,
+        t('Unable to reach the Pokestone League server. Please try again.'),
+      );
       setState({
-        status: 'unauthenticated',
-        sessionToken: null,
+        status: 'error',
+        sessionToken: token,
         expiresAt: null,
         account: null,
         pendingSecretKey: null,
+        unackedKeyWarning: false,
+        error: message,
       });
       return null;
     }
 
     const account = (await response.json()) as AccountSummary;
+    markKnownTrainer();
+    const unackedPublicId = readUnackedKeyAccount();
+    const unackedKeyWarning =
+      unackedPublicId !== null && unackedPublicId === account.public_id;
     setState({
       status: 'authenticated',
       sessionToken: token,
       account,
       pendingSecretKey: null,
+      unackedKeyWarning,
+      sessionExpired: false,
       error: null,
     });
     return account;
   } catch {
+    // Transient network error: preserve the stored session token so retry works.
+    if (isBackgroundRefresh) {
+      return null;
+    }
     setState({
-      status: 'unauthenticated',
-      sessionToken: null,
+      status: 'error',
+      sessionToken: token,
       expiresAt: null,
       account: null,
       pendingSecretKey: null,
+      unackedKeyWarning: false,
       error: t('Unable to reach the Pokestone League server. Please try again.'),
     });
     return null;
@@ -307,7 +424,7 @@ export async function registerTrainer(
   const trimmedNickname = nickname.trim();
   if (trimmedNickname.length < 2 || trimmedNickname.length > 24) {
     setState({
-      error: 'Trainer nickname must be between 2 and 24 characters.',
+      error: t('Trainer nickname must be between 2 and 24 characters.'),
     });
     return null;
   }
@@ -339,12 +456,16 @@ export async function registerTrainer(
     const data = (await response.json()) as RegisterResponse;
     // Security invariant: persist ONLY session_token, NEVER the raw secret_key.
     writeStoredSessionToken(data.session_token);
+    writeUnackedKeyAccount(data.account.public_id);
+    markKnownTrainer();
     setState({
       status: 'authenticated',
       sessionToken: data.session_token,
       expiresAt: data.expires_at,
       account: data.account,
       pendingSecretKey: data.secret_key,
+      unackedKeyWarning: false,
+      sessionExpired: false,
       isSubmitting: false,
       error: null,
     });
@@ -365,7 +486,7 @@ export async function loginWithSecretKey(
   const secretKey = rawSecretKey.trim();
   if (!secretKey) {
     setState({
-      error: 'Paste your pkst_ secret key to unlock your Trainer Hall.',
+      error: t('Paste your pkst_ secret key to unlock your Trainer Hall.'),
     });
     return null;
   }
@@ -396,12 +517,16 @@ export async function loginWithSecretKey(
     const data = (await response.json()) as LoginResponse;
     // Security invariant: persist ONLY session_token, NEVER the raw secret_key.
     writeStoredSessionToken(data.session_token);
+    writeUnackedKeyAccount(null);
+    markKnownTrainer();
     setState({
       status: 'authenticated',
       sessionToken: data.session_token,
       expiresAt: data.expires_at,
       account: data.account,
       pendingSecretKey: null,
+      unackedKeyWarning: false,
+      sessionExpired: false,
       isSubmitting: false,
       error: null,
     });
@@ -416,9 +541,34 @@ export async function loginWithSecretKey(
 }
 
 export function acknowledgeSecretKey(): void {
-  if (state.pendingSecretKey !== null) {
-    setState({ pendingSecretKey: null });
+  writeUnackedKeyAccount(null);
+  if (state.pendingSecretKey !== null || state.unackedKeyWarning) {
+    setState({ pendingSecretKey: null, unackedKeyWarning: false });
   }
+}
+
+export function dismissUnackedKeyWarning(): void {
+  writeUnackedKeyAccount(null);
+  if (state.unackedKeyWarning) {
+    setState({ unackedKeyWarning: false });
+  }
+}
+
+export function resolveAccountPartner(
+  account: AccountSummary | null | undefined,
+): { dexId: number; shiny: boolean } {
+  if (!account) {
+    return { dexId: 25, shiny: false };
+  }
+  const stored = account.equipped_partner_dex_id;
+  if (typeof stored === 'number' && stored > 0) {
+    return { dexId: stored, shiny: Boolean(account.equipped_partner_shiny) };
+  }
+  const starter = getStarterClassOption(account.starter_class);
+  return {
+    dexId: starter?.hero.dexId ?? 25,
+    shiny: Boolean(account.equipped_partner_shiny),
+  };
 }
 
 export function syncAccountEconomy(
@@ -434,6 +584,8 @@ export function syncAccountEconomy(
       | 'ranked_losses'
       | 'equipped_title'
       | 'equipped_card_back'
+      | 'equipped_partner_dex_id'
+      | 'equipped_partner_shiny'
     >
   >,
 ): void {
@@ -446,23 +598,67 @@ export function syncAccountEconomy(
   });
 }
 
-export function logoutTrainer(): void {
+export function logoutTrainer(fetchImpl?: typeof fetch): void {
+  const tokenToRevoke = state.sessionToken ?? readStoredSessionToken();
   writeStoredSessionToken(null);
+  writeUnackedKeyAccount(null);
   setState({
     status: 'unauthenticated',
     sessionToken: null,
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    unackedKeyWarning: false,
+    sessionExpired: false,
     isSubmitting: false,
     error: null,
   });
+
+  const resolvedFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  if (tokenToRevoke && resolvedFetch) {
+    void Promise.resolve(
+      resolvedFetch(buildApiUrl('/api/auth/logout'), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenToRevoke}`,
+        },
+        keepalive: true,
+      }),
+    ).catch(() => {
+      // Best-effort server revocation; local session is already cleared.
+    });
+  }
 }
 
 export function resetAuthStore(): void {
   writeStoredSessionToken(null);
+  writeUnackedKeyAccount(null);
   state = createInitialState();
   emit();
+}
+
+// Synchronize logout and account switches across open browser tabs.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key !== null && event.key !== SESSION_TOKEN_STORAGE_KEY) return;
+    const nextToken = readStoredSessionToken();
+    if (!nextToken) {
+      writeUnackedKeyAccount(null);
+      setState({
+        status: 'unauthenticated',
+        sessionToken: null,
+        expiresAt: null,
+        account: null,
+        pendingSecretKey: null,
+        unackedKeyWarning: false,
+        sessionExpired: false,
+        isSubmitting: false,
+        error: null,
+      });
+    } else if (nextToken !== state.sessionToken) {
+      void hydrateSession();
+    }
+  });
 }
 
 export function useAuthStore(): AuthState {

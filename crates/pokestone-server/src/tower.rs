@@ -17,7 +17,8 @@ use axum::{
     Json,
 };
 use pokestone_core::{
-    hero_class_meta, CardDatabase, CardFinish, HeroClass, PassiveEffect, Rarity, DECK_SIZE,
+    hero_class_meta, CardDatabase, CardFinish, CardKind, HeroClass, PassiveEffect, Rarity,
+    DECK_SIZE,
 };
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use crate::db::{DbQuery, DbRow, OptionalExt};
@@ -392,30 +393,60 @@ fn unix_now_secs() -> i64 {
         .as_secs() as i64
 }
 
-/// Builds a curated 12-card starter deck for `hero_class` (early/mid curve + evolution pair).
+/// Builds a curated 12-card starter deck for `hero_class` (6 class minions + 4 class spells/weapons + 2 Neutrals).
 pub fn build_tower_starter_deck(hero_class: HeroClass) -> Vec<String> {
     let db = CardDatabase::standard_core();
-    let mut class_cards = db.class_cards(hero_class);
-    class_cards.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+    let mut class_minions: Vec<_> = db
+        .class_cards(hero_class)
+        .into_iter()
+        .filter(|c| c.def.kind == CardKind::Minion && c.def.rarity != Rarity::Legendary)
+        .collect();
+    class_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+
+    let mut class_non_minions: Vec<_> = db
+        .class_cards(hero_class)
+        .into_iter()
+        .filter(|c| c.def.kind != CardKind::Minion && c.def.rarity != Rarity::Legendary)
+        .collect();
+    class_non_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
 
     let mut deck = Vec::with_capacity(12);
-    // Take 10 cards from class early/mid curve (up to 2 copies of low-cost commons/rares).
-    for entry in &class_cards {
-        if deck.len() >= 10 {
+    // 1. Reserve 6 early/mid class minions so every class starts with a playable board curve.
+    for entry in &class_minions {
+        if deck.len() >= 6 {
             break;
-        }
-        if entry.def.rarity == Rarity::Legendary {
-            continue;
         }
         let take = if entry.def.cost <= 3 { 2 } else { 1 };
         for _ in 0..take.min(entry.def.rarity.max_copies_in_deck()) {
-            if deck.len() >= 10 {
+            if deck.len() >= 6 {
                 break;
             }
             deck.push(entry.def.id.clone());
         }
     }
-    // Fill remaining 2 slots with Eevee + early neutral curve.
+    // 2. Add 4 low/mid class spells, weapons, or secrets (1 copy each first for variety, then 2nd copy).
+    for pass in 0..2 {
+        for entry in &class_non_minions {
+            if deck.len() >= 10 {
+                break;
+            }
+            let already = deck.iter().filter(|id| id.as_str() == entry.def.id).count();
+            if already <= pass && already < entry.def.rarity.max_copies_in_deck() {
+                deck.push(entry.def.id.clone());
+            }
+        }
+    }
+    // Fallback to additional class minions if a class has fewer than 4 non-minions.
+    for entry in &class_minions {
+        if deck.len() >= 10 {
+            break;
+        }
+        let already = deck.iter().filter(|id| id.as_str() == entry.def.id).count();
+        if already < entry.def.rarity.max_copies_in_deck() {
+            deck.push(entry.def.id.clone());
+        }
+    }
+    // 3. Fill remaining 2 slots with Eevee + early neutral curve.
     for neutral_id in ["neutral_25", "neutral_04"] {
         if deck.len() < 12 && db.get(neutral_id).is_some() {
             deck.push(neutral_id.to_string());
@@ -497,7 +528,10 @@ pub fn build_tower_floor_encounter(seed: u64, floor: i64) -> TowerFloorEncounter
     let mut rng = StdRng::seed_from_u64(seed.wrapping_mul(0x9E37_79B9).wrapping_add(f as u64));
 
     if f <= 3 {
-        class_cards.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
+        class_cards.sort_by_key(|c| {
+            let kind_rank = if c.def.kind == CardKind::Minion { 0 } else { 1 };
+            (kind_rank, c.def.cost, c.def.id.as_str())
+        });
     } else {
         class_cards.sort_by_key(|c| {
             let r = match c.def.rarity {
@@ -506,16 +540,20 @@ pub fn build_tower_floor_encounter(seed: u64, floor: i64) -> TowerFloorEncounter
                 Rarity::Rare => 2,
                 Rarity::Common => 3,
             };
-            (r, c.def.cost, c.def.id.as_str())
+            let kind_rank = if c.def.kind == CardKind::Minion { 0 } else { 1 };
+            (r, kind_rank, c.def.cost, c.def.id.as_str())
         });
     }
 
     let mut deck = Vec::with_capacity(deck_size);
     let allow_legendaries = f >= 4;
+    let max_non_minions = deck_size * 4 / 10;
+    let mut non_minion_count = 0usize;
     for entry in class_cards {
         if !allow_legendaries && entry.def.rarity == Rarity::Legendary {
             continue;
         }
+        let is_non_minion = entry.def.kind != CardKind::Minion;
         let finish = if f >= 7 && entry.def.rarity == Rarity::Legendary {
             CardFinish::Golden
         } else {
@@ -525,7 +563,13 @@ pub fn build_tower_floor_encounter(seed: u64, floor: i64) -> TowerFloorEncounter
             if deck.len() >= deck_size {
                 break;
             }
+            if is_non_minion && non_minion_count >= max_non_minions {
+                break;
+            }
             deck.push((entry.def.id.clone(), finish));
+            if is_non_minion {
+                non_minion_count += 1;
+            }
         }
         if deck.len() >= deck_size {
             break;
@@ -775,9 +819,10 @@ pub async fn settle_tower_battle(
     let now = unix_now_secs();
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
-        let row: Option<(String, i64, i64, i64, String, i64, i64)> = tx
+        tx.lock_account(account_id)?;
+        let row: Option<(String, String, i64, i64, i64, String, i64, i64)> = tx
             .query_row(
-                "SELECT hero_class, floor, highest_floor_cleared, endless_mode, relics_json, wins, seed
+                "SELECT status, hero_class, floor, highest_floor_cleared, endless_mode, relics_json, wins, seed
                  FROM tower_runs
                  WHERE id = ?1 AND account_id = ?2;",
                 db_params![run_id, account_id],
@@ -790,12 +835,13 @@ pub async fn settle_tower_battle(
                         r.get(4)?,
                         r.get(5)?,
                         r.get(6)?,
+                        r.get(7)?,
                     ))
                 },
             )
             .optional()?;
 
-        let Some((hero_slug, _cur_floor, highest_before, endless_int, relics_json, wins, seed)) =
+        let Some((status, hero_slug, cur_floor, highest_before, endless_int, relics_json, wins, seed)) =
             row
         else {
             return Ok(TowerPostMatchOutcome {
@@ -813,6 +859,21 @@ pub async fn settle_tower_battle(
 
         let endless_mode = endless_int != 0;
 
+        // Guard against mid-battle abandon double-payout and post-abandon run resurrection.
+        if status != "active" || cur_floor != floor {
+            return Ok(TowerPostMatchOutcome {
+                run_id,
+                floor,
+                won,
+                run_finished: true,
+                reached_standard_victory: highest_before >= TOWER_STANDARD_FLOORS,
+                endless_mode,
+                run_bonus_gold: 0,
+                run_bonus_dust: 0,
+                pending_draft: None,
+            });
+        }
+
         if won {
             let hero_class = parse_hero_class(&hero_slug).unwrap_or(HeroClass::Fire);
             let relics: Vec<String> = serde_json::from_str(&relics_json).unwrap_or_default();
@@ -824,13 +885,35 @@ pub async fn settle_tower_battle(
             } else {
                 "awaiting_draft"
             };
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE tower_runs
                  SET status = ?1, highest_floor_cleared = ?2, wins = ?3,
                      pending_draft_json = ?4, updated_at = ?5
-                 WHERE id = ?6;",
-                db_params![next_status, new_highest, wins + 1, draft_json, now, run_id],
+                 WHERE id = ?6 AND account_id = ?7 AND status = 'active' AND floor = ?8;",
+                db_params![
+                    next_status,
+                    new_highest,
+                    wins + 1,
+                    draft_json,
+                    now,
+                    run_id,
+                    account_id,
+                    floor
+                ],
             )?;
+            if updated != 1 {
+                return Ok(TowerPostMatchOutcome {
+                    run_id,
+                    floor,
+                    won,
+                    run_finished: true,
+                    reached_standard_victory: highest_before >= TOWER_STANDARD_FLOORS,
+                    endless_mode,
+                    run_bonus_gold: 0,
+                    run_bonus_dust: 0,
+                    pending_draft: None,
+                });
+            }
             tx.commit()?;
             Ok(TowerPostMatchOutcome {
                 run_id,
@@ -845,13 +928,26 @@ pub async fn settle_tower_battle(
             })
         } else {
             let (bonus_gold, bonus_dust) = tower_run_payout(highest_before);
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE tower_runs
                  SET status = 'completed', pending_draft_json = NULL,
                      reward_gold = ?1, reward_dust = ?2, updated_at = ?3, finished_at = ?3
-                 WHERE id = ?4;",
-                db_params![bonus_gold, bonus_dust, now, run_id],
+                 WHERE id = ?4 AND account_id = ?5 AND status = 'active' AND floor = ?6;",
+                db_params![bonus_gold, bonus_dust, now, run_id, account_id, floor],
             )?;
+            if updated != 1 {
+                return Ok(TowerPostMatchOutcome {
+                    run_id,
+                    floor,
+                    won: false,
+                    run_finished: true,
+                    reached_standard_victory: highest_before >= TOWER_STANDARD_FLOORS,
+                    endless_mode,
+                    run_bonus_gold: 0,
+                    run_bonus_dust: 0,
+                    pending_draft: None,
+                });
+            }
             tx.execute(
                 "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
                 db_params![bonus_gold, bonus_dust, account_id],
@@ -964,7 +1060,11 @@ pub async fn daily_tower_leaderboard_handler(
                         MAX(t.endless_mode) AS endless
                  FROM tower_runs t
                  INNER JOIN accounts a ON a.id = t.account_id
-                 WHERE t.run_kind = 'daily' AND t.daily_key = ?1 AND t.highest_floor_cleared > 0
+                 LEFT JOIN account_trust tr ON tr.account_id = a.id
+                 WHERE t.run_kind = 'daily'
+                   AND t.daily_key = ?1
+                   AND t.highest_floor_cleared > 0
+                   AND COALESCE(tr.trust_state, 'clean') NOT IN ('shadow_restricted', 'pending_wave_ban', 'banned')
                  GROUP BY a.id, a.nickname
                  ORDER BY best_floor DESC, best_wins DESC, a.id ASC
                  LIMIT 50;",
@@ -1032,6 +1132,7 @@ pub async fn start_tower_run_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let existing: bool = tx
                 .query_row(
                     "SELECT 1 FROM tower_runs
@@ -1047,6 +1148,28 @@ pub async fn start_tower_run_handler(
                 return Ok(Err(TowerError::ActiveRunExists));
             }
 
+            // Anti-retry rule for Daily Seed Tower: only the first daily attempt counts on the
+            // official leaderboard; subsequent attempts the same day run as `daily_practice`.
+            let effective_run_kind = if let Some(ref key) = daily_key {
+                let already_tried_today: bool = tx
+                    .query_row(
+                        "SELECT 1 FROM tower_runs
+                         WHERE account_id = ?1 AND run_kind = 'daily' AND daily_key = ?2
+                         LIMIT 1;",
+                        db_params![account_id, key],
+                        |_| Ok(true),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if already_tried_today {
+                    "daily_practice".to_string()
+                } else {
+                    run_kind
+                }
+            } else {
+                run_kind
+            };
+
             let run_id: i64 = tx.query_row(
                 "INSERT INTO tower_runs (
                     account_id, hero_class, status, floor, highest_floor_cleared, endless_mode,
@@ -1055,7 +1178,15 @@ pub async fn start_tower_run_handler(
                     run_kind, daily_key, shiny_indices_json
                  ) VALUES (?1, ?2, 'active', 1, 0, 0, ?3, '[]', NULL, 0, ?4, 0, 0, ?5, ?5, ?6, ?7, '[]')
                  RETURNING id;",
-                db_params![account_id, hero_slug, deck_json, seed, now, run_kind, daily_key],
+                db_params![
+                    account_id,
+                    hero_slug,
+                    deck_json,
+                    seed,
+                    now,
+                    effective_run_kind,
+                    daily_key
+                ],
                 |r| r.get(0),
             )?;
             let select_sql = format!("SELECT {SELECT_RUN_COLS} FROM tower_runs WHERE id = ?1;");
@@ -1087,6 +1218,7 @@ pub async fn submit_tower_draft_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let row: Option<(String, i64, String, String, Option<String>, String)> = tx
                 .query_row(
                     "SELECT status, floor, deck_json, relics_json, pending_draft_json, shiny_indices_json
@@ -1179,13 +1311,15 @@ pub async fn submit_tower_draft_handler(
                 serde_json::to_string(&shiny_indices).unwrap_or_else(|_| "[]".to_string());
             let next_endless = if status == "awaiting_endless_choice" { 1 } else { 0 };
 
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE tower_runs
                  SET status = 'active', floor = ?1,
                      endless_mode = CASE WHEN endless_mode > ?2 THEN endless_mode ELSE ?2 END,
                      deck_json = ?3, relics_json = ?4, shiny_indices_json = ?5,
                      pending_draft_json = NULL, updated_at = ?6
-                 WHERE id = ?7;",
+                 WHERE id = ?7 AND account_id = ?8
+                   AND status IN ('awaiting_draft', 'awaiting_endless_choice')
+                   AND floor = ?9;",
                 db_params![
                     floor + 1,
                     next_endless,
@@ -1193,9 +1327,16 @@ pub async fn submit_tower_draft_handler(
                     new_relics_json,
                     new_shiny_json,
                     now,
-                    payload.run_id
+                    payload.run_id,
+                    account_id,
+                    floor
                 ],
             )?;
+            if updated != 1 {
+                return Ok(Err(TowerError::InvalidRunState(
+                    "This draft has already been submitted.".to_string(),
+                )));
+            }
 
             let select_sql = format!("SELECT {SELECT_RUN_COLS} FROM tower_runs WHERE id = ?1;");
             let summary = tx.query_row(&select_sql, db_params![payload.run_id], row_to_run_summary)?;
@@ -1226,6 +1367,7 @@ pub async fn continue_tower_endless_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let status: Option<String> = tx
                 .query_row(
                     "SELECT status FROM tower_runs WHERE id = ?1 AND account_id = ?2;",
@@ -1241,12 +1383,17 @@ pub async fn continue_tower_endless_handler(
                     "Clear Floor 7 first to enter Endless Mode.".to_string(),
                 )));
             }
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE tower_runs
                  SET status = 'awaiting_draft', endless_mode = 1, updated_at = ?1
-                 WHERE id = ?2;",
-                db_params![now, payload.run_id],
+                 WHERE id = ?2 AND account_id = ?3 AND status = 'awaiting_endless_choice';",
+                db_params![now, payload.run_id, account_id],
             )?;
+            if updated != 1 {
+                return Ok(Err(TowerError::InvalidRunState(
+                    "Run is no longer awaiting endless mode choice.".to_string(),
+                )));
+            }
             let select_sql = format!("SELECT {SELECT_RUN_COLS} FROM tower_runs WHERE id = ?1;");
             let summary = tx.query_row(&select_sql, db_params![payload.run_id], row_to_run_summary)?;
             tx.commit()?;
@@ -1276,6 +1423,7 @@ pub async fn abandon_tower_run_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let row: Option<(String, i64)> = tx
                 .query_row(
                     "SELECT status, highest_floor_cleared
@@ -1300,13 +1448,26 @@ pub async fn abandon_tower_run_handler(
             };
             let (bonus_gold, bonus_dust) = tower_run_payout(highest_cleared);
 
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE tower_runs
                  SET status = ?1, pending_draft_json = NULL,
                      reward_gold = ?2, reward_dust = ?3, updated_at = ?4, finished_at = ?4
-                 WHERE id = ?5;",
-                db_params![final_status, bonus_gold, bonus_dust, now, payload.run_id],
+                 WHERE id = ?5 AND account_id = ?6
+                   AND status IN ('active', 'awaiting_draft', 'awaiting_endless_choice');",
+                db_params![
+                    final_status,
+                    bonus_gold,
+                    bonus_dust,
+                    now,
+                    payload.run_id,
+                    account_id
+                ],
             )?;
+            if updated != 1 {
+                return Ok(Err(TowerError::InvalidRunState(
+                    "This Battle Tower run is already finished.".to_string(),
+                )));
+            }
             tx.execute(
                 "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
                 db_params![bonus_gold, bonus_dust, account_id],
@@ -1330,7 +1491,10 @@ pub async fn abandon_tower_run_handler(
         .await;
 
     match res {
-        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Ok(resp)) => {
+            state.lobby.abandon_active_match(account_id);
+            Ok(Json(resp))
+        }
         Ok(Err(err)) => Err(err),
         Err(_) => Err(TowerError::Internal),
     }

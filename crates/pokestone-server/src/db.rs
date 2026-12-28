@@ -18,6 +18,8 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 const MIGRATION_001_INIT: &str = include_str!("../migrations/001_init.sql");
 const MIGRATION_002_META: &str = include_str!("../migrations/002_meta_progression.sql");
 const MIGRATION_003_EXPANSIONS: &str = include_str!("../migrations/003_expansions.sql");
+const MIGRATION_004_PARTNER: &str = include_str!("../migrations/004_partner_pokemon.sql");
+const MIGRATION_005_ANTICHEAT: &str = include_str!("../migrations/005_anticheat.sql");
 const MIGRATION_PG_001_INIT: &str = include_str!("../migrations_pg/001_init.sql");
 
 /// Errors produced by the storage layer.
@@ -519,6 +521,32 @@ pub enum DbTx<'a> {
 }
 
 impl DbTx<'_> {
+    /// Serializes concurrent write transactions for `account_id` across both backends.
+    /// SQLite already holds a database-wide write lock via `BEGIN IMMEDIATE`;
+    /// PostgreSQL acquires a transaction-scoped advisory lock (`pg_advisory_xact_lock`).
+    pub fn lock_account(&self, account_id: i64) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(_) => Ok(()),
+            Self::Postgres { tx, handle } => {
+                let tx = tx.as_ref().expect("active postgres tx");
+                handle.block_on(tx.execute("SELECT pg_advisory_xact_lock($1)", &[&account_id]))?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Acquires transaction-scoped locks for two accounts in deterministic ascending order
+    /// to prevent deadlocks on PostgreSQL.
+    pub fn lock_accounts_ordered(&self, a: i64, b: i64) -> Result<(), DbError> {
+        if a == b {
+            self.lock_account(a)
+        } else {
+            let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+            self.lock_account(lo)?;
+            self.lock_account(hi)
+        }
+    }
+
     pub fn commit(mut self) -> Result<(), DbError> {
         match &mut self {
             Self::Sqlite(tx) => {
@@ -695,6 +723,12 @@ impl Db {
 
         let client = pool.get().await.map_err(|e| DbError::Pool(e.to_string()))?;
         client.batch_execute(MIGRATION_PG_001_INIT).await?;
+        client
+            .batch_execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_dex_id BIGINT NOT NULL DEFAULT 0;
+                 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_shiny BIGINT NOT NULL DEFAULT 0;",
+            )
+            .await?;
 
         Ok(Self {
             backend: Backend::Postgres(pool),
@@ -732,6 +766,30 @@ impl Db {
                 conn.execute_batch(MIGRATION_003_EXPANSIONS)?;
             }
             conn.execute_batch("PRAGMA user_version = 3;")?;
+        }
+        if user_version < 4 {
+            let has_partner: bool = conn
+                .prepare("PRAGMA table_info(accounts);")?
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(Result::ok)
+                .any(|col| col == "equipped_partner_dex_id");
+            if !has_partner {
+                conn.execute_batch(MIGRATION_004_PARTNER)?;
+            }
+            conn.execute_batch("PRAGMA user_version = 4;")?;
+        }
+        if user_version < 5 {
+            conn.execute_batch(MIGRATION_005_ANTICHEAT)?;
+            conn.execute_batch("PRAGMA user_version = 5;")?;
+        }
+        // Idempotent guard for local DBs that reached v5 before 004_partner_pokemon was applied.
+        let has_partner_post: bool = conn
+            .prepare("PRAGMA table_info(accounts);")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .any(|col| col == "equipped_partner_dex_id");
+        if !has_partner_post {
+            conn.execute_batch(MIGRATION_004_PARTNER)?;
         }
         Ok(Self {
             backend: Backend::Sqlite(Arc::new(Mutex::new(conn))),

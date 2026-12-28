@@ -4,7 +4,7 @@
 //! account inspects or equips cosmetics, based on live League, Battle Tower, Ranked,
 //! Pokédex, and Draft Arena milestones.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -13,12 +13,30 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use pokestone_core::{hero_class_meta, CardDatabase, CardKind};
 use crate::db::{DbError, DbQuery};
 use crate::db_params;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
+use crate::gacha::{hero_class_to_starter_slug, starter_class_to_hero_class};
 use crate::AppState;
+
+/// Default partner National Pokedex ID for a trainer's starter class slug.
+pub fn default_partner_dex_for_starter_slug(starter_slug: &str) -> u16 {
+    starter_class_to_hero_class(starter_slug)
+        .map(|hc| hero_class_meta(hc).dex_id)
+        .unwrap_or(25)
+}
+
+/// Resolves a stored `equipped_partner_dex_id` (where `0` means starter default) into a real dex ID.
+pub fn resolve_partner_dex(stored_dex_id: i64, starter_slug: &str) -> u16 {
+    if stored_dex_id > 0 && stored_dex_id <= u16::MAX as i64 {
+        stored_dex_id as u16
+    } else {
+        default_partner_dex_for_starter_slug(starter_slug)
+    }
+}
 
 /// Single unlockable cosmetic item (title or card back).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,13 +49,33 @@ pub struct CosmeticItemStatus {
     pub equipped: bool,
 }
 
+/// Purely cosmetic Partner Pokemon species status (unlocked via owned minion cards or starter default).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnerCosmeticStatus {
+    pub dex_id: u16,
+    pub name: String,
+    pub primary_type: String,
+    pub hero_class: String,
+    pub unlocked: bool,
+    pub shiny_unlocked: bool,
+    pub equipped: bool,
+    pub equipped_shiny: bool,
+    pub is_starter_default: bool,
+}
+
 /// Response payload for `GET /api/cosmetics` and `POST /api/cosmetics/equip`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CosmeticsResponse {
     pub equipped_title: String,
     pub equipped_card_back: String,
+    #[serde(default)]
+    pub equipped_partner_dex_id: u16,
+    #[serde(default)]
+    pub equipped_partner_shiny: bool,
     pub titles: Vec<CosmeticItemStatus>,
     pub card_backs: Vec<CosmeticItemStatus>,
+    #[serde(default)]
+    pub partners: Vec<PartnerCosmeticStatus>,
 }
 
 /// Request payload for `POST /api/cosmetics/equip`.
@@ -47,6 +85,10 @@ pub struct EquipCosmeticRequest {
     pub title: Option<String>,
     #[serde(default)]
     pub card_back: Option<String>,
+    #[serde(default)]
+    pub partner_dex_id: Option<u16>,
+    #[serde(default)]
+    pub partner_shiny: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -125,10 +167,19 @@ pub fn sync_and_load_cosmetics<C: DbQuery>(
     account_id: i64,
     now: i64,
 ) -> Result<CosmeticsResponse, DbError> {
-    let (equipped_title, equipped_card_back, peak_rp): (String, String, i64) = conn.query_row(
-        "SELECT equipped_title, equipped_card_back, ranked_peak_rp FROM accounts WHERE id = ?1;",
+    let (
+        starter_class,
+        equipped_title,
+        equipped_card_back,
+        stored_partner_dex,
+        stored_partner_shiny,
+        peak_rp,
+    ): (String, String, String, i64, i64, i64) = conn.query_row(
+        "SELECT starter_class, equipped_title, equipped_card_back,
+                equipped_partner_dex_id, equipped_partner_shiny, ranked_peak_rp
+         FROM accounts WHERE id = ?1;",
         db_params![account_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
 
     let kanto_badges: i64 = conn.query_row(
@@ -265,6 +316,104 @@ pub fn sync_and_load_cosmetics<C: DbQuery>(
         })
         .collect();
 
+    // Build purely cosmetic Partner Pokemon catalog from owned minion cards + starter default.
+    let owned_rows = conn.query_map(
+        "SELECT card_id, normal_count, golden_count FROM collection WHERE account_id = ?1;",
+        db_params![account_id],
+        |r| Ok((r.get::<String>(0)?, r.get::<i64>(1)?, r.get::<i64>(2)?)),
+    )?;
+    let mut owned_by_card: HashMap<String, (i64, i64)> = HashMap::with_capacity(owned_rows.len());
+    for (card_id, normal_count, golden_count) in owned_rows {
+        owned_by_card.insert(card_id, (normal_count, golden_count));
+    }
+
+    let starter_hc = starter_class_to_hero_class(&starter_class);
+    let starter_default_dex = default_partner_dex_for_starter_slug(&starter_class);
+    let mut species_map: BTreeMap<u16, (String, String, String, bool, bool)> = BTreeMap::new();
+
+    for entry in CardDatabase::standard_core().collectible_cards() {
+        let def = &entry.def;
+        if def.kind != CardKind::Minion || def.dex_id == 0 {
+            continue;
+        }
+        let (normal_count, golden_count) = owned_by_card.get(&def.id).copied().unwrap_or((0, 0));
+        let owns_any = (normal_count + golden_count) > 0;
+        let owns_golden = golden_count > 0;
+        let class_slug = def
+            .class
+            .map(hero_class_to_starter_slug)
+            .unwrap_or("neutral")
+            .to_string();
+        let primary_type = format!("{:?}", def.pokemon_type);
+
+        species_map
+            .entry(def.dex_id)
+            .and_modify(|item| {
+                item.3 = item.3 || owns_any;
+                item.4 = item.4 || owns_golden;
+            })
+            .or_insert((
+                def.name.clone(),
+                primary_type,
+                class_slug,
+                owns_any,
+                owns_golden,
+            ));
+    }
+
+    // Guarantee starter signature Pokemon is always present and unlocked in regular form.
+    if let Some(hc) = starter_hc {
+        let meta = hero_class_meta(hc);
+        species_map
+            .entry(meta.dex_id)
+            .and_modify(|item| {
+                item.3 = true;
+            })
+            .or_insert((
+                meta.pokemon_name,
+                format!("{:?}", meta.primary_type),
+                hero_class_to_starter_slug(hc).to_string(),
+                true,
+                false,
+            ));
+    }
+
+    let mut effective_partner_dex = resolve_partner_dex(stored_partner_dex, &starter_class);
+    let mut effective_partner_shiny = stored_partner_shiny != 0;
+    match species_map.get(&effective_partner_dex) {
+        Some(entry) if entry.3 => {
+            if effective_partner_shiny && !entry.4 {
+                effective_partner_shiny = false;
+            }
+        }
+        _ => {
+            effective_partner_dex = starter_default_dex;
+            effective_partner_shiny = false;
+        }
+    }
+
+    let mut partners: Vec<PartnerCosmeticStatus> = species_map
+        .into_iter()
+        .map(
+            |(dex_id, (name, primary_type, hero_class, unlocked, shiny_unlocked))| {
+                let equipped = dex_id == effective_partner_dex;
+                PartnerCosmeticStatus {
+                    dex_id,
+                    name,
+                    primary_type,
+                    hero_class,
+                    unlocked,
+                    shiny_unlocked,
+                    equipped,
+                    equipped_shiny: equipped && effective_partner_shiny,
+                    is_starter_default: dex_id == starter_default_dex,
+                }
+            },
+        )
+        .collect();
+    // Present equipped first, then unlocked species by National Dex order, then locked species.
+    partners.sort_by_key(|p| (!p.equipped, !p.unlocked, p.dex_id));
+
     Ok(CosmeticsResponse {
         equipped_title: if equipped_title.is_empty() {
             "rookie_trainer".to_string()
@@ -276,8 +425,11 @@ pub fn sync_and_load_cosmetics<C: DbQuery>(
         } else {
             equipped_card_back
         },
+        equipped_partner_dex_id: effective_partner_dex,
+        equipped_partner_shiny: effective_partner_shiny,
         titles,
         card_backs,
+        partners,
     })
 }
 
@@ -351,6 +503,52 @@ pub async fn equip_cosmetic_handler(
                 tx.execute(
                     "UPDATE accounts SET equipped_card_back = ?1 WHERE id = ?2;",
                     db_params![trimmed, account_id],
+                )?;
+            }
+
+            if payload.partner_dex_id.is_some() || payload.partner_shiny.is_some() {
+                let target_dex = payload
+                    .partner_dex_id
+                    .unwrap_or(current.equipped_partner_dex_id);
+                let Some(partner) = current
+                    .partners
+                    .iter()
+                    .find(|p| p.dex_id == target_dex && p.unlocked)
+                else {
+                    return Ok(Err(CosmeticsError::NotUnlocked(
+                        "This Partner Pokemon is not unlocked yet. Collect its card first."
+                            .to_string(),
+                    )));
+                };
+
+                let target_shiny = match payload.partner_shiny {
+                    Some(want_shiny) => {
+                        if want_shiny && !partner.shiny_unlocked {
+                            return Ok(Err(CosmeticsError::NotUnlocked(
+                                "Collect a Golden (Shiny) copy of this Pokemon to equip its Shiny partner form."
+                                    .to_string(),
+                            )));
+                        }
+                        want_shiny
+                    }
+                    None => {
+                        if payload.partner_dex_id.is_some()
+                            && target_dex != current.equipped_partner_dex_id
+                        {
+                            false
+                        } else {
+                            current.equipped_partner_shiny && partner.shiny_unlocked
+                        }
+                    }
+                };
+
+                let target_dex_i64 = i64::from(target_dex);
+                let target_shiny_i64 = i64::from(target_shiny);
+                tx.execute(
+                    "UPDATE accounts
+                     SET equipped_partner_dex_id = ?1, equipped_partner_shiny = ?2
+                     WHERE id = ?3;",
+                    db_params![target_dex_i64, target_shiny_i64, account_id],
                 )?;
             }
 

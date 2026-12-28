@@ -150,6 +150,7 @@ const POKEDEX_MILESTONES: &[(&str, usize, i64, i64)] = &[
     ("dex_120", 120, 400, 350),
     ("dex_170", 170, 600, 500),
     ("dex_210", 210, 1000, 1200),
+    ("dex_240", 240, 1200, 1500),
 ];
 
 /// Response payload for `GET /api/collection`.
@@ -239,6 +240,7 @@ pub enum DeckApiError {
     InvalidHeroClass,
     InvalidRequestBody(String),
     InsufficientCollection,
+    DeckLimitReached(i64),
     DeckNotFound,
     DeckForbidden,
     Validation(DeckError),
@@ -253,6 +255,7 @@ impl std::fmt::Debug for DeckApiError {
             Self::InvalidHeroClass => f.write_str("DeckApiError::InvalidHeroClass"),
             Self::InvalidRequestBody(msg) => f.debug_tuple("InvalidRequestBody").field(msg).finish(),
             Self::InsufficientCollection => f.write_str("DeckApiError::InsufficientCollection"),
+            Self::DeckLimitReached(max) => f.debug_tuple("DeckLimitReached").field(max).finish(),
             Self::DeckNotFound => f.write_str("DeckApiError::DeckNotFound"),
             Self::DeckForbidden => f.write_str("DeckApiError::DeckForbidden"),
             Self::Validation(err) => f.debug_tuple("Validation").field(err).finish(),
@@ -326,6 +329,15 @@ impl IntoResponse for DeckApiError {
                     message:
                         "You need 30 cards for a deck. Class and Neutral cards both count, so open more packs."
                             .to_string(),
+                    detail: None,
+                }),
+            )
+                .into_response(),
+            Self::DeckLimitReached(max) => (
+                StatusCode::BAD_REQUEST,
+                Json(DeckErrorBody {
+                    error: "DeckLimitReached".to_string(),
+                    message: format!("You can save at most {max} decks per account."),
                     detail: None,
                 }),
             )
@@ -600,6 +612,7 @@ pub async fn claim_pokedex_milestone_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let cards = load_collection_items(&tx, account_id)?;
             let summary = compute_pokedex_summary(&tx, account_id, &cards)?;
             if summary.unique_owned < milestone.1 {
@@ -833,11 +846,24 @@ pub async fn create_deck_handler(
     let deck_entries: Vec<DeckEntry> = cards_dto.iter().map(DeckEntry::from).collect();
     let cards_json = serde_json::to_string(&cards_dto).map_err(|_| DeckApiError::Internal)?;
     let now = unix_now_secs();
+    let max_decks = state.config.anticheat.max_decks_per_account;
 
     let outcome = state
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
+            if max_decks > 0 {
+                let current_count: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM decks WHERE account_id = ?1;",
+                    db_params![account_id],
+                    |r| r.get(0),
+                )?;
+                if current_count >= max_decks {
+                    tx.commit()?;
+                    return Ok(Err(DeckApiError::DeckLimitReached(max_decks)));
+                }
+            }
             let owned = load_owned_collection(&tx, account_id)?;
             if let Err(err) = validate_deck(hero_class, &deck_entries, &owned) {
                 tx.commit()?;
@@ -891,6 +917,7 @@ pub async fn update_deck_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
 
             let existing: Option<(i64, i64)> = tx
                 .query_row(
@@ -951,6 +978,7 @@ pub async fn delete_deck_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
 
             let owner_id: Option<i64> = tx
                 .query_row(
@@ -1017,11 +1045,24 @@ pub async fn auto_starter_deck_handler(
         None => format!("{} Starter Deck", hero_class_display_name(hero_class)),
     };
     let now = unix_now_secs();
+    let max_decks = state.config.anticheat.max_decks_per_account;
 
     let outcome = state
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
+            if max_decks > 0 {
+                let current_count: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM decks WHERE account_id = ?1;",
+                    db_params![account_id],
+                    |r| r.get(0),
+                )?;
+                if current_count >= max_decks {
+                    tx.commit()?;
+                    return Ok(Err(DeckApiError::DeckLimitReached(max_decks)));
+                }
+            }
             let owned = load_owned_collection(&tx, account_id)?;
 
             let Some(deck_entries) = build_legal_starter_deck(hero_class, &owned) else {

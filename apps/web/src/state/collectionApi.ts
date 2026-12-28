@@ -8,8 +8,13 @@ import {
 } from '../assets/manifest';
 import type { CardKind, CardViewData } from '../components/CardView';
 import type { CardKeyword } from '../components/typeEffectiveness';
-import { cardText, pokemonName, serverText, t } from '../i18n';
-import { getApiBase, type StarterClassSlug } from './authStore';
+import { cardText, moveName, pokemonName, serverText, t } from '../i18n';
+import {
+  getApiBase,
+  getAuthState,
+  handleSessionExpired,
+  type StarterClassSlug,
+} from './authStore';
 
 export type ApiCardFinish = 'normal' | 'golden';
 export type PackType = 'welcome' | 'standard' | 'class';
@@ -262,7 +267,7 @@ function shownText(card: CatalogCard): string {
 
 export const CARD_CATALOG: readonly CatalogCard[] = englishCatalog.map((card) => ({
   ...card,
-  name: card.kind === 'Minion' ? pokemonName(card.name, card.dexId) : t(card.name),
+  name: card.kind === 'Minion' ? pokemonName(card.name, card.dexId) : moveName(card.name),
   text: shownText(card),
 }));
 
@@ -282,8 +287,13 @@ export function maxCopiesForRarity(rarity: Rarity): number {
   return rarity === 'Legendary' ? 1 : 2;
 }
 
+const cardViewDataCache = new WeakMap<CatalogCard, Partial<Record<CardFinish, CardViewData>>>();
+
 export function toCardViewData(card: CatalogCard, finish: CardFinish = 'normal'): CardViewData {
-  return {
+  let byFinish = cardViewDataCache.get(card);
+  const cached = byFinish?.[finish];
+  if (cached) return cached;
+  const viewData: CardViewData = {
     cardId: card.cardId,
     name: card.name,
     dexId: card.dexId,
@@ -299,6 +309,12 @@ export function toCardViewData(card: CatalogCard, finish: CardFinish = 'normal')
     spellDamage: card.spellDamage,
     text: card.text,
   };
+  if (!byFinish) {
+    byFinish = {};
+    cardViewDataCache.set(card, byFinish);
+  }
+  byFinish[finish] = viewData;
+  return viewData;
 }
 
 export function pulledCardToCardViewData(pulled: PulledCard, slotIndex: number): CardViewData {
@@ -502,6 +518,9 @@ async function requestJson<T>(
       }
     } catch {
       // Fall back to default message.
+    }
+    if (response.status === 401 && getAuthState().sessionToken === sessionToken) {
+      handleSessionExpired(serverText(message));
     }
     throw new CollectionApiError(response.status, code, message);
   }

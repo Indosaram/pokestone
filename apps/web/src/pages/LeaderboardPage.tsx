@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { assetManifest } from '../assets/manifest';
+import { GameIcon } from '../components/GameIcon';
+import { PartnerSprite } from '../components/PartnerCompanion';
 import { getStarterClassOption, syncAccountEconomy, useAuthStore } from '../state/authStore';
 import {
   equipCosmetic,
@@ -11,10 +13,11 @@ import {
   type LeaderboardResponse,
 } from '../state/metaApi';
 import { matchAudio } from '../audio/matchAudio';
-import { t } from '../i18n';
+import { pokemonName, t } from '../i18n';
 
 export interface LeaderboardPageProps {
   fetchImpl?: typeof fetch;
+  initialTab?: BoardTab;
 }
 
 type BoardTab = 'pvp' | 'tower' | 'daily' | 'league' | 'cosmetics';
@@ -36,15 +39,24 @@ function formatTitle(titleId?: string): string | null {
   return t(TITLE_LABELS[titleId] ?? titleId);
 }
 
-export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fetch }) => {
+export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
+  fetchImpl = fetch,
+  initialTab = 'pvp',
+}) => {
   const auth = useAuthStore();
-  const [tab, setTab] = useState<BoardTab>('pvp');
+  const [tab, setTab] = useState<BoardTab>(initialTab);
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [dailyData, setDailyData] = useState<DailyTowerLeaderboardResponse | null>(null);
   const [cosmetics, setCosmetics] = useState<CosmeticsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEquipping, setIsEquipping] = useState(false);
+  const [partnerSearch, setPartnerSearch] = useState('');
+  const [partnerOwnedOnly, setPartnerOwnedOnly] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const loadBoard = useCallback(async () => {
     if (!auth.sessionToken) return;
@@ -70,7 +82,12 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fe
     void loadBoard();
   }, [loadBoard]);
 
-  const handleEquipCosmetic = async (payload: { title?: string; card_back?: string }) => {
+  const handleEquipCosmetic = async (payload: {
+    title?: string;
+    card_back?: string;
+    partner_dex_id?: number;
+    partner_shiny?: boolean;
+  }) => {
     if (!auth.sessionToken || isEquipping) return;
     setIsEquipping(true);
     setError(null);
@@ -80,6 +97,13 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fe
       syncAccountEconomy({
         equipped_title: updated.equipped_title,
         equipped_card_back: updated.equipped_card_back,
+        ...(typeof updated.equipped_partner_dex_id === 'number' &&
+        updated.equipped_partner_dex_id > 0
+          ? { equipped_partner_dex_id: updated.equipped_partner_dex_id }
+          : {}),
+        ...(typeof updated.equipped_partner_shiny === 'boolean'
+          ? { equipped_partner_shiny: updated.equipped_partner_shiny }
+          : {}),
       });
       matchAudio.playUiSelect();
     } catch (err) {
@@ -89,8 +113,34 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fe
     }
   };
 
+  const partnerList = useMemo(() => cosmetics?.partners ?? [], [cosmetics?.partners]);
+  const equippedPartner = useMemo(
+    () =>
+      partnerList.find((p) => p.equipped) ??
+      partnerList.find((p) => p.dex_id === cosmetics?.equipped_partner_dex_id) ??
+      null,
+    [partnerList, cosmetics?.equipped_partner_dex_id],
+  );
+  const unlockedPartnerCount = useMemo(
+    () => partnerList.filter((p) => p.unlocked).length,
+    [partnerList],
+  );
+  const filteredPartners = useMemo(() => {
+    const q = partnerSearch.trim().toLowerCase();
+    return partnerList.filter((item) => {
+      if (partnerOwnedOnly && !item.unlocked) return false;
+      if (!q) return true;
+      const localized = pokemonName(item.name, item.dex_id).toLowerCase();
+      return (
+        localized.includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        String(item.dex_id).includes(q)
+      );
+    });
+  }, [partnerList, partnerOwnedOnly, partnerSearch]);
+
   const myNick = auth.account?.nickname;
-  const totalCollectible = data?.total_collectible ?? 218;
+  const totalCollectible = data?.total_collectible ?? 247;
 
   return (
     <main data-testid="leaderboard-page" className="pk-stage flex flex-col gap-3 px-4 pb-4 pt-5">
@@ -105,7 +155,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fe
                 { id: 'tower', label: t('Battle Tower') },
                 { id: 'daily', label: t('Daily Tower') },
                 { id: 'league', label: t('League & Pokédex') },
-                { id: 'cosmetics', label: t('Titles & Backs') },
+                { id: 'cosmetics', label: t('Partner & Cosmetics') },
               ] as const
             ).map((item) => (
               <button
@@ -353,6 +403,148 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ fetchImpl = fe
             </table>
           ) : (
             <div data-testid="leaderboard-cosmetics-panel" className="flex flex-col gap-5">
+              {partnerList.length > 0 && (
+                <div data-testid="partner-cosmetics-section" className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-[family-name:var(--pk-display)] text-[20px] text-[#6d3d0c]">
+                        {t('Partner Pokémon')}
+                      </h3>
+                      <p className="text-[13px] font-semibold text-[#5b3a1c]">
+                        {t(
+                          'Cosmetic tabletop companion — unlocked by collecting Pokémon cards ({0}/{1} unlocked).',
+                          unlockedPartnerCount,
+                          partnerList.length,
+                        )}
+                      </p>
+                    </div>
+
+                    {equippedPartner && (
+                      <div className="flex items-center gap-3 rounded-lg border-2 border-[#c88a1c] bg-[#f7e2a8]/75 px-3 py-2">
+                        <PartnerSprite
+                          dexId={equippedPartner.dex_id}
+                          shiny={equippedPartner.equipped_shiny}
+                          name={pokemonName(equippedPartner.name, equippedPartner.dex_id)}
+                          size={52}
+                        />
+                        <div className="flex flex-col gap-1">
+                          <span className="font-[family-name:var(--pk-display)] text-[16px] text-[#4a2305]">
+                            {pokemonName(equippedPartner.name, equippedPartner.dex_id)}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="partner-shiny-toggle"
+                            disabled={!equippedPartner.shiny_unlocked || isEquipping}
+                            onClick={() =>
+                              void handleEquipCosmetic({
+                                partner_dex_id: equippedPartner.dex_id,
+                                partner_shiny: !equippedPartner.equipped_shiny,
+                              })
+                            }
+                            className="pk-btn pk-btn--small inline-flex items-center gap-1 disabled:opacity-55"
+                          >
+                            <GameIcon name="star" className="h-3.5 w-3.5" />
+                            <span>
+                              {equippedPartner.equipped_shiny
+                                ? t('Shiny Active')
+                                : equippedPartner.shiny_unlocked
+                                  ? t('Switch to Shiny')
+                                  : t('Golden Card Required')}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      data-testid="partner-search-input"
+                      value={partnerSearch}
+                      onChange={(e) => setPartnerSearch(e.target.value)}
+                      placeholder={t('Search Pokémon...')}
+                      className="rounded border-2 border-[#b9925c] bg-[#fff7e3] px-3 py-1.5 text-[14px] font-semibold text-[#2a170a] outline-none focus:border-[#c88a1c]"
+                    />
+                    <button
+                      type="button"
+                      data-testid="partner-owned-filter"
+                      aria-pressed={partnerOwnedOnly}
+                      onClick={() => setPartnerOwnedOnly((prev) => !prev)}
+                      className={`rounded border-2 px-3 py-1.5 text-[13px] font-bold ${
+                        partnerOwnedOnly
+                          ? 'border-[#c88a1c] bg-[#f7e2a8] text-[#4a2305]'
+                          : 'border-[#b9925c] bg-[#f6e6c5]/70 text-[#5b3a1c]'
+                      }`}
+                    >
+                      {partnerOwnedOnly ? t('Showing Unlocked') : t('Showing All Species')}
+                    </button>
+                  </div>
+
+                  <div className="grid max-h-[300px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
+                    {filteredPartners.map((item) => {
+                      const localized = pokemonName(item.name, item.dex_id);
+                      return (
+                        <div
+                          key={item.dex_id}
+                          data-testid={`partner-card-${item.dex_id}`}
+                          className={`flex flex-col justify-between gap-2 rounded border-2 p-2.5 ${
+                            item.equipped
+                              ? 'border-[#c88a1c] bg-[#f7e2a8]/70'
+                              : item.unlocked
+                                ? 'border-[#b9925c] bg-[#f6e6c5]/75'
+                                : 'border-[#c7ad82] bg-[#e6d3b1]/45 opacity-65'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <PartnerSprite
+                              dexId={item.dex_id}
+                              shiny={item.equipped_shiny}
+                              name={localized}
+                              size={48}
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-[family-name:var(--pk-display)] text-[15px] text-[#5e3107]">
+                                {localized}
+                              </div>
+                              <div className="flex items-center gap-1 text-[11px] font-bold text-[#6e4926]">
+                                <span>{t(item.primary_type)}</span>
+                                {item.shiny_unlocked && (
+                                  <span
+                                    title={t('Shiny form unlocked')}
+                                    className="inline-flex items-center text-[#b57a09]"
+                                  >
+                                    <GameIcon name="star" className="h-3 w-3" />
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`equip-partner-${item.dex_id}`}
+                            disabled={!item.unlocked || item.equipped || isEquipping}
+                            onClick={() =>
+                              void handleEquipCosmetic({
+                                partner_dex_id: item.dex_id,
+                                partner_shiny: false,
+                              })
+                            }
+                            className="pk-btn pk-btn--small w-full disabled:opacity-55"
+                          >
+                            {item.equipped
+                              ? t('Equipped')
+                              : item.unlocked
+                                ? t('Set Partner')
+                                : t('Collect Card')}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <h3 className="mb-2 font-[family-name:var(--pk-display)] text-[20px] text-[#6d3d0c]">
                   {t('Trainer Titles (Earned via Gameplay)')}

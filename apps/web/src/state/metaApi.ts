@@ -1,4 +1,5 @@
-import { getApiBase } from './authStore';
+import { getApiBase, getAuthState, handleSessionExpired } from './authStore';
+import { serverText } from '../i18n';
 import { CollectionApiError } from './collectionApi';
 
 export type LeagueDifficulty = 'normal' | 'elite';
@@ -188,11 +189,26 @@ export interface CosmeticItemStatus {
   equipped: boolean;
 }
 
+export interface PartnerCosmeticStatus {
+  dex_id: number;
+  name: string;
+  primary_type: string;
+  hero_class: string;
+  unlocked: boolean;
+  shiny_unlocked: boolean;
+  equipped: boolean;
+  equipped_shiny: boolean;
+  is_starter_default: boolean;
+}
+
 export interface CosmeticsResponse {
   equipped_title: string;
   equipped_card_back: string;
+  equipped_partner_dex_id?: number;
+  equipped_partner_shiny?: boolean;
   titles: CosmeticItemStatus[];
   card_backs: CosmeticItemStatus[];
+  partners?: PartnerCosmeticStatus[];
 }
 
 export interface FinishTowerRunResponse {
@@ -232,6 +248,9 @@ export interface LobbyPresenceResponse {
   quick_queue_size: number;
   arena_queue_size?: number;
   active_matches: number;
+  ranked_queue_activity?: 'quiet' | 'active' | 'busy' | string;
+  quick_queue_activity?: 'quiet' | 'active' | 'busy' | string;
+  arena_queue_activity?: 'quiet' | 'active' | 'busy' | string;
 }
 
 export interface RankedLeaderboardRow {
@@ -304,6 +323,9 @@ async function requestMetaJson<T>(
       if (typeof body.message === 'string' && body.message.trim()) message = body.message.trim();
     } catch {
       // Fallback
+    }
+    if (response.status === 401 && getAuthState().sessionToken === sessionToken) {
+      handleSessionExpired(serverText(message));
     }
     throw new CollectionApiError(response.status, code, message);
   }
@@ -486,7 +508,12 @@ export function fetchCosmetics(
 
 export function equipCosmetic(
   sessionToken: string,
-  payload: { title?: string; card_back?: string },
+  payload: {
+    title?: string;
+    card_back?: string;
+    partner_dex_id?: number;
+    partner_shiny?: boolean;
+  },
   fetchImpl: typeof fetch = fetch,
 ): Promise<CosmeticsResponse> {
   return requestMetaJson(

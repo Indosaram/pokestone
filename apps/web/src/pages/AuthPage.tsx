@@ -13,6 +13,7 @@ import {
   acknowledgeSecretKey,
   clearAuthError,
   getStarterClassOption,
+  hasKnownTrainer,
   loginWithSecretKey,
   registerTrainer,
   useAuthStore,
@@ -85,9 +86,11 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   return false;
 }
 
-export function AuthPage({ initialTab = 'register', onEnterGame }: AuthPageProps) {
+export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
   const auth = useAuthStore();
-  const [activeTab, setActiveTab] = useState<AuthTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<AuthTab>(
+    () => initialTab ?? (auth.sessionExpired || hasKnownTrainer() ? 'login' : 'register'),
+  );
   const [step, setStep] = useState<'welcome' | 'starter' | 'nickname'>('welcome');
   const [stepDir, setStepDir] = useState<'forward' | 'back'>('forward');
   const [nickname, setNickname] = useState('');
@@ -126,6 +129,22 @@ export function AuthPage({ initialTab = 'register', onEnterGame }: AuthPageProps
     setActiveTab(nextTab);
     clearAuthError();
   }
+
+  useEffect(() => {
+    if (!initialTab && auth.sessionExpired) {
+      setActiveTab('login');
+    }
+  }, [initialTab, auth.sessionExpired]);
+
+  useEffect(() => {
+    if (!isIssuingKey || typeof window === 'undefined') return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isIssuingKey]);
 
   useEffect(() => {
     if (auth.error) matchAudio.playUiError();
@@ -600,7 +619,7 @@ export function AuthPage({ initialTab = 'register', onEnterGame }: AuthPageProps
                     clearAuthError();
                   }}
                   placeholder={t('pkst_...')}
-                  autoComplete="off"
+                  autoComplete="current-password"
                   spellCheck={false}
                   required
                   className="pk-input"

@@ -4,10 +4,12 @@ import { matchAudio } from '../audio/matchAudio';
 import { ArenaPanel } from '../components/ArenaPanel';
 import { HeroPortrait, HeroPowerPreview, classTone } from '../components/HeroPortrait';
 import { LeaguePanel } from '../components/LeaguePanel';
+import { PartnerResultSpotlight } from '../components/PartnerCompanion';
 import { TowerPanel } from '../components/TowerPanel';
 import {
   STARTER_CLASS_OPTIONS,
   getStarterClassOption,
+  resolveAccountPartner,
   syncAccountEconomy,
   useAuthStore,
 } from '../state/authStore';
@@ -464,7 +466,23 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         </span>
         {presence && (
           <span data-testid="lobby-presence-badge">
-            {t('Online: {0} · Ranked Queue: {1}', presence.online_trainers, presence.ranked_queue_size)}
+            {presence.ranked_queue_activity
+              ? t(
+                  'Online: {0} · Ranked Queue: {1}',
+                  presence.online_trainers,
+                  t(
+                    presence.ranked_queue_activity === 'busy'
+                      ? 'Busy'
+                      : presence.ranked_queue_activity === 'active'
+                        ? 'Active'
+                        : 'Quiet',
+                  ),
+                )
+              : t(
+                  'Online: {0} · Ranked Queue: {1}',
+                  presence.online_trainers,
+                  presence.ranked_queue_size,
+                )}
           </span>
         )}
         {leagueStatus && (
@@ -767,6 +785,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
           {matchState.lobbyStatus.kind === 'room_waiting' ? (
             <div data-testid="lobby-room-waiting" className="my-auto flex flex-col items-center gap-3 text-center">
+              <PartnerResultSpotlight
+                dexId={resolveAccountPartner(auth.account).dexId}
+                shiny={resolveAccountPartner(auth.account).shiny}
+                mood="curious"
+                caption={t('Ready to battle!')}
+                size={76}
+                testId="lobby-partner-waiting"
+              />
               <p className="text-[18px] font-semibold">{t('Waiting for your friend. Share this code:')}</p>
               <span
                 data-testid="lobby-room-code"
@@ -815,6 +841,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             </div>
           ) : matchState.lobbyStatus.kind === 'queueing' ? (
             <div data-testid="lobby-queue-status" className="my-auto flex flex-col items-center gap-4 text-center">
+              <PartnerResultSpotlight
+                dexId={resolveAccountPartner(auth.account).dexId}
+                shiny={resolveAccountPartner(auth.account).shiny}
+                mood="excited"
+                caption={t('Looking for a rival!')}
+                size={80}
+                testId="lobby-partner-queueing"
+              />
               <p className="pk-title text-[23px] leading-tight">{t('Finding a worthy opponent...')}</p>
               <p className="text-[18px] font-semibold">{t('Queue position #{0}', matchState.lobbyStatus.position)}</p>
               <button
@@ -915,7 +949,18 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 <p>{t('7-Win Trophies: {0}', arenaStatus?.seven_win_runs ?? 0)}</p>
                 {presence && (
                   <p className="text-[#7c4d0f]">
-                    {t('Arena PvP Queue: {0}', presence.arena_queue_size ?? 0)}
+                    {presence.arena_queue_activity
+                      ? t(
+                          'Arena PvP Queue: {0}',
+                          t(
+                            presence.arena_queue_activity === 'busy'
+                              ? 'Busy'
+                              : presence.arena_queue_activity === 'active'
+                                ? 'Active'
+                                : 'Quiet',
+                          ),
+                        )
+                      : t('Arena PvP Queue: {0}', presence.arena_queue_size ?? 0)}
                   </p>
                 )}
               </div>

@@ -102,7 +102,9 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   const atkColor =
     minion.baseAttack !== undefined && minion.attack > minion.baseAttack
       ? '#7ce868'
-      : '#ffffff';
+      : minion.baseAttack !== undefined && minion.attack < minion.baseAttack
+        ? '#ff6b6b'
+        : '#ffffff';
   const hpColor =
     minion.health < minion.maxHealth
       ? '#ff6b6b'

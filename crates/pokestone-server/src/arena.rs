@@ -13,15 +13,17 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use pokestone_core::{CardDatabase, HeroClass, Rarity};
+use pokestone_core::{CardDatabase, CardKind, HeroClass, Rarity};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use crate::db::{Db, DbError, DbQuery, DbRow, OptionalExt};
 use crate::db_params;
 use serde::{Deserialize, Serialize};
 
+use crate::anticheat::{add_daily_usage, load_daily_usage};
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::decks::parse_hero_class;
 use crate::gacha::{grant_class_pack_ticket, hero_class_to_starter_slug};
+use crate::tower::today_daily_key;
 use crate::AppState;
 
 pub const ARENA_DRAFT_ROUNDS: i64 = 10;
@@ -218,6 +220,12 @@ pub fn generate_arena_round(seed: u64, hero_class: HeroClass, step: i64) -> Vec<
         .filter(|c| c.def.cost <= 3)
         .map(|c| c.def.id.clone())
         .collect();
+    let class_low_minions: Vec<String> = db
+        .class_cards(hero_class)
+        .into_iter()
+        .filter(|c| c.def.cost <= 3 && c.def.kind == CardKind::Minion)
+        .map(|c| c.def.id.clone())
+        .collect();
     let class_high: Vec<String> = db
         .class_cards(hero_class)
         .into_iter()
@@ -268,7 +276,7 @@ pub fn generate_arena_round(seed: u64, hero_class: HeroClass, step: i64) -> Vec<
         ArenaDraftOption {
             title: "Early Curve Pack".to_string(),
             cards: vec![
-                pick(&mut rng, &class_low, &class_all),
+                pick(&mut rng, &class_low_minions, &class_low),
                 pick(&mut rng, &class_low, &class_all),
                 pick(&mut rng, &neutral_all, &class_all),
             ],
@@ -349,9 +357,22 @@ pub async fn settle_arena_battle(
     run_id: i64,
     won: bool,
 ) -> Result<ArenaPostMatchOutcome, DbError> {
+    settle_arena_battle_with_cap(db, account_id, run_id, won, 5).await
+}
+
+/// Like [`settle_arena_battle`], enforcing `daily_arena_reward_cap` on rewarded completed runs.
+pub async fn settle_arena_battle_with_cap(
+    db: &Db,
+    account_id: i64,
+    run_id: i64,
+    won: bool,
+    daily_arena_reward_cap: i64,
+) -> Result<ArenaPostMatchOutcome, DbError> {
     let now = unix_now_secs();
+    let day_key = today_daily_key();
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        tx.lock_account(account_id)?;
         let row: Option<(String, String, i64, i64)> = tx
             .query_row(
                 "SELECT hero_class, status, wins, losses
@@ -390,21 +411,54 @@ pub async fn settle_arena_battle(
         let finished = new_wins >= ARENA_MAX_WINS || new_losses >= ARENA_MAX_LOSSES;
 
         if finished {
-            let (bonus_gold, bonus_dust, packs) = arena_payout(new_wins);
-            tx.execute(
+            let usage = load_daily_usage(&tx, account_id, &day_key)?;
+            let under_cap =
+                daily_arena_reward_cap <= 0 || usage.arena_runs_rewarded < daily_arena_reward_cap;
+            let (bonus_gold, bonus_dust, packs) = if under_cap {
+                arena_payout(new_wins)
+            } else {
+                (0, 0, 0)
+            };
+            let updated = tx.execute(
                 "UPDATE arena_runs
                  SET status = 'completed', wins = ?1, losses = ?2,
                      reward_gold = ?3, reward_dust = ?4, reward_class_packs = ?5,
                      updated_at = ?6, finished_at = ?6
-                 WHERE id = ?7;",
-                db_params![new_wins, new_losses, bonus_gold, bonus_dust, packs, now, run_id],
+                 WHERE id = ?7 AND account_id = ?8 AND status = 'ready';",
+                db_params![
+                    new_wins,
+                    new_losses,
+                    bonus_gold,
+                    bonus_dust,
+                    packs,
+                    now,
+                    run_id,
+                    account_id
+                ],
             )?;
-            tx.execute(
-                "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
-                db_params![bonus_gold, bonus_dust, account_id],
-            )?;
+            if updated != 1 {
+                return Ok(ArenaPostMatchOutcome {
+                    run_id,
+                    won,
+                    wins,
+                    losses,
+                    run_finished: true,
+                    bonus_gold: 0,
+                    bonus_dust: 0,
+                    class_packs_awarded: 0,
+                });
+            }
+            if bonus_gold > 0 || bonus_dust > 0 {
+                tx.execute(
+                    "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
+                    db_params![bonus_gold, bonus_dust, account_id],
+                )?;
+            }
             if packs > 0 {
                 grant_class_pack_ticket(&tx, account_id, &hero_class, packs, now)?;
+            }
+            if under_cap && (bonus_gold > 0 || bonus_dust > 0 || packs > 0) {
+                add_daily_usage(&tx, account_id, &day_key, 0, 0, 0, 1, 0, now)?;
             }
             tx.commit()?;
             Ok(ArenaPostMatchOutcome {
@@ -418,10 +472,23 @@ pub async fn settle_arena_battle(
                 class_packs_awarded: packs,
             })
         } else {
-            tx.execute(
-                "UPDATE arena_runs SET wins = ?1, losses = ?2, updated_at = ?3 WHERE id = ?4;",
-                db_params![new_wins, new_losses, now, run_id],
+            let updated = tx.execute(
+                "UPDATE arena_runs SET wins = ?1, losses = ?2, updated_at = ?3
+                 WHERE id = ?4 AND account_id = ?5 AND status = 'ready';",
+                db_params![new_wins, new_losses, now, run_id, account_id],
             )?;
+            if updated != 1 {
+                return Ok(ArenaPostMatchOutcome {
+                    run_id,
+                    won,
+                    wins,
+                    losses,
+                    run_finished: true,
+                    bonus_gold: 0,
+                    bonus_dust: 0,
+                    class_packs_awarded: 0,
+                });
+            }
             tx.commit()?;
             Ok(ArenaPostMatchOutcome {
                 run_id,
@@ -502,6 +569,7 @@ pub async fn start_arena_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let existing: bool = tx
                 .query_row(
                     "SELECT 1 FROM arena_runs
@@ -552,6 +620,7 @@ pub async fn pick_arena_draft_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let row: Option<(String, String, i64, String, String, i64)> = tx
                 .query_row(
                     "SELECT hero_class, status, draft_step, choices_json, deck_json, seed
@@ -588,12 +657,26 @@ pub async fn pick_arena_draft_handler(
                 serde_json::to_string(&next_choices).unwrap_or_else(|_| "[]".to_string());
             let next_deck_json = serde_json::to_string(&deck).unwrap_or_else(|_| "[]".to_string());
 
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE arena_runs
                  SET status = ?1, draft_step = ?2, choices_json = ?3, deck_json = ?4, updated_at = ?5
-                 WHERE id = ?6;",
-                db_params![next_status, next_step, next_choices_json, next_deck_json, now, payload.run_id],
+                 WHERE id = ?6 AND account_id = ?7 AND status = 'drafting' AND draft_step = ?8;",
+                db_params![
+                    next_status,
+                    next_step,
+                    next_choices_json,
+                    next_deck_json,
+                    now,
+                    payload.run_id,
+                    account_id,
+                    draft_step
+                ],
             )?;
+            if updated != 1 {
+                return Ok(Err(ArenaError::InvalidState(
+                    "Draft round was already submitted.".to_string(),
+                )));
+            }
             let sql = format!("SELECT {ARENA_COLS} FROM arena_runs WHERE id = ?1;");
             let summary = tx.query_row(&sql, db_params![payload.run_id], row_to_arena_summary)?;
             tx.commit()?;
@@ -617,20 +700,23 @@ pub async fn abandon_arena_handler(
     let account = authenticate_bearer(&state, &headers).await?;
     let account_id = account.id;
     let now = unix_now_secs();
+    let day_key = today_daily_key();
+    let daily_cap = state.config.anticheat.daily_arena_reward_cap;
 
     let res: Result<Result<FinishArenaResponse, ArenaError>, _> = state
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
-            let row: Option<(String, String, i64)> = tx
+            tx.lock_account(account_id)?;
+            let row: Option<(String, String, i64, i64)> = tx
                 .query_row(
-                    "SELECT hero_class, status, wins
+                    "SELECT hero_class, status, wins, losses
                      FROM arena_runs WHERE id = ?1 AND account_id = ?2;",
                     db_params![payload.run_id, account_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
-            let Some((hero_class, status, wins)) = row else {
+            let Some((hero_class, status, wins, losses)) = row else {
                 return Ok(Err(ArenaError::RunNotFound));
             };
             if status == "completed" {
@@ -638,19 +724,35 @@ pub async fn abandon_arena_handler(
                     "Arena run is already completed.".to_string(),
                 )));
             }
-            let (bonus_gold, bonus_dust, packs) = if status == "drafting" {
-                (0, 0, 0)
-            } else {
-                arena_payout(wins)
-            };
-            tx.execute(
+            // Anti-farm rule: zero-match abandons (0W-0L) and mid-draft abandons yield 0 rewards.
+            let usage = load_daily_usage(&tx, account_id, &day_key)?;
+            let under_cap = daily_cap <= 0 || usage.arena_runs_rewarded < daily_cap;
+            let (bonus_gold, bonus_dust, packs) =
+                if status == "drafting" || (wins == 0 && losses == 0) || !under_cap {
+                    (0, 0, 0)
+                } else {
+                    arena_payout(wins)
+                };
+            let updated = tx.execute(
                 "UPDATE arena_runs
                  SET status = 'completed', choices_json = '[]',
                      reward_gold = ?1, reward_dust = ?2, reward_class_packs = ?3,
                      updated_at = ?4, finished_at = ?4
-                 WHERE id = ?5;",
-                db_params![bonus_gold, bonus_dust, packs, now, payload.run_id],
+                 WHERE id = ?5 AND account_id = ?6 AND status IN ('drafting', 'ready');",
+                db_params![
+                    bonus_gold,
+                    bonus_dust,
+                    packs,
+                    now,
+                    payload.run_id,
+                    account_id
+                ],
             )?;
+            if updated != 1 {
+                return Ok(Err(ArenaError::InvalidState(
+                    "Arena run is already completed.".to_string(),
+                )));
+            }
             if bonus_gold > 0 || bonus_dust > 0 {
                 tx.execute(
                     "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
@@ -659,6 +761,9 @@ pub async fn abandon_arena_handler(
             }
             if packs > 0 {
                 grant_class_pack_ticket(&tx, account_id, &hero_class, packs, now)?;
+            }
+            if under_cap && (bonus_gold > 0 || bonus_dust > 0 || packs > 0) {
+                add_daily_usage(&tx, account_id, &day_key, 0, 0, 0, 1, 0, now)?;
             }
             let (gold_balance, dust_balance): (i64, i64) = tx.query_row(
                 "SELECT gold, dust FROM accounts WHERE id = ?1;",
@@ -680,7 +785,10 @@ pub async fn abandon_arena_handler(
         .await;
 
     match res {
-        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Ok(resp)) => {
+            state.lobby.abandon_active_match(account_id);
+            Ok(Json(resp))
+        }
         Ok(Err(err)) => Err(err),
         Err(_) => Err(ArenaError::Internal),
     }

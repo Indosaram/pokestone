@@ -1,12 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
 import {
+  KNOWN_TRAINER_STORAGE_KEY,
   SESSION_TOKEN_STORAGE_KEY,
   STARTER_CLASS_OPTIONS,
+  UNACKED_KEY_ACCOUNT_STORAGE_KEY,
+  dismissUnackedKeyWarning,
   getAuthState,
   hydrateSession,
+  logoutTrainer,
   resetAuthStore,
 } from '../state/authStore';
+import { fetchDecks } from '../state/collectionApi';
 import { AuthPage } from './AuthPage';
 
 const MOCK_SECRET_KEY =
@@ -237,6 +243,179 @@ describe('AuthPage & authStore', () => {
     const expiredResult = await hydrateSession(expiredFetch as unknown as typeof fetch);
     expect(expiredResult).toBeNull();
     expect(getAuthState().status).toBe('unauthenticated');
+    expect(getAuthState().sessionExpired).toBe(true);
     expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('preserves session_token on transient 5xx/network errors and allows retry recovery', async () => {
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+
+    const outageFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJsonResponse(503, { error: 'unavailable', message: 'Cold start' }),
+      );
+    const outageResult = await hydrateSession(outageFetch as unknown as typeof fetch);
+    expect(outageResult).toBeNull();
+    expect(getAuthState().status).toBe('error');
+    // Crucial: token must NOT be deleted on 5xx
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBe(MOCK_SESSION_TOKEN);
+
+    const recoveryFetch = vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT));
+    const recovered = await hydrateSession(recoveryFetch as unknown as typeof fetch);
+    expect(recovered?.nickname).toBe('RedKanto');
+    expect(getAuthState().status).toBe('authenticated');
+  });
+
+  it('refreshes an already-authenticated session in the background without flipping to hydrating', async () => {
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    const initialFetch = vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT));
+    await hydrateSession(initialFetch as unknown as typeof fetch);
+    expect(getAuthState().status).toBe('authenticated');
+
+    const observedStatuses: string[] = [];
+    const slowRefreshFetch = vi.fn().mockImplementation(async () => {
+      observedStatuses.push(getAuthState().status);
+      return mockJsonResponse(200, { ...MOCK_ACCOUNT, gold: 250 });
+    });
+
+    const refreshed = await hydrateSession(slowRefreshFetch as unknown as typeof fetch);
+    expect(observedStatuses).toEqual(['authenticated']);
+    expect(refreshed?.gold).toBe(250);
+    expect(getAuthState().account?.gold).toBe(250);
+
+    // Transient 502 during background refresh must keep the trainer signed in
+    const blipFetch = vi
+      .fn()
+      .mockResolvedValueOnce(mockJsonResponse(502, { error: 'bad_gateway' }));
+    await hydrateSession(blipFetch as unknown as typeof fetch);
+    expect(getAuthState().status).toBe('authenticated');
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBe(MOCK_SESSION_TOKEN);
+  });
+
+  it('calls POST /api/auth/logout with Bearer token on logoutTrainer and syncs logout across tabs', async () => {
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    const authFetch = vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT));
+    await hydrateSession(authFetch as unknown as typeof fetch);
+
+    const logoutFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
+    logoutTrainer(logoutFetch as unknown as typeof fetch);
+
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(getAuthState().status).toBe('unauthenticated');
+    expect(logoutFetch).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${MOCK_SESSION_TOKEN}`,
+        }),
+      }),
+    );
+
+    // Multi-tab storage sync: another tab clearing the token signs out this tab immediately
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    await hydrateSession(
+      vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT)) as unknown as typeof fetch,
+    );
+    expect(getAuthState().status).toBe('authenticated');
+
+    window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: SESSION_TOKEN_STORAGE_KEY,
+        oldValue: MOCK_SESSION_TOKEN,
+        newValue: null,
+      }),
+    );
+    expect(getAuthState().status).toBe('unauthenticated');
+  });
+
+  it('triggers session expiry on mid-session 401 API responses and defaults returning trainers to Existing Trainer tab with password manager autocomplete', async () => {
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    await hydrateSession(
+      vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT)) as unknown as typeof fetch,
+    );
+    expect(window.localStorage.getItem(KNOWN_TRAINER_STORAGE_KEY)).toBe('1');
+
+    const unauthorizedFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJsonResponse(401, {
+          error: 'unauthorized',
+          message: 'Invalid or expired session token.',
+        }),
+      );
+
+    await expect(
+      fetchDecks(MOCK_SESSION_TOKEN, unauthorizedFetch as unknown as typeof fetch),
+    ).rejects.toThrow();
+    expect(getAuthState().status).toBe('unauthenticated');
+    expect(getAuthState().sessionExpired).toBe(true);
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
+
+    render(<AuthPage />);
+    expect(screen.getByTestId('login-form')).toBeTruthy();
+    const keyInput = screen.getByTestId('login-secret-key-input') as HTMLInputElement;
+    expect(keyInput.getAttribute('autocomplete')).toBe('current-password');
+  });
+
+  it('warns if the page reloads before acknowledging a one-time secret key and prevents accidental beforeunload', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      mockJsonResponse(201, {
+        secret_key: MOCK_SECRET_KEY,
+        session_token: MOCK_SESSION_TOKEN,
+        expires_at: 1735286400,
+        account: MOCK_ACCOUNT,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AuthPage />);
+    fireEvent.click(screen.getByTestId('onboarding-start-btn'));
+    fireEvent.click(screen.getByTestId('onboarding-next-btn'));
+    fireEvent.change(screen.getByTestId('nickname-input'), { target: { value: 'RedKanto' } });
+    fireEvent.click(screen.getByTestId('register-submit'));
+
+    await screen.findByTestId('issued-secret-key');
+    expect(window.localStorage.getItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY)).toBe(
+      MOCK_ACCOUNT.public_id,
+    );
+
+    // beforeunload must call preventDefault while the one-time key is unacknowledged
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Simulate reload before acknowledging -> hydrateSession surfaces unackedKeyWarning
+    const hydrated = await hydrateSession(
+      vi.fn().mockResolvedValueOnce(mockJsonResponse(200, MOCK_ACCOUNT)) as unknown as typeof fetch,
+    );
+    expect(hydrated?.public_id).toBe(MOCK_ACCOUNT.public_id);
+    expect(getAuthState().unackedKeyWarning).toBe(true);
+
+    dismissUnackedKeyWarning();
+    expect(getAuthState().unackedKeyWarning).toBe(false);
+    expect(window.localStorage.getItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY)).toBeNull();
+  });
+
+  it('shows a session-checking screen while hydrating and a retry screen on 503 instead of flashing AuthPage', async () => {
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+
+    let resolveMe!: (resp: Response) => void;
+    const pendingMe = new Promise<Response>((resolve) => {
+      resolveMe = resolve;
+    });
+    const fetchMock = vi.fn().mockReturnValueOnce(pendingMe);
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    expect(screen.getByTestId('auth-hydrating')).toBeTruthy();
+    expect(screen.queryByTestId('auth-page')).toBeNull();
+
+    resolveMe(mockJsonResponse(503, { error: 'unavailable', message: 'Starting up' }));
+    await screen.findByTestId('auth-hydration-error');
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBe(MOCK_SESSION_TOKEN);
+    expect(screen.getByTestId('auth-retry-btn')).toBeTruthy();
   });
 });

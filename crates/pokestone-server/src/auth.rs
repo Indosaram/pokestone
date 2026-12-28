@@ -8,13 +8,15 @@
 //! - Zero password reset, email recovery, or secret regeneration endpoints exist.
 
 use std::collections::{HashMap, VecDeque};
+use std::convert::Infallible;
 use std::fmt;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{
-    extract::State,
-    http::{header, HeaderMap, StatusCode},
+    extract::{connect_info::MockConnectInfo, ConnectInfo, FromRequestParts, State},
+    http::{header, request::Parts, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -63,10 +65,58 @@ impl Default for RateLimitConfig {
     }
 }
 
+const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
+const PRUNE_EVERY_OPS: u64 = 256;
+const PRUNE_MIN_BUCKETS: usize = 256;
+
+#[derive(Default)]
+struct RateLimiterState {
+    buckets: HashMap<String, (VecDeque<Instant>, Duration)>,
+    ops: u64,
+}
+
+impl RateLimiterState {
+    fn maybe_prune(&mut self, now: Instant) {
+        self.ops = self.ops.wrapping_add(1);
+        let should_prune = self.buckets.len() >= MAX_RATE_LIMIT_BUCKETS
+            || (self.buckets.len() >= PRUNE_MIN_BUCKETS && self.ops % PRUNE_EVERY_OPS == 0);
+        if should_prune {
+            self.prune_expired(now);
+        }
+    }
+
+    fn prune_expired(&mut self, now: Instant) {
+        self.buckets.retain(|_, (queue, window)| {
+            while let Some(&oldest) = queue.front() {
+                if now.saturating_duration_since(oldest) >= *window {
+                    queue.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !queue.is_empty()
+        });
+
+        // Hard memory cap against high-cardinality flood attacks: evict oldest active buckets.
+        if self.buckets.len() > MAX_RATE_LIMIT_BUCKETS {
+            let mut by_latest: Vec<(String, Instant)> = self
+                .buckets
+                .iter()
+                .filter_map(|(k, (q, _))| q.back().copied().map(|ts| (k.clone(), ts)))
+                .collect();
+            by_latest.sort_by_key(|(_, ts)| *ts);
+            let remove_count = self.buckets.len() - (MAX_RATE_LIMIT_BUCKETS / 2);
+            for (key, _) in by_latest.into_iter().take(remove_count) {
+                self.buckets.remove(&key);
+            }
+        }
+    }
+}
+
 /// Thread-safe in-memory sliding-window rate limiter keyed by IP and account `public_id`.
 #[derive(Clone, Default)]
 pub struct SlidingWindowRateLimiter {
-    buckets: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+    state: Arc<Mutex<RateLimiterState>>,
 }
 
 impl SlidingWindowRateLimiter {
@@ -106,12 +156,13 @@ impl SlidingWindowRateLimiter {
         if max_requests == 0 {
             return Err(window);
         }
-        let mut buckets = match self.buckets.lock() {
+        let mut guard = match self.state.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
+        guard.maybe_prune(now);
         let should_remove = {
-            let Some(queue) = buckets.get_mut(key) else {
+            let Some((queue, _)) = guard.buckets.get_mut(key) else {
                 return Ok(());
             };
             while let Some(&oldest) = queue.front() {
@@ -131,7 +182,7 @@ impl SlidingWindowRateLimiter {
             queue.is_empty()
         };
         if should_remove {
-            buckets.remove(key);
+            guard.buckets.remove(key);
         }
         Ok(())
     }
@@ -146,11 +197,16 @@ impl SlidingWindowRateLimiter {
         if max_requests == 0 {
             return Err(window);
         }
-        let mut buckets = match self.buckets.lock() {
+        let mut guard = match self.state.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let queue = buckets.entry(key.to_string()).or_default();
+        guard.maybe_prune(now);
+        let (queue, stored_window) = guard
+            .buckets
+            .entry(key.to_string())
+            .or_insert_with(|| (VecDeque::new(), window));
+        *stored_window = window;
         while let Some(&oldest) = queue.front() {
             if now.saturating_duration_since(oldest) >= window {
                 queue.pop_front();
@@ -167,6 +223,47 @@ impl SlidingWindowRateLimiter {
         }
         queue.push_back(now);
         Ok(())
+    }
+
+    /// Explicitly prunes expired buckets at `now` (primarily for deterministic testing).
+    pub fn prune_expired_at(&self, now: Instant) {
+        let mut guard = match self.state.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.prune_expired(now);
+    }
+
+    #[cfg(test)]
+    fn bucket_count(&self) -> usize {
+        let guard = match self.state.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.buckets.len()
+    }
+}
+
+/// Optional peer socket address extractor that succeeds both when `ConnectInfo<SocketAddr>`
+/// is provided (production server) and in `oneshot` unit tests where it is absent.
+#[derive(Debug, Clone, Copy)]
+pub struct OptionalConnectInfo(pub Option<SocketAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for OptionalConnectInfo {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let addr = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ci| ci.0)
+            .or_else(|| {
+                parts
+                    .extensions
+                    .get::<MockConnectInfo<SocketAddr>>()
+                    .map(|ci| ci.0)
+            });
+        Ok(Self(addr))
     }
 }
 
@@ -192,6 +289,10 @@ pub struct AccountSummary {
     pub equipped_title: String,
     #[serde(default)]
     pub equipped_card_back: String,
+    #[serde(default)]
+    pub equipped_partner_dex_id: u16,
+    #[serde(default)]
+    pub equipped_partner_shiny: bool,
     pub created_at: i64,
 }
 
@@ -200,6 +301,10 @@ pub struct AccountSummary {
 pub struct RegisterRequest {
     pub nickname: String,
     pub starter_class: String,
+    #[serde(default)]
+    pub pow_challenge: Option<String>,
+    #[serde(default)]
+    pub pow_nonce: Option<String>,
 }
 
 /// Response payload for `POST /api/auth/register`.
@@ -310,6 +415,15 @@ impl AuthError {
         }
     }
 
+    fn forbidden(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code,
+            message: message.into(),
+            retry_after_secs: None,
+        }
+    }
+
     fn too_many_requests() -> Self {
         Self {
             status: StatusCode::TOO_MANY_REQUESTS,
@@ -388,20 +502,18 @@ pub fn validate_nickname(raw: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-/// Parses `pkst_<public_id_12>_<secret_64hex>` strictly into `(public_id, secret_bytes)`.
-pub fn parse_secret_key(raw: &str) -> Option<(&str, [u8; 32])> {
-    let rest = raw.strip_prefix("pkst_")?;
+/// Parses `pkst_<public_id_12>_<secret_64hex>` into `(normalized_public_id, secret_bytes)`.
+/// Leading/trailing whitespace is trimmed and hex digits are accepted case-insensitively.
+pub fn parse_secret_key(raw: &str) -> Option<(String, [u8; 32])> {
+    let trimmed = raw.trim();
+    let rest = trimmed.strip_prefix("pkst_")?;
     let mut parts = rest.split('_');
     let public_id = parts.next()?;
     let secret_hex = parts.next()?;
     if parts.next().is_some() {
         return None;
     }
-    if public_id.len() != 12
-        || !public_id
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if public_id.len() != 12 || !public_id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     if secret_hex.len() != 64 || !secret_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -409,7 +521,7 @@ pub fn parse_secret_key(raw: &str) -> Option<(&str, [u8; 32])> {
     }
     let decoded = hex::decode(secret_hex).ok()?;
     let secret_bytes: [u8; 32] = decoded.try_into().ok()?;
-    Some((public_id, secret_bytes))
+    Some((public_id.to_ascii_lowercase(), secret_bytes))
 }
 
 /// Computes the domain-separated salted SHA-256 hash of a 256-bit secret.
@@ -445,24 +557,72 @@ fn hash_session_token(token: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn extract_client_ip(headers: &HeaderMap) -> String {
-    if let Some(xff) = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return xff.to_string();
+fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 0b0100_0000;
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || is_cgnat
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(IpAddr::V4(mapped));
+            }
+            let seg0 = v6.segments()[0];
+            let is_ula = (seg0 & 0xfe00) == 0xfc00;
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            v6.is_loopback() || v6.is_unspecified() || is_ula || is_link_local
+        }
     }
+}
+
+/// Extracts the client IP safely against `X-Forwarded-For` spoofing:
+/// - If the TCP peer IP is public (direct connection), trust the TCP peer and ignore proxy headers.
+/// - Behind a reverse proxy (private/loopback peer or test requests without ConnectInfo),
+///   inspect `X-Forwarded-For` from right to left, skipping internal proxy hops so a client-spoofed
+///   leftmost entry cannot bypass IP rate limiting.
+pub(crate) fn extract_client_ip(headers: &HeaderMap, peer_addr: Option<SocketAddr>) -> String {
+    if let Some(addr) = peer_addr {
+        if !is_non_public_ip(addr.ip()) {
+            return addr.ip().to_string();
+        }
+    }
+
+    if let Some(xff_raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        let mut rightmost_valid: Option<IpAddr> = None;
+        for part in xff_raw.rsplit(',').map(str::trim) {
+            if let Ok(ip) = part.parse::<IpAddr>() {
+                if rightmost_valid.is_none() {
+                    rightmost_valid = Some(ip);
+                }
+                if !is_non_public_ip(ip) {
+                    return ip.to_string();
+                }
+            }
+        }
+        if let Some(ip) = rightmost_valid {
+            return ip.to_string();
+        }
+    }
+
     if let Some(real_ip) = headers
         .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<IpAddr>().ok())
     {
         return real_ip.to_string();
     }
+
+    if let Some(addr) = peer_addr {
+        return addr.ip().to_string();
+    }
+
     "local".to_string()
 }
 
@@ -479,10 +639,11 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// `POST /api/auth/register`
 pub async fn register_handler(
     State(state): State<AppState>,
+    OptionalConnectInfo(peer_addr): OptionalConnectInfo,
     headers: HeaderMap,
     Json(payload): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<RegisterResponse>), AuthError> {
-    let client_ip = extract_client_ip(&headers);
+    let client_ip = extract_client_ip(&headers, peer_addr);
     let rate_key = format!("register:{client_ip}");
     let window = Duration::from_secs(state.config.rate_limit.register_window_secs);
     if let Err(retry_after) =
@@ -506,6 +667,24 @@ pub async fn register_handler(
             "Starter class must be one of the 9 playable Pokemon classes.",
         )
     })?;
+
+    if state.config.anticheat.register_pow_bits > 0 {
+        let valid_pow = match (payload.pow_challenge.as_deref(), payload.pow_nonce.as_deref()) {
+            (Some(challenge), Some(nonce)) => crate::anticheat::verify_pow_solution(
+                &state.config.anticheat.hmac_secret,
+                state.config.anticheat.register_pow_bits,
+                challenge,
+                nonce,
+            ),
+            _ => false,
+        };
+        if !valid_pow {
+            return Err(AuthError::bad_request(
+                "invalid_pow_challenge",
+                "Valid registration Proof-of-Work challenge solution is required.",
+            ));
+        }
+    }
 
     if let Err(retry_after) = state.rate_limiter.try_acquire(
         &rate_key,
@@ -559,12 +738,18 @@ pub async fn register_handler(
                 |r| r.get(0),
             )?;
             tx.execute(
+                "DELETE FROM sessions WHERE expires_at <= ?1;",
+                db_params![now],
+            )?;
+            tx.execute(
                 "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4);",
                 db_params![session_token_hash, account_id, expires_at, now],
             )?;
             tx.commit()?;
 
+            let default_partner_dex =
+                crate::cosmetics::default_partner_dex_for_starter_slug(&starter_class_db);
             Ok(AccountSummary {
                 id: account_id,
                 public_id: public_id_db,
@@ -579,6 +764,8 @@ pub async fn register_handler(
                 ranked_losses: 0,
                 equipped_title: String::new(),
                 equipped_card_back: "classic".to_string(),
+                equipped_partner_dex_id: default_partner_dex,
+                equipped_partner_shiny: false,
                 created_at: now,
             })
         })
@@ -601,10 +788,11 @@ pub async fn register_handler(
 /// `POST /api/auth/login`
 pub async fn login_handler(
     State(state): State<AppState>,
+    OptionalConnectInfo(peer_addr): OptionalConnectInfo,
     headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
 ) -> Result<(StatusCode, Json<LoginResponse>), AuthError> {
-    let client_ip = extract_client_ip(&headers);
+    let client_ip = extract_client_ip(&headers, peer_addr);
     let window = Duration::from_secs(state.config.rate_limit.window_secs);
     if !state.rate_limiter.check_and_record(
         &format!("login:ip:{client_ip}"),
@@ -625,7 +813,7 @@ pub async fn login_handler(
         return Err(AuthError::too_many_requests());
     }
 
-    let public_id_owned = public_id.to_string();
+    let public_id_owned = public_id;
     let record = state
         .db
         .call(move |conn| {
@@ -633,17 +821,23 @@ pub async fn login_handler(
                 "SELECT id, public_id, nickname, starter_class, salt, secret_hash,
                         gold, welcome_packs_remaining, pity_counter, created_at,
                         dust, ranked_rp, ranked_wins, ranked_losses,
-                        equipped_title, equipped_card_back
+                        equipped_title, equipped_card_back,
+                        equipped_partner_dex_id, equipped_partner_shiny
                  FROM accounts
                  WHERE public_id = ?1;",
                 db_params![public_id_owned],
                 |row| {
+                    let starter_class: String = row.get(3)?;
+                    let stored_partner_dex: i64 = row.get(16)?;
+                    let stored_partner_shiny: i64 = row.get(17)?;
+                    let equipped_partner_dex_id =
+                        crate::cosmetics::resolve_partner_dex(stored_partner_dex, &starter_class);
                     Ok((
                         AccountSummary {
                             id: row.get(0)?,
                             public_id: row.get(1)?,
                             nickname: row.get(2)?,
-                            starter_class: row.get(3)?,
+                            starter_class,
                             gold: row.get(6)?,
                             dust: row.get(10)?,
                             welcome_packs_remaining: row.get(7)?,
@@ -653,6 +847,8 @@ pub async fn login_handler(
                             ranked_losses: row.get(13)?,
                             equipped_title: row.get(14)?,
                             equipped_card_back: row.get(15)?,
+                            equipped_partner_dex_id,
+                            equipped_partner_shiny: stored_partner_shiny != 0,
                             created_at: row.get(9)?,
                         },
                         row.get::<String>(4)?,
@@ -680,6 +876,14 @@ pub async fn login_handler(
         return Err(AuthError::unauthorized("Invalid secret key."));
     }
 
+    let trust_state = crate::anticheat::get_account_trust_state(&state.db, account.id).await;
+    if trust_state == crate::anticheat::TRUST_BANNED {
+        return Err(AuthError::forbidden(
+            "account_suspended",
+            "This trainer account has been suspended for fair-play violations.",
+        ));
+    }
+
     let (session_token, session_token_hash) = generate_session_token();
     let now = unix_now_secs();
     let expires_at = now + state.config.session_ttl_secs as i64;
@@ -688,6 +892,10 @@ pub async fn login_handler(
     state
         .db
         .call(move |conn| {
+            conn.execute(
+                "DELETE FROM sessions WHERE expires_at <= ?1;",
+                db_params![now],
+            )?;
             conn.execute(
                 "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4);",
@@ -710,8 +918,8 @@ pub async fn login_handler(
     ))
 }
 
-/// Validates a raw session token (used by both HTTP Bearer auth and WS auth handshake)
-/// and returns the authenticated `AccountSummary`.
+/// Validates a raw session token (used by both HTTP Bearer auth and WS auth handshake),
+/// slides its expiry forward when active, and returns the authenticated `AccountSummary`.
 pub async fn authenticate_session_token(
     state: &AppState,
     token: &str,
@@ -722,42 +930,82 @@ pub async fn authenticate_session_token(
     }
     let token_hash = hash_session_token(token);
     let now = unix_now_secs();
+    let ttl = state.config.session_ttl_secs as i64;
+    let target_expires_at = now + ttl;
+    // Slide session expiry forward at most once per 24 hours (or half TTL for short test TTLs)
+    // so active trainers stay signed in without adding a write on every request.
+    let refresh_interval = (ttl / 2).min(60 * 60 * 24).max(1);
 
     let account = state
         .db
         .call(move |conn| {
-            conn.query_row(
-                "SELECT a.id, a.public_id, a.nickname, a.starter_class,
-                        a.gold, a.welcome_packs_remaining, a.pity_counter, a.created_at,
-                        a.dust, a.ranked_rp, a.ranked_wins, a.ranked_losses,
-                        a.equipped_title, a.equipped_card_back
-                 FROM sessions s
-                 INNER JOIN accounts a ON a.id = s.account_id
-                 WHERE s.token_hash = ?1 AND s.expires_at > ?2;",
-                db_params![token_hash, now],
-                |row| {
-                    Ok(AccountSummary {
-                        id: row.get(0)?,
-                        public_id: row.get(1)?,
-                        nickname: row.get(2)?,
-                        starter_class: row.get(3)?,
-                        gold: row.get(4)?,
-                        dust: row.get(8)?,
-                        welcome_packs_remaining: row.get(5)?,
-                        pity_counter: row.get(6)?,
-                        ranked_rp: row.get(9)?,
-                        ranked_wins: row.get(10)?,
-                        ranked_losses: row.get(11)?,
-                        equipped_title: row.get(12)?,
-                        equipped_card_back: row.get(13)?,
-                        created_at: row.get(7)?,
-                    })
-                },
-            )
-            .optional()
+            let row = conn
+                .query_row(
+                    "SELECT a.id, a.public_id, a.nickname, a.starter_class,
+                            a.gold, a.welcome_packs_remaining, a.pity_counter, a.created_at,
+                            a.dust, a.ranked_rp, a.ranked_wins, a.ranked_losses,
+                            a.equipped_title, a.equipped_card_back,
+                            a.equipped_partner_dex_id, a.equipped_partner_shiny, s.expires_at,
+                            COALESCE(tr.trust_state, 'clean')
+                     FROM sessions s
+                     INNER JOIN accounts a ON a.id = s.account_id
+                     LEFT JOIN account_trust tr ON tr.account_id = a.id
+                     WHERE s.token_hash = ?1 AND s.expires_at > ?2;",
+                    db_params![token_hash, now],
+                    |row| {
+                        let starter_class: String = row.get(3)?;
+                        let stored_partner_dex: i64 = row.get(14)?;
+                        let stored_partner_shiny: i64 = row.get(15)?;
+                        let equipped_partner_dex_id = crate::cosmetics::resolve_partner_dex(
+                            stored_partner_dex,
+                            &starter_class,
+                        );
+                        Ok((
+                            AccountSummary {
+                                id: row.get(0)?,
+                                public_id: row.get(1)?,
+                                nickname: row.get(2)?,
+                                starter_class,
+                                gold: row.get(4)?,
+                                dust: row.get(8)?,
+                                welcome_packs_remaining: row.get(5)?,
+                                pity_counter: row.get(6)?,
+                                ranked_rp: row.get(9)?,
+                                ranked_wins: row.get(10)?,
+                                ranked_losses: row.get(11)?,
+                                equipped_title: row.get(12)?,
+                                equipped_card_back: row.get(13)?,
+                                equipped_partner_dex_id,
+                                equipped_partner_shiny: stored_partner_shiny != 0,
+                                created_at: row.get(7)?,
+                            },
+                            row.get::<i64>(16)?,
+                            row.get::<String>(17)?,
+                        ))
+                    },
+                )
+                .optional()?;
+
+            if let Some((account, current_expires_at, trust_state)) = row {
+                if trust_state == crate::anticheat::TRUST_BANNED {
+                    return Ok(Err(AuthError::forbidden(
+                        "account_suspended",
+                        "This trainer account has been suspended for fair-play violations.",
+                    )));
+                }
+                if target_expires_at - current_expires_at >= refresh_interval {
+                    let _ = conn.execute(
+                        "UPDATE sessions SET expires_at = ?1 WHERE token_hash = ?2;",
+                        db_params![target_expires_at, token_hash],
+                    );
+                }
+                Ok(Ok(Some(account)))
+            } else {
+                Ok(Ok(None))
+            }
         })
         .await
-        .map_err(|_| AuthError::internal())?;
+        .map_err(|_| AuthError::internal())??;
 
     account.ok_or_else(|| AuthError::unauthorized("Invalid or expired session token."))
 }
@@ -779,6 +1027,31 @@ pub async fn me_handler(
 ) -> Result<Json<AccountSummary>, AuthError> {
     let account = authenticate_bearer(&state, &headers).await?;
     Ok(Json(account))
+}
+
+/// `POST /api/auth/logout` — revokes the caller's session token server-side and prunes expired rows.
+pub async fn logout_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AuthError> {
+    let token = extract_bearer_token(&headers)
+        .ok_or_else(|| AuthError::unauthorized("Missing or invalid Bearer token."))?;
+    let token_hash = hash_session_token(token);
+    let now = unix_now_secs();
+
+    state
+        .db
+        .call(move |conn| {
+            conn.execute(
+                "DELETE FROM sessions WHERE token_hash = ?1 OR expires_at <= ?2;",
+                db_params![token_hash, now],
+            )?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| AuthError::internal())?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -821,5 +1094,62 @@ mod tests {
             format_register_cooldown_message(45),
             "You can start as a new trainer again in 45s."
         );
+    }
+
+    #[test]
+    fn rate_limiter_prunes_expired_buckets_to_prevent_unbounded_growth() {
+        let limiter = SlidingWindowRateLimiter::new();
+        let window = Duration::from_secs(60);
+        let t0 = Instant::now();
+
+        for i in 0..50 {
+            assert!(limiter
+                .try_acquire_at(&format!("login:ip:203.0.113.{i}"), 5, window, t0)
+                .is_ok());
+        }
+        assert_eq!(limiter.bucket_count(), 50);
+
+        limiter.prune_expired_at(t0 + Duration::from_secs(61));
+        assert_eq!(limiter.bucket_count(), 0);
+    }
+
+    #[test]
+    fn extract_client_ip_resists_xff_spoofing_and_prefers_public_peer() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            header::HeaderValue::from_static("1.2.3.4, 203.0.113.9, 10.0.0.5"),
+        );
+
+        // Behind private proxy peer: skip internal 10.0.0.5, pick rightmost public 203.0.113.9 (not spoofed 1.2.3.4)
+        let proxy_peer: SocketAddr = "10.0.0.2:443".parse().unwrap();
+        assert_eq!(extract_client_ip(&headers, Some(proxy_peer)), "203.0.113.9");
+        assert_eq!(extract_client_ip(&headers, None), "203.0.113.9");
+
+        // Direct connection from public peer: ignore spoofed X-Forwarded-For completely
+        let public_peer: SocketAddr = "198.51.100.44:51234".parse().unwrap();
+        assert_eq!(
+            extract_client_ip(&headers, Some(public_peer)),
+            "198.51.100.44"
+        );
+
+        // No proxy headers, loopback peer -> falls back to peer IP
+        let empty = HeaderMap::new();
+        let loopback_peer: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        assert_eq!(extract_client_ip(&empty, Some(loopback_peer)), "127.0.0.1");
+        assert_eq!(extract_client_ip(&empty, None), "local");
+    }
+
+    #[test]
+    fn parse_secret_key_trims_whitespace_and_normalizes_hex_case() {
+        let raw = format!(
+            "  pkst_A1B2C3D4E5F6_{} \n",
+            "0123456789ABCDEF".repeat(4)
+        );
+        let (public_id, secret) = parse_secret_key(&raw).expect("valid key");
+        assert_eq!(public_id, "a1b2c3d4e5f6");
+        assert_eq!(secret.len(), 32);
+        assert_eq!(secret[0], 0x01);
+        assert_eq!(secret[7], 0xef);
     }
 }

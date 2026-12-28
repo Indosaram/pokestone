@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Pokestone Contributors
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+version = 1
+
+# Source code, tests, scripts, build/deploy configs, and package manifests
+[[annotations]]
+path = [
+    "crates/**/*.rs",
+    "crates/**/*.sql",
+    "crates/**/Cargo.toml",
+    "Cargo.toml",
+    "apps/web/src/**",
+    "apps/web/e2e/**",
+    "apps/web/scripts/**",
+    "apps/web/index.html",
+    "apps/web/package.json",
+    "apps/web/tsconfig.json",
+    "apps/web/vite.config.ts",
+    "apps/web/vitest.config.ts",
+    "apps/web/playwright.config.ts",
+    "package.json",
+    "scripts/**",
+    ".github/**",
+    "Dockerfile",
+    "render.yaml",
+]
+SPDX-FileCopyrightText = "2026 Pokestone Contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Documentation (Markdown files)
+[[annotations]]
+path = [
+    "*.md",
+    "**/*.md",
+]
+SPDX-FileCopyrightText = "2026 Pokestone Contributors"
+SPDX-License-Identifier = "CC-BY-NC-SA-4.0"
+
+# Project visual assets (to the extent licensable and applicable)
+[[annotations]]
+path = [
+    "apps/web/public/boards/**",
+    "apps/web/public/scenes/**",
+    "apps/web/public/ui/**",
+]
+SPDX-FileCopyrightText = "2026 Pokestone Contributors"
+SPDX-License-Identifier = "CC-BY-NC-SA-4.0"
+
+# Bundled Google Draco 3D mesh decoder (via Three.js / google/draco)
+[[annotations]]
+path = [
+    "apps/web/public/draco/**",
+]
+SPDX-FileCopyrightText = "The Draco Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Lockfiles and ignore files of insignificant originality
+[[annotations]]
+path = [
+    ".gitignore",
+    "**/.gitignore",
+    ".dockerignore",
+    "**/.dockerignore",
+    "Cargo.lock",
+    "apps/web/bun.lock",
+]
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "CC0-1.0"

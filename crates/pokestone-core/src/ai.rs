@@ -110,6 +110,13 @@ pub fn choose_mulligan(engine: &GameEngine, player_id: PlayerId) -> GameAction {
 fn is_reactive_mulligan_effect(effect: &CardEffect) -> bool {
     match effect {
         CardEffect::DestroyTargetMinion
+        | CardEffect::DestroyDamagedMinion
+        | CardEffect::DestroyMinionWithMinAttack { .. }
+        | CardEffect::DestroyAllMinions
+        | CardEffect::DamageByArmor
+        | CardEffect::BounceToHand
+        | CardEffect::ReduceAttack { .. }
+        | CardEffect::EvolveMinion { .. }
         | CardEffect::SilenceTarget
         | CardEffect::RestoreHealth { .. }
         | CardEffect::RestoreHeroHealth { .. }
@@ -122,6 +129,84 @@ fn is_reactive_mulligan_effect(effect: &CardEffect) -> bool {
         CardEffect::Compound(list) => list.iter().any(is_reactive_mulligan_effect),
         _ => false,
     }
+}
+
+/// Ranked legal action candidate produced by [`rank_actions`] for deterministic replay auditing.
+#[derive(Debug, Clone)]
+pub struct RankedActionCandidate {
+    pub action: GameAction,
+    pub score: f64,
+    pub is_lethal: bool,
+}
+
+/// Evaluates all deduplicated legal actions (and beneficial Type Burst variants) sorted
+/// descending by tactical AI score. Used by server-side anti-cheat replay analysis.
+pub fn rank_actions(engine: &GameEngine, player_id: PlayerId) -> Vec<RankedActionCandidate> {
+    if engine.state.phase != GamePhase::Main {
+        return Vec::new();
+    }
+
+    let valid_actions = engine.compute_valid_actions(player_id);
+    if valid_actions.is_empty() {
+        return Vec::new();
+    }
+
+    if engine.state.pending_discover.is_some() {
+        let best = choose_discover_action(engine, player_id, &valid_actions);
+        let mut ranked: Vec<RankedActionCandidate> = valid_actions
+            .into_iter()
+            .map(|va| {
+                let is_best = va.action == best;
+                RankedActionCandidate {
+                    action: va.action,
+                    score: if is_best { 10.0 } else { 0.0 },
+                    is_lethal: false,
+                }
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
+        return ranked;
+    }
+
+    let candidates = deduplicate_valid_actions(&valid_actions);
+    let lethal_action = find_lethal_action(engine, player_id, &candidates);
+    let mut ranked = Vec::with_capacity(candidates.len() * 2);
+
+    for va in &candidates {
+        let base_is_lethal = lethal_action.as_ref() == Some(&va.action);
+        let base_score = if base_is_lethal {
+            10_000.0
+        } else {
+            score_action(engine, player_id, &va.action, false)
+        };
+        ranked.push(RankedActionCandidate {
+            action: va.action.clone(),
+            score: base_score,
+            is_lethal: base_is_lethal,
+        });
+
+        if va.can_apply_type_effectiveness {
+            let burst_action = with_type_effectiveness(&va.action, true);
+            let burst_is_lethal = lethal_action.as_ref() == Some(&burst_action);
+            if burst_is_lethal {
+                ranked.push(RankedActionCandidate {
+                    action: burst_action,
+                    score: 10_000.0,
+                    is_lethal: true,
+                });
+            } else if let Some(burst_score) = score_type_burst_variant(engine, player_id, &va.action)
+            {
+                ranked.push(RankedActionCandidate {
+                    action: burst_action,
+                    score: burst_score,
+                    is_lethal: false,
+                });
+            }
+        }
+    }
+
+    ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
+    ranked
 }
 
 /// Chooses the best deterministic tactical action for `player_id` strictly from
@@ -320,11 +405,22 @@ fn choose_discover_action(
                                 amount as f64 * 0.8
                             }
                         }
-                        CardEffect::DestroyTargetMinion => {
-                            if opp.board.is_empty() { 2.0 } else { 6.0 }
+                        CardEffect::DestroyTargetMinion
+                        | CardEffect::DestroyDamagedMinion
+                        | CardEffect::DestroyMinionWithMinAttack { .. }
+                        | CardEffect::BounceToHand => {
+                            if opp.board.is_empty() { 2.0 } else { 5.5 }
+                        }
+                        CardEffect::DestroyAllMinions => {
+                            if opp_wide { 7.0 } else { 2.5 }
                         }
                         CardEffect::DealDamage { amount, .. }
+                        | CardEffect::DealDamageToMinion { amount, .. }
                         | CardEffect::DealDamageToEnemyHero { amount } => amount as f64 * 1.1,
+                        CardEffect::DamageByArmor => (me.hero.armor as f64).max(2.0) * 1.1,
+                        CardEffect::EvolveMinion { .. } => {
+                            if me.board.is_empty() { 2.0 } else { 4.5 }
+                        }
                         CardEffect::RestoreHealth { amount }
                         | CardEffect::RestoreHeroHealth { amount }
                         | CardEffect::RestoreAllFriendly { amount } => {
@@ -789,6 +885,13 @@ fn find_lethal_action(
                                     .map(|m| m.entity_id == taunt.entity_id)
                                     .unwrap_or(false))
                     }
+                    CardEffect::DestroyDamagedMinion => {
+                        taunt.health < taunt.max_health && *target == Some(taunt_ref)
+                    }
+                    CardEffect::DestroyMinionWithMinAttack { min_attack } => {
+                        taunt.attack >= min_attack && *target == Some(taunt_ref)
+                    }
+                    CardEffect::BounceToHand => *target == Some(taunt_ref),
                     CardEffect::SilenceTarget => {
                         *target == Some(taunt_ref)
                             || (target.is_none()
@@ -1365,7 +1468,7 @@ fn answered_ability_value(
         .filter(|m| !m.silenced)
         .filter_map(|m| engine.card_trigger(&m.card_id))
         .filter(|trigger| match trigger.on {
-            TriggerEvent::YouCastSpell => def.kind == CardKind::Spell,
+            TriggerEvent::YouCastSpell => matches!(def.kind, CardKind::Spell | CardKind::Secret),
             TriggerEvent::YouPlay(kind) => {
                 def.kind == CardKind::Minion && def.pokemon_type == kind
             }
@@ -1595,7 +1698,11 @@ fn score_card_effect(
     };
 
     match effect {
-        CardEffect::Vanilla | CardEffect::Secret { .. } => 0.0,
+        CardEffect::Vanilla
+        | CardEffect::Secret { .. }
+        | CardEffect::CounterSpell
+        | CardEffect::ExplosiveTrap { .. }
+        | CardEffect::RedirectAttack => 0.0,
         CardEffect::DealDamage { amount, freeze } => {
             let tgt = target.unwrap_or(TargetRef::Hero(opp_id));
             let mut s = score_damage_target(
@@ -1611,6 +1718,65 @@ fn score_card_effect(
                 s += 1.5;
             }
             s
+        }
+        CardEffect::DealDamageToMinion {
+            amount,
+            undamaged_only,
+            draw_if_killed,
+        } => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -10.0 } else { 0.0 };
+            };
+            let Some(m) = opp.board.iter().find(|m| m.entity_id == eid) else {
+                return -200.0;
+            };
+            if *undamaged_only && m.health < m.max_health {
+                return -20.0;
+            }
+            let mut s = score_damage_target(
+                engine,
+                player_id,
+                def.pokemon_type,
+                *amount,
+                spell_dmg,
+                TargetRef::Minion(eid),
+                apply_type_eff,
+            );
+            if *draw_if_killed {
+                let dmg = resolve_damage_for_target(
+                    &engine.state,
+                    Some(player_id),
+                    TargetRef::Minion(eid),
+                    *amount,
+                    spell_dmg,
+                    def.pokemon_type,
+                    apply_type_eff,
+                    false,
+                )
+                .raw_damage;
+                if !m.divine_shield && dmg >= m.health && me.hand.len() < MAX_HAND_SIZE {
+                    s += 3.8;
+                }
+            }
+            s
+        }
+        CardEffect::DamageByArmor => {
+            let base = me.hero.armor as i32;
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -10.0 } else { 0.0 };
+            };
+            if base + spell_dmg <= 0 {
+                return if is_spell { -8.0 } else { 0.0 };
+            }
+            score_damage_target(
+                engine,
+                player_id,
+                def.pokemon_type,
+                base,
+                spell_dmg,
+                TargetRef::Minion(eid),
+                apply_type_eff,
+            )
         }
         CardEffect::DealDamageToEnemyHero { amount } => {
             (*amount + spell_dmg).max(0) as f64 * 1.9
@@ -1847,7 +2013,107 @@ fn score_card_effect(
                 None => -20.0,
             }
         }
+        CardEffect::DestroyDamagedMinion => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -10.0 } else { 0.0 };
+            };
+            match opp
+                .board
+                .iter()
+                .find(|m| m.entity_id == eid && m.health < m.max_health)
+            {
+                Some(m) => minion_threat_value(m) + 2.0,
+                None => -20.0,
+            }
+        }
+        CardEffect::DestroyMinionWithMinAttack { min_attack } => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -10.0 } else { 0.0 };
+            };
+            match opp
+                .board
+                .iter()
+                .find(|m| m.entity_id == eid && m.attack >= *min_attack)
+            {
+                Some(m) => minion_threat_value(m) + 2.5,
+                None => -20.0,
+            }
+        }
+        CardEffect::DestroyAllMinions => {
+            if opp.board.is_empty() {
+                return if is_spell { -12.0 } else { 0.0 };
+            }
+            let opp_val: f64 = opp.board.iter().map(minion_threat_value).sum();
+            let my_val: f64 = me.board.iter().map(minion_threat_value).sum();
+            opp_val - my_val * 1.15
+        }
+        CardEffect::BounceToHand => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -10.0 } else { 0.0 };
+            };
+            let Some(m) = opp.board.iter().find(|m| m.entity_id == eid) else {
+                return -25.0;
+            };
+            let base_cost = engine.card_def(&m.card_id).map_or(2, |d| d.cost) as f64;
+            let full_hand_bonus = if opp.hand.len() >= MAX_HAND_SIZE { 4.5 } else { 0.0 };
+            minion_threat_value(m) * 0.75 + base_cost * 0.8 + full_hand_bonus
+        }
+        CardEffect::ReduceAttack { amount } => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -8.0 } else { 0.0 };
+            };
+            let Some(m) = opp.board.iter().find(|m| m.entity_id == eid) else {
+                return -25.0;
+            };
+            let effective = m.attack.min(*amount).max(0);
+            if effective == 0 {
+                if is_spell { -6.0 } else { 0.0 }
+            } else {
+                effective as f64 * 1.9
+            }
+        }
         CardEffect::EquipWeapon { attack, durability } => *attack as f64 * *durability as f64 * 0.9,
+        CardEffect::UpgradeWeapon {
+            attack,
+            durability,
+            fallback_attack,
+            fallback_durability,
+        } => {
+            if let Some(w) = &me.hero.weapon {
+                let new_val = (w.attack + *attack) as f64 * (w.durability + *durability) as f64;
+                let old_val = w.attack as f64 * w.durability as f64;
+                (new_val - old_val) * 0.85
+            } else {
+                *fallback_attack as f64 * *fallback_durability as f64 * 0.9
+            }
+        }
+        CardEffect::EvolveMinion {
+            fallback_attack,
+            fallback_health,
+            fallback_draw,
+        } => {
+            let Some(TargetRef::Minion(eid)) = target else {
+                return if is_spell { -8.0 } else { 0.0 };
+            };
+            let Some(m) = me.board.iter().find(|m| m.entity_id == eid) else {
+                return -25.0;
+            };
+            let base_dex = engine.card_def(&m.card_id).map(|d| d.dex_id);
+            let can_evolve = base_dex.is_some_and(|dex| {
+                CardDatabase::standard_core().collectible_cards().any(|c| {
+                    c.def.kind == CardKind::Minion
+                        && crate::mechanics::evolves_from(c.def.dex_id) == Some(dex)
+                })
+            });
+            if can_evolve {
+                let heal_val = (m.max_health - m.health).max(0) as f64 * 0.9;
+                6.5 + heal_val
+            } else {
+                *fallback_attack as f64 * 1.5
+                    + *fallback_health as f64 * 1.1
+                    + *fallback_draw as f64 * 3.2
+            }
+        }
         CardEffect::GainTempMana { amount } => {
             let can_use = me.hand.len() > 1 && me.mana < 10;
             if can_use {

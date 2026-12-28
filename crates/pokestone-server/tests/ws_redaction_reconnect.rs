@@ -13,8 +13,8 @@ use axum::http::{header, Method, Request, StatusCode};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use pokestone_core::{
-    all_hero_classes, CardDatabase, GameAction, GamePhase, HeroClass, PlayerId, PokemonType,
-    DECK_SIZE,
+    all_hero_classes, CardDatabase, CardKind, GameAction, GameEvent, GamePhase, HeroClass,
+    PlayerId, DECK_SIZE,
 };
 use pokestone_server::auth::{RateLimitConfig, RegisterResponse};
 use pokestone_server::db::Db;
@@ -34,7 +34,12 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use tower::ServiceExt;
 
-type WsClient = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+type RawWsClient = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+struct WsClient {
+    stream: RawWsClient,
+    last_nonce: Option<u64>,
+}
 
 struct TestServer {
     addr: SocketAddr,
@@ -255,18 +260,31 @@ async fn create_player_with_custom_secret_deck(
 
 async fn ws_connect(addr: SocketAddr) -> WsClient {
     let url = format!("ws://{addr}/ws");
-    let (ws, _) = connect_async(&url).await.expect("connect ws");
-    ws
+    let (stream, _) = connect_async(&url).await.expect("connect ws");
+    WsClient {
+        stream,
+        last_nonce: None,
+    }
 }
 
-async fn ws_send_json(ws: &mut WsClient, payload: Value) {
-    ws.send(WsMessage::Text(payload.to_string().into()))
+async fn ws_send_json(ws: &mut WsClient, mut payload: Value) {
+    if payload.get("type").and_then(|v| v.as_str()) == Some("game_action")
+        && payload.get("state_nonce").is_none()
+    {
+        if let Some(nonce) = ws.last_nonce {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("state_nonce".to_string(), json!(nonce));
+            }
+        }
+    }
+    ws.stream
+        .send(WsMessage::Text(payload.to_string().into()))
         .await
         .expect("send ws text");
 }
 
 async fn ws_recv_raw_and_msg(ws: &mut WsClient) -> (String, ServerMessage) {
-    let frame = tokio::time::timeout(Duration::from_secs(5), ws.next())
+    let frame = tokio::time::timeout(Duration::from_secs(5), ws.stream.next())
         .await
         .expect("timed out waiting for ws frame")
         .expect("ws stream ended unexpectedly")
@@ -276,6 +294,14 @@ async fn ws_recv_raw_and_msg(ws: &mut WsClient) -> (String, ServerMessage) {
             let raw = txt.to_string();
             let msg: ServerMessage = serde_json::from_str(&raw)
                 .unwrap_or_else(|e| panic!("failed to parse ServerMessage `{raw}`: {e}"));
+            match &msg {
+                ServerMessage::MatchStarted { state_nonce, .. }
+                | ServerMessage::MatchUpdate { state_nonce, .. }
+                | ServerMessage::MatchReconnected { state_nonce, .. } => {
+                    ws.last_nonce = Some(*state_nonce);
+                }
+                _ => {}
+            }
             (raw, msg)
         }
         other => panic!("expected Text frame, got {other:?}"),
@@ -521,14 +547,16 @@ async fn play_until_secret_and_scan_frames(
                 p1_raw_frames.push(raw);
                 let (_, m2) = ws_recv_raw_and_msg(ws2).await;
 
-                if let ServerMessage::MatchUpdate { state, .. } = m1 {
+                let mut p1_secret_events = Vec::new();
+                if let ServerMessage::MatchUpdate { state, events, .. } = m1 {
                     p1_state = state;
+                    p1_secret_events = events;
                 }
                 if let ServerMessage::MatchUpdate { state, .. } = m2 {
                     p2_state = state;
                 }
 
-                // Verify P2 sees its own secret while P1 sees ONLY count + Electric color marker, NEVER `electric_09`!
+                // Verify P2 sees its own secret while P1 sees ONLY count + opaque marker (no type, no cost_paid), NEVER `electric_09`!
                 assert_eq!(p2_state.viewer_state().secrets.len(), 1);
                 assert_eq!(p2_state.viewer_state().secrets[0].card_id, "electric_09");
                 assert_eq!(p1_state.opponent_secret_count, 1);
@@ -536,8 +564,28 @@ async fn play_until_secret_and_scan_frames(
                 assert_eq!(p1_state.opponent_state().secret_markers.len(), 1);
                 assert_eq!(
                     p1_state.opponent_state().secret_markers[0].pokemon_type,
-                    PokemonType::Electric
+                    None
                 );
+                let secret_play_event = p1_secret_events.iter().find(|e| {
+                    matches!(
+                        e,
+                        GameEvent::CardPlayed {
+                            player: PlayerId::P2,
+                            ..
+                        }
+                    )
+                });
+                if let Some(GameEvent::CardPlayed {
+                    card_id,
+                    cost_paid,
+                    type_burst_used,
+                    ..
+                }) = secret_play_event
+                {
+                    assert_eq!(card_id, "redacted");
+                    assert_eq!(*cost_paid, 0);
+                    assert!(!*type_burst_used);
+                }
                 secret_played = true;
                 break;
             }
@@ -554,7 +602,11 @@ async fn play_until_secret_and_scan_frames(
                         .viewer_state()
                         .hand
                         .get(*hand_index)
-                        .is_some_and(|c| c.card_id != "electric_09"),
+                        .is_some_and(|c| {
+                            !CardDatabase::standard_core()
+                                .get(&c.card_id)
+                                .is_some_and(|e| e.def.kind == CardKind::Secret)
+                        }),
                     _ => false,
                 }) {
                     if let GameAction::PlayCard { hand_index, .. } = &va.action {

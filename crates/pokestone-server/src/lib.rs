@@ -1,5 +1,6 @@
 //! Authoritative online multiplayer, auth, gacha, and AI server for Pokestone.
 
+pub mod anticheat;
 pub mod arena;
 pub mod auth;
 pub mod cosmetics;
@@ -13,28 +14,38 @@ pub mod tower;
 pub mod ws;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::{
-    extract::Request,
-    http::{header, HeaderValue},
+    extract::{Request, State},
+    http::{header, HeaderName, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use pokestone_core::EngineInfo;
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 use tower_http::{
     compression::CompressionLayer,
-    cors::CorsLayer,
+    cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
 
+use crate::anticheat::{
+    admin_account_detail_handler, admin_list_flagged_handler, admin_review_handler,
+    pow_challenge_handler, spawn_replay_analyzer_worker, AntiCheatConfig, ReplayAnalysisJob,
+};
 use crate::arena::{
     abandon_arena_handler, arena_status_handler, pick_arena_draft_handler, start_arena_handler,
 };
-use crate::auth::{login_handler, me_handler, register_handler, RateLimitConfig, SlidingWindowRateLimiter};
+use crate::auth::{
+    extract_client_ip, login_handler, logout_handler, me_handler, register_handler,
+    OptionalConnectInfo, RateLimitConfig, SlidingWindowRateLimiter,
+};
 use crate::cosmetics::{cosmetics_status_handler, equip_cosmetic_handler};
 use crate::db::Db;
 use crate::decks::{
@@ -48,7 +59,8 @@ use crate::gacha::{
 };
 use crate::league::{league_hall_of_fame_handler, league_status_handler};
 use crate::ranked::{
-    claim_season_reward_handler, leaderboard_handler, lobby_presence_handler, ranked_status_handler,
+    claim_season_reward_handler, leaderboard_handler, lobby_presence_handler,
+    ranked_status_handler, LeaderboardResponse,
 };
 use crate::tower::{
     abandon_tower_run_handler, continue_tower_endless_handler, daily_tower_leaderboard_handler,
@@ -62,7 +74,9 @@ pub struct AppConfig {
     pub rate_limit: RateLimitConfig,
     pub session_ttl_secs: u64,
     pub match_config: MatchConfig,
+    pub anticheat: AntiCheatConfig,
     pub static_dir: Option<PathBuf>,
+    pub cors_allowed_origins: Option<Vec<String>>,
 }
 
 impl Default for AppConfig {
@@ -71,7 +85,9 @@ impl Default for AppConfig {
             rate_limit: RateLimitConfig::default(),
             session_ttl_secs: 60 * 60 * 24 * 30, // 30 days
             match_config: MatchConfig::default(),
+            anticheat: AntiCheatConfig::default(),
             static_dir: None,
+            cors_allowed_origins: None,
         }
     }
 }
@@ -83,6 +99,8 @@ pub struct AppState {
     pub config: AppConfig,
     pub rate_limiter: SlidingWindowRateLimiter,
     pub lobby: Lobby,
+    pub replay_tx: Option<mpsc::Sender<ReplayAnalysisJob>>,
+    pub leaderboard_cache: Arc<Mutex<Option<(Instant, LeaderboardResponse)>>>,
 }
 
 /// Response payload for `GET /health`.
@@ -102,20 +120,32 @@ pub fn build_app() -> Router {
 /// Builds the Axum HTTP/WebSocket application router with explicit DB and configuration.
 pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
     let static_dir = config.static_dir.clone();
+    let cors_layer = build_cors_layer(&config);
+    let replay_tx = spawn_replay_analyzer_worker(db.clone());
     let state = AppState {
         db,
         config,
         rate_limiter: SlidingWindowRateLimiter::new(),
         lobby: Lobby::new(),
+        replay_tx,
+        leaderboard_cache: Arc::new(Mutex::new(None)),
     };
 
     let mut router = Router::new()
         .route("/health", get(health_handler))
         .route("/ws", get(ws_handler))
         .route("/api/matches/active", get(active_match_handler))
+        .route("/api/auth/challenge", get(pow_challenge_handler))
         .route("/api/auth/register", post(register_handler))
         .route("/api/auth/login", post(login_handler))
+        .route("/api/auth/logout", post(logout_handler))
         .route("/api/auth/me", get(me_handler))
+        .route("/api/admin/anticheat/flagged", get(admin_list_flagged_handler))
+        .route(
+            "/api/admin/anticheat/account/{id}",
+            get(admin_account_detail_handler),
+        )
+        .route("/api/admin/anticheat/review", post(admin_review_handler))
         .route("/api/gacha/open", post(open_pack_handler))
         .route("/api/gacha/open-bulk", post(open_bulk_packs_handler))
         .route("/api/gacha/open-welcome", post(open_welcome_pack_handler))
@@ -150,6 +180,10 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
                 .put(update_deck_handler)
                 .delete(delete_deck_handler),
         )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            api_rate_limit_middleware,
+        ))
         .with_state(state);
 
     if let Some(dir) = static_dir.filter(|p| p.exists()) {
@@ -160,15 +194,102 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
     }
 
     router
-        .layer(middleware::from_fn(static_cache_headers))
+        .layer(middleware::from_fn(security_and_cache_headers))
         .layer(CompressionLayer::new())
-        .layer(CorsLayer::permissive())
+        .layer(cors_layer)
         .layer(TraceLayer::new_for_http())
 }
 
-async fn static_cache_headers(req: Request, next: Next) -> Response {
+const DEFAULT_DEV_CORS_ORIGINS: &[&str] = &[
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+];
+
+const APP_CSP: &str = "default-src 'self'; \
+    script-src 'self' 'wasm-unsafe-eval'; \
+    worker-src 'self' blob:; \
+    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+    font-src 'self' https://fonts.gstatic.com data:; \
+    img-src 'self' data: blob: https://raw.githubusercontent.com; \
+    media-src 'self' data: blob:; \
+    connect-src 'self' ws: wss: https://raw.githubusercontent.com; \
+    object-src 'none'; \
+    base-uri 'self'; \
+    frame-ancestors 'none'";
+
+fn build_cors_layer(config: &AppConfig) -> CorsLayer {
+    let base = CorsLayer::new()
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
+
+    if let Some(ref origins) = config.cors_allowed_origins {
+        if origins.iter().any(|o| o.trim() == "*") {
+            return base.allow_origin(AllowOrigin::any());
+        }
+        let parsed: Vec<HeaderValue> = origins
+            .iter()
+            .filter_map(|o| HeaderValue::from_str(o.trim()).ok())
+            .collect();
+        return base.allow_origin(AllowOrigin::list(parsed));
+    }
+
+    if config.static_dir.is_some() {
+        // Production single-origin deployment: block cross-origin browser requests by default.
+        base
+    } else {
+        let dev_origins: Vec<HeaderValue> = DEFAULT_DEV_CORS_ORIGINS
+            .iter()
+            .filter_map(|o| HeaderValue::from_str(o).ok())
+            .collect();
+        base.allow_origin(AllowOrigin::list(dev_origins))
+    }
+}
+
+async fn security_and_cache_headers(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+
+    if path.starts_with("/api/auth/") {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(
+            HeaderName::from_static("pragma"),
+            HeaderValue::from_static("no-cache"),
+        );
+        return res;
+    }
+
+    let is_static_asset = path.starts_with("/assets/")
+        || path.starts_with("/boards/")
+        || path.starts_with("/ui/")
+        || path.starts_with("/draco/")
+        || path.starts_with("/scenes/");
+
+    if !path.starts_with("/api/") && !path.starts_with("/ws") && path != "/health" && !is_static_asset {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(APP_CSP),
+        );
+    }
+
     if res.status().is_success() && !res.headers().contains_key(header::CACHE_CONTROL) {
         if path.starts_with("/assets/") {
             res.headers_mut().insert(
@@ -192,6 +313,45 @@ async fn static_cache_headers(req: Request, next: Next) -> Response {
         }
     }
     res
+}
+
+async fn api_rate_limit_middleware(
+    State(state): State<AppState>,
+    OptionalConnectInfo(peer_addr): OptionalConnectInfo,
+    req: Request,
+    next: Next,
+) -> Response {
+    let max_per_min = state.config.anticheat.api_max_requests_per_min;
+    let path = req.uri().path();
+    let guarded = max_per_min > 0
+        && (path.starts_with("/api/gacha/")
+            || path.starts_with("/api/decks")
+            || path.starts_with("/api/arena/")
+            || path.starts_with("/api/tower/")
+            || path == "/api/leaderboard"
+            || path == "/api/collection/craft"
+            || path == "/api/economy/quests/reroll"
+            || path == "/api/pokedex/claim"
+            || path == "/api/ranked/claim-season");
+
+    if guarded {
+        let client_ip = extract_client_ip(req.headers(), peer_addr);
+        if !state.rate_limiter.check_and_record(
+            &format!("api:ip:{client_ip}"),
+            max_per_min,
+            Duration::from_secs(60),
+        ) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(serde_json::json!({
+                    "error": "rate_limited",
+                    "message": "Too many API requests; please wait a moment."
+                })),
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
 }
 
 async fn health_handler() -> Json<HealthResponse> {

@@ -50,3 +50,15 @@ Notes:
 - Static assets are served with gzip/brotli compression and `Cache-Control` headers to minimize outbound bandwidth.
 - Render Free services spin down after 15 minutes with no HTTP or WebSocket traffic and wake on the next request; persistent accounts, collections, decks, and progression live in Neon PostgreSQL.
 - A deploy or sleep ends in-progress matches, because match state lives in memory.
+
+## Licensing
+
+This repository follows the [REUSE specification](https://reuse.software/): copyright and licensing metadata for every file is declared either inside the file itself or in [REUSE.toml](REUSE.toml).
+
+Full file-by-file licensing information can be inspected with [REUSE's tooling](https://github.com/fsfe/reuse-tool) (e.g., `reuse spdx` or `reuse lint`). An abbreviated summary is as follows:
+
+- **Source code, scripts, and project configs** — licensed under [AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt) (see also root [LICENSE](LICENSE)).
+- **Documentation** (Markdown files including this README) — licensed under [CC-BY-NC-SA-4.0](LICENSES/CC-BY-NC-SA-4.0.txt).
+- **Bundled project visual assets** (`apps/web/public/boards`, `apps/web/public/scenes`, `apps/web/public/ui`) — to the extent they are [licensable and applicable](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en#ref-exception-or-limitation), licensed under [CC-BY-NC-SA-4.0](LICENSES/CC-BY-NC-SA-4.0.txt) unless otherwise noted in [REUSE.toml](REUSE.toml). Original third-party IP (Pokémon, Hearthstone) remains the property of its respective rights holders as stated in the disclaimer above.
+- **Bundled third-party Draco decoder** (`apps/web/public/draco`) — licensed under [Apache-2.0](LICENSES/Apache-2.0.txt) by The Draco Authors.
+- **Lockfiles and trivial ignore files** (`Cargo.lock`, `apps/web/bun.lock`, `.gitignore`, `.dockerignore`) — dedicated to the public domain under [CC0-1.0](LICENSES/CC0-1.0.txt).
