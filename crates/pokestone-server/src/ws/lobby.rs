@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pokestone_core::{
-    hero_class_meta, CardDatabase, CardFinish, CardKind, DeckEntry, GameAction, HeroClass,
-    MatchModifiers, PassiveEffect, Rarity, DECK_SIZE, TOWER_POKE_BALL_ID, TOWER_ULTRA_BALL_ID,
+    auto_build_deck, hero_class_meta, AutoBuildOptions, CardFinish, DeckEntry, GameAction,
+    HeroClass, MatchModifiers, OwnedCollection, PassiveEffect, TOWER_POKE_BALL_ID,
+    TOWER_ULTRA_BALL_ID,
 };
 use rand::{rngs::OsRng, Rng, RngCore};
 use tokio::sync::{mpsc, oneshot};
@@ -1533,88 +1534,20 @@ fn default_ai_opponent_class(player_class: HeroClass) -> HeroClass {
     }
 }
 
-/// Builds a deterministic, legal 30-card Standard Core deck for an AI opponent.
+/// Builds a deterministic, curve-balanced, legal 30-card Standard Core deck for an AI opponent
+/// using the shared `pokestone_core::auto_build_deck` engine.
 pub fn build_legal_ai_deck(hero_class: HeroClass) -> Vec<(String, CardFinish)> {
-    let db = CardDatabase::standard_core();
-    let mut deck = Vec::with_capacity(DECK_SIZE);
-
-    let class_cards = db.class_cards(hero_class);
-    let mut legendaries: Vec<_> = class_cards
-        .iter()
-        .copied()
-        .filter(|c| c.def.rarity == Rarity::Legendary)
-        .collect();
-    legendaries.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
-
-    let mut class_minions: Vec<_> = class_cards
-        .iter()
-        .copied()
-        .filter(|c| c.def.rarity != Rarity::Legendary && c.def.kind == CardKind::Minion)
-        .collect();
-    class_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
-
-    let mut class_non_minions: Vec<_> = class_cards
-        .iter()
-        .copied()
-        .filter(|c| c.def.rarity != Rarity::Legendary && c.def.kind != CardKind::Minion)
-        .collect();
-    class_non_minions.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
-
-    // 1. Always include each class Legendary (1 copy each).
-    for entry in &legendaries {
-        if deck.len() < DECK_SIZE {
-            deck.push((entry.def.id.clone(), CardFinish::Normal));
-        }
-    }
-
-    // 2. Include class minions (up to 16 total minions in the class core).
-    let mut minion_count = deck
-        .iter()
-        .filter(|(id, _)| db.get(id).is_some_and(|e| e.def.kind == CardKind::Minion))
-        .count();
-    for entry in &class_minions {
-        for _ in 0..entry.def.rarity.max_copies_in_deck() {
-            if minion_count >= 16 || deck.len() >= 26 {
-                break;
-            }
-            deck.push((entry.def.id.clone(), CardFinish::Normal));
-            minion_count += 1;
-        }
-    }
-
-    // 3. Include 1 copy of every class spell/secret/weapon (ensuring high-cost Epics & secrets appear),
-    //    then fill 2nd copies up to 26 total class cards.
-    for pass in 0..2 {
-        for entry in &class_non_minions {
-            if deck.len() >= 26 {
-                break;
-            }
-            let already = deck.iter().filter(|(id, _)| id == &entry.def.id).count();
-            if already <= pass && already < entry.def.rarity.max_copies_in_deck() {
-                deck.push((entry.def.id.clone(), CardFinish::Normal));
-            }
-        }
-    }
-
-    // 4. Fill remaining slots (at least 4) with balanced low/mid Neutral minions.
-    let mut neutral_cards: Vec<_> = db
-        .neutral_cards()
+    let owned = OwnedCollection::complete_playset(CardFinish::Normal);
+    let options = AutoBuildOptions {
+        prefer_golden: false,
+        ..Default::default()
+    };
+    auto_build_deck(hero_class, &owned, &options)
+        .expect("complete playset always builds a legal 30-card AI deck")
+        .cards
         .into_iter()
-        .filter(|c| c.def.kind == CardKind::Minion && c.def.rarity != Rarity::Legendary)
-        .collect();
-    neutral_cards.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
-
-    for entry in neutral_cards {
-        let max_copies = entry.def.rarity.max_copies_in_deck();
-        for _ in 0..max_copies {
-            if deck.len() >= DECK_SIZE {
-                return deck;
-            }
-            deck.push((entry.def.id.clone(), CardFinish::Normal));
-        }
-    }
-
-    deck
+        .map(|entry| (entry.card_id, entry.finish))
+        .collect()
 }
 
 fn deck_err_to_ws(err: DeckApiError) -> ServerMessage {

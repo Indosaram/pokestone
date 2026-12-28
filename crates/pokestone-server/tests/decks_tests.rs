@@ -6,16 +6,17 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use pokestone_core::{
-    validate_deck, CardDatabase, CardFinish, DeckEntry, DeckError, HeroClass, OwnedCollection,
-    Rarity, DECK_SIZE,
+    validate_deck, CardDatabase, CardFinish, DeckArchetype, DeckEntry, DeckError, HeroClass,
+    OwnedCollection, Rarity, DECK_SIZE,
 };
 use pokestone_server::{
     auth::{RateLimitConfig, RegisterResponse},
     build_app_with_config,
     db::Db,
     decks::{
-        load_and_validate_deck, ApiCardFinish, CollectionResponse, DeckApiError, DeckCardDto,
-        DeckErrorBody, DeckResponse, DeleteDeckResponse, ListDecksResponse,
+        load_and_validate_deck, ApiCardFinish, AutoBuildDeckResponse, CollectionResponse,
+        DeckApiError, DeckCardDto, DeckErrorBody, DeckResponse, DeleteDeckResponse,
+        ListDecksResponse,
     },
     gacha::{OpenPackResponse, WELCOME_PACKS_INITIAL},
     AppConfig,
@@ -177,6 +178,7 @@ async fn unauthenticated_requests_are_rejected_with_401() {
             Some(json!({ "name": "Test", "hero_class": "fire", "cards": [] })),
         ),
         (Method::DELETE, "/api/decks/1", None),
+        (Method::POST, "/api/decks/auto-build", None),
         (Method::POST, "/api/decks/auto-starter", None),
     ];
 
@@ -1015,4 +1017,185 @@ async fn load_and_validate_deck_revalidates_live_ownership_for_match_entry() {
         ),
         "expected UnownedCardFinish after live ownership revocation, got {revoked:?}"
     );
+}
+
+#[tokio::test]
+async fn auto_build_supports_archetypes_locked_cards_seed_variations_and_does_not_persist() {
+    let db = Db::open_in_memory().expect("in-memory db");
+    let app = build_app_with_config(db.clone(), relaxed_config());
+
+    let reg = register_account(&app, "Sabrina", "esper").await;
+
+    // 1. Empty collection -> 400 InsufficientCollection
+    let empty_resp = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({ "hero_class": "esper", "archetype": "auto" })),
+        ))
+        .await
+        .expect("auto-build empty");
+    assert_eq!(empty_resp.status(), StatusCode::BAD_REQUEST);
+    let err: DeckErrorBody = read_json(empty_resp).await;
+    assert_eq!(err.error, "InsufficientCollection");
+
+    // Seed full Esper + Neutral playset with Golden Mew & Golden Alakazam.
+    let card_db = CardDatabase::standard_core();
+    let mut seed_rows = Vec::new();
+    let mut owned = OwnedCollection::new();
+    for card in card_db
+        .class_cards(HeroClass::Esper)
+        .into_iter()
+        .chain(card_db.neutral_cards())
+    {
+        let cap = card.def.rarity.max_copies_in_deck();
+        let (n, g) = if card.def.id == "esper_14" {
+            (0usize, 1usize) // 1 Golden Mew
+        } else if card.def.id == "esper_11" {
+            (1usize, 1usize) // 1 Normal + 1 Golden Alakazam
+        } else {
+            (cap, 0usize)
+        };
+        if n > 0 {
+            owned.set(card.def.id.clone(), CardFinish::Normal, n);
+        }
+        if g > 0 {
+            owned.set(card.def.id.clone(), CardFinish::Golden, g);
+        }
+        seed_rows.push((card.def.id.clone(), n as i64, g as i64));
+    }
+    seed_collection(&db, reg.account.id, seed_rows).await;
+
+    // 2. Preview Aggro vs Control: both legal, Control avg cost > Aggro avg cost, ZERO DB rows created!
+    let aggro_resp = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({ "hero_class": "esper", "archetype": "aggro" })),
+        ))
+        .await
+        .expect("auto-build aggro");
+    assert_eq!(aggro_resp.status(), StatusCode::OK);
+    let aggro: AutoBuildDeckResponse = read_json(aggro_resp).await;
+    assert_eq!(aggro.hero_class, "esper");
+    assert_eq!(aggro.cards.len(), DECK_SIZE);
+    assert_eq!(aggro.summary.resolved_archetype, DeckArchetype::Aggro);
+    let aggro_entries: Vec<DeckEntry> = aggro.cards.iter().map(DeckEntry::from).collect();
+    validate_deck(HeroClass::Esper, &aggro_entries, &owned).expect("aggro legal");
+
+    let ctrl_resp = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({ "hero_class": "esper", "archetype": "control" })),
+        ))
+        .await
+        .expect("auto-build control");
+    assert_eq!(ctrl_resp.status(), StatusCode::OK);
+    let ctrl: AutoBuildDeckResponse = read_json(ctrl_resp).await;
+    assert_eq!(ctrl.summary.resolved_archetype, DeckArchetype::Control);
+    assert!(
+        ctrl.summary.average_cost > aggro.summary.average_cost,
+        "control avg cost ({}) should exceed aggro ({})",
+        ctrl.summary.average_cost,
+        aggro.summary.average_cost
+    );
+
+    // Non-destructive preview invariant: GET /api/decks must still be empty!
+    let list_resp = app
+        .clone()
+        .oneshot(authed_request(
+            Method::GET,
+            "/api/decks",
+            Some(&reg.session_token),
+            None,
+        ))
+        .await
+        .expect("list decks");
+    let listed: ListDecksResponse = read_json(list_resp).await;
+    assert!(
+        listed.decks.is_empty(),
+        "auto-build preview must not persist decks automatically"
+    );
+
+    // 3. Partial deck completion with locked_cards preserves exact finishes & cards
+    let locked = vec![
+        DeckCardDto {
+            card_id: "esper_14".to_string(),
+            finish: ApiCardFinish::Golden,
+        },
+        DeckCardDto {
+            card_id: "esper_11".to_string(),
+            finish: ApiCardFinish::Golden,
+        },
+        DeckCardDto {
+            card_id: "esper_01".to_string(),
+            finish: ApiCardFinish::Normal,
+        },
+    ];
+    let fill_resp = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({
+                "hero_class": "esper",
+                "archetype": "auto",
+                "locked_cards": locked,
+                "seed": 3
+            })),
+        ))
+        .await
+        .expect("auto-build locked fill");
+    assert_eq!(fill_resp.status(), StatusCode::OK);
+    let filled: AutoBuildDeckResponse = read_json(fill_resp).await;
+    assert_eq!(filled.cards.len(), DECK_SIZE);
+    for req_card in &locked {
+        assert!(
+            filled.cards.contains(req_card),
+            "locked card {req_card:?} must remain in completed deck"
+        );
+    }
+    let filled_entries: Vec<DeckEntry> = filled.cards.iter().map(DeckEntry::from).collect();
+    validate_deck(HeroClass::Esper, &filled_entries, &owned).expect("completed deck legal");
+
+    // 4. Invalid locked card (cross-class) -> 400 CrossClassCard
+    let bad_locked = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({
+                "hero_class": "esper",
+                "locked_cards": [{ "card_id": "fire_01", "finish": "normal" }]
+            })),
+        ))
+        .await
+        .expect("auto-build cross-class locked");
+    assert_eq!(bad_locked.status(), StatusCode::BAD_REQUEST);
+    let bad_err: DeckErrorBody = read_json(bad_locked).await;
+    assert_eq!(bad_err.error, "CrossClassCard");
+
+    // 5. Invalid archetype string -> 400 InvalidRequestBody
+    let bad_arch = app
+        .clone()
+        .oneshot(authed_request(
+            Method::POST,
+            "/api/decks/auto-build",
+            Some(&reg.session_token),
+            Some(json!({ "hero_class": "esper", "archetype": "combo_wombo" })),
+        ))
+        .await
+        .expect("auto-build invalid archetype");
+    assert_eq!(bad_arch.status(), StatusCode::BAD_REQUEST);
+    let arch_err: DeckErrorBody = read_json(bad_arch).await;
+    assert_eq!(arch_err.error, "InvalidRequestBody");
 }

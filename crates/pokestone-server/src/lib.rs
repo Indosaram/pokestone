@@ -50,9 +50,9 @@ use crate::auth::{
 use crate::cosmetics::{cosmetics_status_handler, equip_cosmetic_handler};
 use crate::db::Db;
 use crate::decks::{
-    auto_starter_deck_handler, claim_pokedex_milestone_handler, collection_handler,
-    create_deck_handler, delete_deck_handler, get_deck_handler, list_decks_handler,
-    update_deck_handler,
+    auto_build_deck_handler, auto_starter_deck_handler, claim_pokedex_milestone_handler,
+    collection_handler, create_deck_handler, delete_deck_handler, get_deck_handler,
+    list_decks_handler, update_deck_handler,
 };
 use crate::economy::{economy_status_handler, reroll_quest_handler};
 use crate::gacha::{
@@ -184,6 +184,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/lobby/presence", get(lobby_presence_handler))
         .route("/api/leaderboard", get(leaderboard_handler))
         .route("/api/decks", get(list_decks_handler).post(create_deck_handler))
+        .route("/api/decks/auto-build", post(auto_build_deck_handler))
         .route("/api/decks/auto-starter", post(auto_starter_deck_handler))
         .route(
             "/api/decks/{id}",

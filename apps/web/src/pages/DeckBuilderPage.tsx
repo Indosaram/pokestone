@@ -19,7 +19,7 @@ import {
   CARD_CATALOG,
   CollectionApiError,
   DECK_SIZE,
-  autoBuildStarterDeck,
+  autoBuildDeck,
   buildOwnedMap,
   canAddCardToDeck,
   claimPokedexMilestone,
@@ -38,8 +38,10 @@ import {
   toCardViewData,
   updateDeck,
   type ApiCardFinish,
+  type AutoDeckSummary,
   type CatalogCard,
   type CollectionCardItem,
+  type DeckArchetype,
   type DeckCardDto,
   type DeckResponse,
   type PokedexSummary,
@@ -56,6 +58,26 @@ type ScopeFilter = 'all' | 'class' | 'neutral';
 
 const ALL_KEYWORDS = Object.keys(KEYWORD_META) as CardKeyword[];
 const MANA_BUCKETS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const ARCHETYPE_OPTIONS: ReadonlyArray<{ id: DeckArchetype; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'aggro', label: 'Aggro' },
+  { id: 'midrange', label: 'Midrange' },
+  { id: 'control', label: 'Control' },
+];
+
+function archetypeLabel(arch: DeckArchetype): string {
+  switch (arch) {
+    case 'aggro':
+      return t('Aggro');
+    case 'midrange':
+      return t('Midrange');
+    case 'control':
+      return t('Control');
+    case 'auto':
+    default:
+      return t('Auto');
+  }
+}
 
 interface GroupedDeckEntry {
   cardId: string;
@@ -84,6 +106,9 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   const [activeDeckId, setActiveDeckId] = useState<number | null>(null);
   const [deckName, setDeckName] = useState<string>(t('{0} League Deck', t(initialHeroClass)));
   const [deckCards, setDeckCards] = useState<DeckCardDto[]>([]);
+  const [archetype, setArchetype] = useState<DeckArchetype>('auto');
+  const [variationSeed, setVariationSeed] = useState<number>(0);
+  const [autoSummary, setAutoSummary] = useState<AutoDeckSummary | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -228,6 +253,21 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   const manaCurve = useMemo(() => computeManaCurve(deckCards), [deckCards]);
   const maxManaBucket = useMemo(() => Math.max(1, ...manaCurve), [manaCurve]);
 
+  const deckStats = useMemo(() => {
+    let totalCost = 0;
+    let minions = 0;
+    let nonMinions = 0;
+    for (const entry of deckCards) {
+      const card = getCatalogCard(entry.card_id);
+      if (!card) continue;
+      totalCost += card.cost;
+      if (card.kind === 'Minion') minions += 1;
+      else nonMinions += 1;
+    }
+    const avgCost = deckCards.length > 0 ? totalCost / deckCards.length : 0;
+    return { avgCost, minions, nonMinions };
+  }, [deckCards]);
+
   const groupedDeckList = useMemo<GroupedDeckEntry[]>(() => {
     const map = new Map<string, GroupedDeckEntry>();
     for (const entry of deckCards) {
@@ -257,6 +297,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   const handleSelectClass = (heroClass: HeroClass) => {
     if (heroClass !== selectedClass) matchAudio.playUiSelect();
     setSelectedClass(heroClass);
+    setVariationSeed(0);
+    setAutoSummary(null);
     setError(null);
     setStatusToast(null);
     // Keep Neutral cards, drop cards from other classes, and detach saved deck if class changed
@@ -284,6 +326,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
       return;
     }
     matchAudio.playDeckAdd();
+    setAutoSummary(null);
+    setVariationSeed(0);
     setDeckCards((prev) => [...prev, { card_id: cardId, finish }]);
   };
 
@@ -379,6 +423,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
     setError(null);
     setStatusToast(null);
     matchAudio.playDeckRemove();
+    setAutoSummary(null);
+    setVariationSeed(0);
     setDeckCards((prev) => {
       const idx = prev.findIndex(
         (c) => c.card_id === cardId && normalizeFinish(c.finish) === finish,
@@ -393,6 +439,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
     setActiveDeckId(null);
     setDeckName(t('{0} League Deck', t(selectedClass)));
     setDeckCards([]);
+    setAutoSummary(null);
+    setVariationSeed(0);
     setError(null);
     setStatusToast(null);
   };
@@ -402,6 +450,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
     setActiveDeckId(deck.id);
     setSelectedClass(slugToHeroClass(deck.hero_class));
     setDeckName(deck.name);
+    setAutoSummary(null);
+    setVariationSeed(0);
     setDeckCards(
       deck.cards.map((c) => ({
         card_id: c.card_id,
@@ -412,39 +462,71 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
     setStatusToast(t('Loaded "{0}".', deck.name));
   };
 
-  const handleAutoStarter = async () => {
+  const handleSelectArchetype = (next: DeckArchetype) => {
+    if (next !== archetype) matchAudio.playUiClick();
+    setArchetype(next);
+    setVariationSeed(0);
+  };
+
+  const handleAutoBuild = async (mode: 'smart' | 'rebuild' = 'smart') => {
     if (!sessionToken || isAutoBuilding) return;
     setIsAutoBuilding(true);
     setError(null);
     setStatusToast(null);
+
+    const isPartialComplete =
+      mode === 'smart' && deckCards.length > 0 && deckCards.length < DECK_SIZE;
+    const lockedCards = isPartialComplete
+      ? deckCards.map((c) => ({
+          card_id: c.card_id,
+          finish: normalizeFinish(c.finish),
+        }))
+      : [];
+    const nextSeed = !isPartialComplete && variationSeed > 0 ? variationSeed : undefined;
+
     try {
-      const created = await autoBuildStarterDeck(
+      const built = await autoBuildDeck(
         sessionToken,
         {
           hero_class: heroClassToSlug(selectedClass),
-          name: t(
-            '{0} Starter Deck',
-            STARTER_CLASS_OPTIONS.find((opt) => opt.heroClass === selectedClass)?.displayLabel ?? selectedClass,
-          ),
+          archetype,
+          locked_cards: lockedCards,
+          prefer_golden: true,
+          ...(nextSeed !== undefined ? { seed: nextSeed } : {}),
         },
         fetchImpl,
       );
-      setActiveDeckId(created.id);
-      setSelectedClass(slugToHeroClass(created.hero_class));
-      setDeckName(created.name);
+      setSelectedClass(slugToHeroClass(built.hero_class));
       setDeckCards(
-        created.cards.map((c) => ({
+        built.cards.map((c) => ({
           card_id: c.card_id,
           finish: normalizeFinish(c.finish),
         })),
       );
-      setSavedDecks((prev) => {
-        const next = [created, ...prev.filter((d) => d.id !== created.id)];
-        onDecksChanged?.(next);
-        return next;
-      });
+      setAutoSummary(built.summary);
+      setVariationSeed((prev) => (isPartialComplete ? 1 : prev + 1));
       matchAudio.playDeckSave();
-      setStatusToast(t('Auto-built & saved "{0}" ({1}/30)!', created.name, created.cards.length));
+      const resolvedLabel = archetypeLabel(built.summary.resolved_archetype);
+      const avgText = built.summary.average_cost.toFixed(1);
+      if (isPartialComplete) {
+        setStatusToast(
+          t(
+            'Completed {0} deck ({1} kept · Avg {2} mana). Click Save Deck to store.',
+            resolvedLabel,
+            lockedCards.length,
+            avgText,
+          ),
+        );
+      } else {
+        setStatusToast(
+          t(
+            'Auto-built {0} deck (Avg {1} mana · {2} evo). Click Save Deck to store.',
+            resolvedLabel,
+            avgText,
+            built.summary.evolution_pairs.length,
+          ),
+        );
+      }
     } catch (err) {
       matchAudio.playUiError();
       setError(
@@ -922,20 +1004,87 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
           </span>
         </div>
 
+        {deckCards.length > 0 && (
+          <div
+            data-testid="deck-analysis-bar"
+            className="pk-socket shrink-0 px-2.5 py-1.5 text-[13px] font-semibold leading-snug text-[#dcc299]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <span>
+                {autoSummary
+                  ? `${archetypeLabel(autoSummary.resolved_archetype)} · `
+                  : ''}
+                {t('Avg {0}', deckStats.avgCost.toFixed(1))} ·{' '}
+                {t('{0}M / {1}S', deckStats.minions, deckStats.nonMinions)}
+              </span>
+              {autoSummary && autoSummary.evolution_pairs.length > 0 && (
+                <span className="text-[#9edfff]">
+                  {t('Evo ×{0}', autoSummary.evolution_pairs.length)}
+                </span>
+              )}
+            </div>
+            {autoSummary && autoSummary.synergy_tags.length > 0 && (
+              <div className="mt-0.5 truncate text-[12px] text-[#ffe6b4]">
+                {autoSummary.synergy_tags.map((tag) => t(tag)).join(' · ')}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div
+          data-testid="auto-build-archetype-selector"
+          role="group"
+          aria-label={t('Deck strategy')}
+          className="flex shrink-0 items-center gap-1"
+        >
+          {ARCHETYPE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-testid={`archetype-tab-${opt.id}`}
+              aria-pressed={archetype === opt.id}
+              onClick={() => handleSelectArchetype(opt.id)}
+              className="pk-tab !min-h-8 flex-1 !px-1 !py-0.5 !text-[13px]"
+            >
+              {t(opt.label)}
+            </button>
+          ))}
+        </div>
+
         {!isLoading && usableCount < DECK_SIZE && (
           <p data-testid="usable-card-hint" className="shrink-0 px-2 text-center text-[15px] font-semibold text-[#ffe6b4]">
             {t('You own {0} of the 30 cards a deck needs. Neutral cards count too; open more packs.', usableCount)}
           </p>
+        )}
+        {deckCards.length > 0 && deckCards.length < DECK_SIZE && (
+          <div className="flex shrink-0 justify-between px-1 text-[13px] font-semibold text-[#dcc299]">
+            <span>{t('Keeps your {0} cards', deckCards.length)}</span>
+            <button
+              type="button"
+              data-testid="auto-rebuild-button"
+              disabled={isAutoBuilding || isLoading}
+              onClick={() => void handleAutoBuild('rebuild')}
+              className="pk-link text-[13px]"
+            >
+              {t('Rebuild fresh')}
+            </button>
+          </div>
         )}
         <div className="flex shrink-0 gap-3 p-1">
           <button
             type="button"
             data-testid="auto-starter-button"
             disabled={isAutoBuilding || isLoading}
-            onClick={() => void handleAutoStarter()}
+            onClick={() => void handleAutoBuild('smart')}
             className="pk-btn pk-btn--stone flex-1 !px-2"
           >
-            {isAutoBuilding ? t('Building...') : t('Auto-Build')}
+            {isAutoBuilding
+              ? t('Building...')
+              : deckCards.length === 0
+                ? t('Auto-Build')
+                : deckCards.length < DECK_SIZE
+                  ? t('Complete')
+                  : t('Rebuild')}
           </button>
           <button
             type="button"

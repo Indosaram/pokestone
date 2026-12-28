@@ -11,7 +11,6 @@ import {
   canAddCardToDeck,
   computeManaCurve,
   type CollectionResponse,
-  type DeckResponse,
   type OpenBulkPacksResponse,
   type OpenPackResponse,
   type PulledCard,
@@ -434,28 +433,42 @@ describe('ShopPage & DeckBuilderPage', () => {
     expect(curve[7]).toBe(1);
   });
 
-  it('DeckBuilderPage dims unowned cards, blocks adding unowned cards, and supports Auto-Build Starter Deck', async () => {
+  it('DeckBuilderPage dims unowned cards, blocks adding unowned cards, and supports smart Auto-Build with locked cards and archetypes', async () => {
     await seedAuthenticatedUser({ gold: 0, welcome_packs_remaining: 0, pity_counter: 8 });
 
-    // Build 15 owned cards x2 = 30 legal cards
+    // Build owned cards sample
     const ownedCards = [
       { card_id: 'fire_01', normal_count: 1, golden_count: 1 },
       { card_id: 'fire_02', normal_count: 2, golden_count: 0 },
       { card_id: 'neutral_01', normal_count: 2, golden_count: 0 },
     ];
 
-    const autoDeckCards = Array.from({ length: 30 }, (_, i) => ({
-      card_id: i < 15 ? 'fire_01' : 'neutral_01',
-      finish: 'normal' as const,
-    }));
+    const autoDeckCards = [
+      { card_id: 'fire_01', finish: 'normal' as const },
+      { card_id: 'fire_01', finish: 'golden' as const },
+      ...Array.from({ length: 28 }, (_, i) => ({
+        card_id: i < 14 ? 'fire_02' : 'neutral_01',
+        finish: 'normal' as const,
+      })),
+    ];
 
-    const autoDeckResponse: DeckResponse = {
-      id: 42,
-      name: 'Fire Starter Deck',
+    const autoBuildResponse = {
       hero_class: 'fire',
       cards: autoDeckCards,
-      created_at: 1735200100,
-      updated_at: 1735200100,
+      summary: {
+        requested_archetype: 'aggro',
+        resolved_archetype: 'aggro',
+        score: 88,
+        average_cost: 2.9,
+        minion_count: 22,
+        spell_count: 6,
+        weapon_count: 2,
+        secret_count: 0,
+        class_card_count: 18,
+        neutral_card_count: 12,
+        evolution_pairs: [{ base_card_id: 'fire_01', evolved_card_id: 'fire_02' }],
+        synergy_tags: ['Evolution', 'Aggro Pressure'],
+      },
     };
 
     const fetchMock = vi
@@ -471,7 +484,7 @@ describe('ShopPage & DeckBuilderPage', () => {
         }),
       )
       .mockResolvedValueOnce(mockJson(200, { decks: [] }))
-      .mockResolvedValueOnce(mockJson(201, autoDeckResponse));
+      .mockResolvedValueOnce(mockJson(200, autoBuildResponse));
 
     render(<DeckBuilderPage fetchImpl={fetchMock as unknown as typeof fetch} />);
 
@@ -494,7 +507,7 @@ describe('ShopPage & DeckBuilderPage', () => {
     fireEvent.click(unownedCard.querySelector('[data-testid="card-view-fire_03"]')!);
     expect(screen.getByTestId('deck-card-count').textContent).toBe('0 / 30');
 
-    // Add owned Normal + Golden of fire_01
+    // Add owned Normal + Golden of fire_01 (partial deck -> button becomes Complete & locks cards)
     fireEvent.click(screen.getByTestId('add-normal-fire_01'));
     expect(screen.getByTestId('deck-card-count').textContent).toBe('1 / 30');
     expect((screen.getByTestId('add-normal-fire_01') as HTMLButtonElement).disabled).toBe(true);
@@ -503,12 +516,26 @@ describe('ShopPage & DeckBuilderPage', () => {
     expect(screen.getByTestId('deck-card-count').textContent).toBe('2 / 30');
     expect((screen.getByTestId('add-golden-fire_01') as HTMLButtonElement).disabled).toBe(true);
 
-    // Auto-Build Starter Deck populates 30/30
+    // Switch archetype to Aggro and click Complete (auto-starter-button) -> sends locked_cards to /api/decks/auto-build
+    fireEvent.click(screen.getByTestId('archetype-tab-aggro'));
     fireEvent.click(screen.getByTestId('auto-starter-button'));
     await waitFor(() => {
       expect(screen.getByTestId('deck-card-count').textContent).toBe('30 / 30');
     });
-    expect(screen.getByTestId('deck-status-toast').textContent).toContain('Fire Starter Deck');
+
+    const autoCall = fetchMock.mock.calls[2];
+    expect(String(autoCall[0])).toContain('/api/decks/auto-build');
+    const reqBody = JSON.parse(String((autoCall[1] as RequestInit).body));
+    expect(reqBody.archetype).toBe('aggro');
+    expect(reqBody.locked_cards).toEqual([
+      { card_id: 'fire_01', finish: 'normal' },
+      { card_id: 'fire_01', finish: 'golden' },
+    ]);
+
+    expect(screen.getByTestId('deck-analysis-bar').textContent).toContain('Aggro');
+    expect(screen.getByTestId('deck-analysis-bar').textContent).toContain('1.9');
+    expect(screen.getByTestId('deck-analysis-bar').textContent).toContain('Evo ×1');
+    expect(screen.getByTestId('deck-status-toast').textContent).toContain('2');
     expect((screen.getByTestId('save-deck-button') as HTMLButtonElement).disabled).toBe(false);
   });
 });

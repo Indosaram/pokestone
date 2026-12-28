@@ -221,9 +221,49 @@ export interface SaveDeckRequest {
   cards: DeckCardDto[];
 }
 
+export type DeckArchetype = 'auto' | 'aggro' | 'midrange' | 'control';
+
+export interface EvolutionPairDto {
+  base_card_id: string;
+  evolved_card_id: string;
+}
+
+export interface AutoDeckSummary {
+  requested_archetype: DeckArchetype;
+  resolved_archetype: DeckArchetype;
+  score: number;
+  average_cost: number;
+  minion_count: number;
+  spell_count: number;
+  weapon_count: number;
+  secret_count: number;
+  class_card_count: number;
+  neutral_card_count: number;
+  evolution_pairs: EvolutionPairDto[];
+  synergy_tags: string[];
+}
+
 export interface AutoStarterDeckRequest {
   hero_class?: string;
   name?: string;
+  archetype?: DeckArchetype;
+  locked_cards?: DeckCardDto[];
+  prefer_golden?: boolean;
+  seed?: number;
+}
+
+export interface AutoBuildDeckRequest {
+  hero_class?: string;
+  archetype?: DeckArchetype;
+  locked_cards?: DeckCardDto[];
+  prefer_golden?: boolean;
+  seed?: number;
+}
+
+export interface AutoBuildDeckResponse {
+  hero_class: string;
+  cards: DeckCardDto[];
+  summary: AutoDeckSummary;
 }
 
 export interface CatalogCard {
@@ -708,6 +748,22 @@ export async function deleteDeck(
     `/api/decks/${deckId}`,
     sessionToken,
     { method: 'DELETE' },
+    fetchImpl,
+  );
+}
+
+export async function autoBuildDeck(
+  sessionToken: string,
+  payload: AutoBuildDeckRequest = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<AutoBuildDeckResponse> {
+  return requestJson<AutoBuildDeckResponse>(
+    '/api/decks/auto-build',
+    sessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
     fetchImpl,
   );
 }

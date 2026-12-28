@@ -1,6 +1,7 @@
 //! Standard Core card database (247 collectible cards + tokens), 9 Pokemon class hero powers,
 //! executable `CardEffect` engine, and collection-aware 30-card deck validator.
 
+pub mod deck_builder;
 pub mod deck_validator;
 pub mod hero_powers;
 
@@ -21,6 +22,10 @@ use crate::types::{
     DEFAULT_TYPE_BURST_CHARGES, MAX_HAND_SIZE, MAX_MANA,
 };
 
+pub use deck_builder::{
+    auto_build_deck, AutoBuildError, AutoBuildOptions, AutoDeckResult, AutoDeckSummary,
+    DeckArchetype, EvolutionPair, SynergyTag,
+};
 pub use deck_validator::{validate_deck, DeckEntry, DeckError, OwnedCollection, DECK_SIZE};
 pub use hero_powers::{
     all_hero_classes, execute_hero_power, hero_class_meta, HeroClassMeta, HeroPowerDef,

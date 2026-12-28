@@ -17,7 +17,10 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use pokestone_core::{validate_deck, CardDatabase, CardFinish, DeckEntry, DeckError, HeroClass};
+use pokestone_core::{
+    auto_build_deck, validate_deck, AutoBuildError, AutoBuildOptions, AutoDeckSummary,
+    CardDatabase, CardFinish, DeckArchetype, DeckEntry, DeckError, EvolutionPair, HeroClass,
+};
 use crate::db::{DbError, DbQuery, OptionalExt};
 use crate::db_params;
 use serde::{Deserialize, Serialize};
@@ -29,8 +32,8 @@ use crate::economy::{
     QuestSummary,
 };
 use crate::gacha::{
-    build_legal_starter_deck, hero_class_to_starter_slug, list_class_pack_tickets,
-    load_owned_collection, starter_class_to_hero_class,
+    hero_class_to_starter_slug, list_class_pack_tickets, load_owned_collection,
+    starter_class_to_hero_class,
 };
 use crate::AppState;
 
@@ -187,6 +190,77 @@ pub struct AutoStarterDeckRequest {
     pub hero_class: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub archetype: Option<String>,
+    #[serde(default)]
+    pub locked_cards: Vec<DeckCardDto>,
+    #[serde(default)]
+    pub prefer_golden: Option<bool>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+}
+
+/// Optional request payload for non-destructive `POST /api/decks/auto-build`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AutoBuildDeckRequest {
+    #[serde(default)]
+    pub hero_class: Option<String>,
+    #[serde(default)]
+    pub archetype: Option<String>,
+    #[serde(default)]
+    pub locked_cards: Vec<DeckCardDto>,
+    #[serde(default)]
+    pub prefer_golden: Option<bool>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+}
+
+/// Quantitative & strategic summary returned by `POST /api/decks/auto-build`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoDeckSummaryDto {
+    pub requested_archetype: DeckArchetype,
+    pub resolved_archetype: DeckArchetype,
+    pub score: u32,
+    pub average_cost: f32,
+    pub minion_count: usize,
+    pub spell_count: usize,
+    pub weapon_count: usize,
+    pub secret_count: usize,
+    pub class_card_count: usize,
+    pub neutral_card_count: usize,
+    pub evolution_pairs: Vec<EvolutionPair>,
+    pub synergy_tags: Vec<String>,
+}
+
+impl From<AutoDeckSummary> for AutoDeckSummaryDto {
+    fn from(summary: AutoDeckSummary) -> Self {
+        Self {
+            requested_archetype: summary.requested_archetype,
+            resolved_archetype: summary.resolved_archetype,
+            score: summary.score,
+            average_cost: summary.average_cost,
+            minion_count: summary.minion_count,
+            spell_count: summary.spell_count,
+            weapon_count: summary.weapon_count,
+            secret_count: summary.secret_count,
+            class_card_count: summary.class_card_count,
+            neutral_card_count: summary.neutral_card_count,
+            evolution_pairs: summary.evolution_pairs,
+            synergy_tags: summary
+                .synergy_tags
+                .into_iter()
+                .map(|tag| tag.label().to_string())
+                .collect(),
+        }
+    }
+}
+
+/// Response payload for `POST /api/decks/auto-build` (validated preview, does not persist to DB).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoBuildDeckResponse {
+    pub hero_class: String,
+    pub cards: Vec<DeckCardDto>,
+    pub summary: AutoDeckSummaryDto,
 }
 
 /// Saved deck payload returned by deck CRUD endpoints.
@@ -1015,6 +1089,90 @@ pub async fn delete_deck_handler(
     Ok(Json(outcome?))
 }
 
+impl From<AutoBuildError> for DeckApiError {
+    fn from(err: AutoBuildError) -> Self {
+        match err {
+            AutoBuildError::InsufficientCollection { .. } => Self::InsufficientCollection,
+            AutoBuildError::InvalidLockedCards(deck_err) => Self::Validation(deck_err),
+            AutoBuildError::TooManyLockedCards { actual, max } => {
+                Self::Validation(DeckError::WrongDeckSize {
+                    expected: max,
+                    actual,
+                })
+            }
+        }
+    }
+}
+
+fn parse_deck_archetype(raw: Option<&str>) -> Result<DeckArchetype, DeckApiError> {
+    match raw {
+        None => Ok(DeckArchetype::Auto),
+        Some(s) => DeckArchetype::from_str_opt(s).ok_or_else(|| {
+            DeckApiError::InvalidRequestBody(
+                "Archetype must be one of: auto, aggro, midrange, control.".to_string(),
+            )
+        }),
+    }
+}
+
+/// `POST /api/decks/auto-build` (authenticated)
+///
+/// Builds and validates an intelligent 30-card deck from the authenticated user's owned cards
+/// (optionally preserving `locked_cards` and targeting a specific `archetype`) WITHOUT
+/// persisting a duplicate deck row to SQLite/Postgres.
+pub async fn auto_build_deck_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<AutoBuildDeckResponse>, DeckApiError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let account_id = account.id;
+
+    let req: AutoBuildDeckRequest = if body.is_empty() {
+        AutoBuildDeckRequest::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|err| DeckApiError::InvalidRequestBody(format!("Invalid JSON body: {err}")))?
+    };
+
+    let target_class_raw = req
+        .hero_class
+        .as_deref()
+        .unwrap_or(account.starter_class.as_str());
+    let hero_class = parse_hero_class(target_class_raw).ok_or(DeckApiError::InvalidHeroClass)?;
+    let hero_class_slug = hero_class_to_starter_slug(hero_class).to_string();
+    let archetype = parse_deck_archetype(req.archetype.as_deref())?;
+    let options = AutoBuildOptions {
+        archetype,
+        locked_cards: req.locked_cards.iter().map(DeckEntry::from).collect(),
+        prefer_golden: req.prefer_golden.unwrap_or(true),
+        seed: req.seed,
+    };
+
+    let outcome = state
+        .db
+        .call(move |conn| {
+            let owned = load_owned_collection(conn, account_id)?;
+            let built = match auto_build_deck(hero_class, &owned, &options) {
+                Ok(res) => res,
+                Err(err) => return Ok(Err(DeckApiError::from(err))),
+            };
+            if let Err(err) = validate_deck(hero_class, &built.cards, &owned) {
+                return Ok(Err(DeckApiError::Validation(err)));
+            }
+            let cards_dto: Vec<DeckCardDto> = built.cards.iter().map(DeckCardDto::from).collect();
+            Ok(Ok(AutoBuildDeckResponse {
+                hero_class: hero_class_slug,
+                cards: cards_dto,
+                summary: built.summary.into(),
+            }))
+        })
+        .await
+        .map_err(|_| DeckApiError::Internal)?;
+
+    Ok(Json(outcome?))
+}
+
 /// `POST /api/decks/auto-starter` (authenticated)
 ///
 /// Auto-builds and saves a legal 30-card deck from the authenticated user's owned cards
@@ -1040,6 +1198,13 @@ pub async fn auto_starter_deck_handler(
         .unwrap_or(account.starter_class.as_str());
     let hero_class = parse_hero_class(target_class_raw).ok_or(DeckApiError::InvalidHeroClass)?;
     let hero_class_slug = hero_class_to_starter_slug(hero_class).to_string();
+    let archetype = parse_deck_archetype(req.archetype.as_deref())?;
+    let options = AutoBuildOptions {
+        archetype,
+        locked_cards: req.locked_cards.iter().map(DeckEntry::from).collect(),
+        prefer_golden: req.prefer_golden.unwrap_or(true),
+        seed: req.seed,
+    };
 
     let name = match req.name {
         Some(raw) => validate_deck_name(&raw).ok_or(DeckApiError::InvalidDeckName)?,
@@ -1066,10 +1231,14 @@ pub async fn auto_starter_deck_handler(
             }
             let owned = load_owned_collection(&tx, account_id)?;
 
-            let Some(deck_entries) = build_legal_starter_deck(hero_class, &owned) else {
-                tx.commit()?;
-                return Ok(Err(DeckApiError::InsufficientCollection));
+            let built = match auto_build_deck(hero_class, &owned, &options) {
+                Ok(res) => res,
+                Err(err) => {
+                    tx.commit()?;
+                    return Ok(Err(DeckApiError::from(err)));
+                }
             };
+            let deck_entries = built.cards;
 
             if let Err(err) = validate_deck(hero_class, &deck_entries, &owned) {
                 tx.commit()?;

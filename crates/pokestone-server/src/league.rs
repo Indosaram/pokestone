@@ -12,8 +12,9 @@ use axum::{
     Json,
 };
 use pokestone_core::{
-    CardDatabase, CardFinish, CardKind, DeckEntry, HeroClass, MatchModifiers, PassiveEffect,
-    Rarity, DECK_SIZE, TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
+    auto_build_deck, AutoBuildOptions, CardDatabase, CardFinish, DeckArchetype, DeckEntry,
+    HeroClass, MatchModifiers, OwnedCollection, PassiveEffect, Rarity, TOKEN_POISON_DAGGER_ID,
+    TOKEN_WATER_TOTEM_ID,
 };
 use crate::db::{Db, DbError, DbQuery, OptionalExt};
 use crate::db_params;
@@ -21,7 +22,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::gacha::{grant_class_pack_ticket, hero_class_to_starter_slug};
-use crate::ws::lobby::build_legal_ai_deck;
 use crate::AppState;
 
 /// League difficulty tier.
@@ -385,86 +385,46 @@ pub fn boss_match_modifiers(boss: &LeagueBossDef, difficulty: LeagueDifficulty) 
     }
 }
 
-/// Builds a 30-card legal boss deck, upgrading to Shiny Legendary/Epic-heavy builds for Champion & Elite.
+fn boss_archetype(boss_id: &str) -> DeckArchetype {
+    match boss_id {
+        "gym_1_steven" | "gym_6_sabrina" | "gym_7_valerie" | "e4_1_lorelei" | "e4_4_blue" => {
+            DeckArchetype::Control
+        }
+        "champion_red" | "gym_8_giovanni" => DeckArchetype::Aggro,
+        _ => DeckArchetype::Midrange,
+    }
+}
+
+/// Builds a thematic, curve-balanced 30-card legal boss deck using `pokestone_core::auto_build_deck`,
+/// upgrading to Shiny finishes for Champion Legendaries and Elite difficulty prestige.
 pub fn build_boss_deck(boss: &LeagueBossDef, difficulty: LeagueDifficulty) -> Vec<(String, CardFinish)> {
-    if difficulty == LeagueDifficulty::Normal && !boss.is_champion {
-        return build_legal_ai_deck(boss.hero_class);
-    }
     let db = CardDatabase::standard_core();
-    let mut deck = Vec::with_capacity(DECK_SIZE);
-
-    // Prioritize class Legendaries + balanced minion core (>= 16 minions) + high-rarity spells/weapons,
-    // preserving Golden finish for Champion/Elite prestige and leaving 4 slots for Neutral curve.
-    let class_cards = db.class_cards(boss.hero_class);
-    let finish_for = |rarity: Rarity| {
-        if rarity == Rarity::Legendary || difficulty == LeagueDifficulty::Elite {
-            CardFinish::Golden
-        } else {
-            CardFinish::Normal
-        }
+    let owned = OwnedCollection::complete_playset(CardFinish::Normal);
+    let options = AutoBuildOptions {
+        archetype: boss_archetype(boss.id),
+        prefer_golden: false,
+        ..Default::default()
     };
-    let rarity_rank = |rarity: Rarity| match rarity {
-        Rarity::Legendary => 0,
-        Rarity::Epic => 1,
-        Rarity::Rare => 2,
-        Rarity::Common => 3,
-    };
+    let built = auto_build_deck(boss.hero_class, &owned, &options)
+        .expect("complete playset always builds a legal 30-card boss deck");
 
-    let mut class_minions: Vec<_> = class_cards
-        .iter()
-        .copied()
-        .filter(|c| c.def.kind == CardKind::Minion)
-        .collect();
-    class_minions.sort_by_key(|c| (rarity_rank(c.def.rarity), c.def.cost, c.def.id.as_str()));
-
-    let mut class_non_minions: Vec<_> = class_cards
-        .iter()
-        .copied()
-        .filter(|c| c.def.kind != CardKind::Minion)
-        .collect();
-    class_non_minions.sort_by_key(|c| (rarity_rank(c.def.rarity), c.def.cost, c.def.id.as_str()));
-
-    // 1. Add class minions up to 16 (keeps all Legendaries & evolution lines intact).
-    for entry in &class_minions {
-        let finish = finish_for(entry.def.rarity);
-        for _ in 0..entry.def.rarity.max_copies_in_deck() {
-            if deck.len() >= 16 {
-                break;
-            }
-            deck.push((entry.def.id.clone(), finish));
-        }
-    }
-
-    // 2. Add 1 copy of each high-rarity spell/secret/weapon first, then 2nd copies up to 26 class cards.
-    for pass in 0..2 {
-        for entry in &class_non_minions {
-            if deck.len() >= 26 {
-                break;
-            }
-            let already = deck.iter().filter(|(id, _)| id == &entry.def.id).count();
-            if already <= pass && already < entry.def.rarity.max_copies_in_deck() {
-                deck.push((entry.def.id.clone(), finish_for(entry.def.rarity)));
-            }
-        }
-    }
-
-    // 3. Fill remaining slots with low/mid Neutral minions so Elite/Champion decks stay board-consistent.
-    let mut neutrals: Vec<_> = db
-        .neutral_cards()
+    built
+        .cards
         .into_iter()
-        .filter(|c| c.def.kind == CardKind::Minion && c.def.rarity != Rarity::Legendary)
-        .collect();
-    neutrals.sort_by_key(|c| (c.def.cost, c.def.id.as_str()));
-    for entry in neutrals {
-        let max_copies = entry.def.rarity.max_copies_in_deck();
-        for _ in 0..max_copies {
-            if deck.len() >= DECK_SIZE {
-                return deck;
-            }
-            deck.push((entry.def.id.clone(), CardFinish::Normal));
-        }
-    }
-    deck
+        .map(|entry| {
+            let rarity = db
+                .get(&entry.card_id)
+                .map_or(Rarity::Common, |c| c.def.rarity);
+            let finish = if difficulty == LeagueDifficulty::Elite
+                || (boss.is_champion && rarity == Rarity::Legendary)
+            {
+                CardFinish::Golden
+            } else {
+                CardFinish::Normal
+            };
+            (entry.card_id, finish)
+        })
+        .collect()
 }
 
 /// First-clear and repeat bonus rewards `(gold, dust, class_pack_tickets)`.

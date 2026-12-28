@@ -18,9 +18,11 @@ pub mod types;
 pub use ai::{choose_action, choose_mulligan};
 
 pub use cards::{
-    all_hero_classes, execute_card_effect, execute_hero_power, hero_class_meta, validate_deck,
-    CardAssetMeta, CardDatabase, CardEffect, CardEntry, DeckEntry, DeckError, EffectOutcome,
-    HeroClassMeta, HeroPowerDef, HeroPowerEffect, OwnedCollection, SecretTrigger, DECK_SIZE,
+    all_hero_classes, auto_build_deck, execute_card_effect, execute_hero_power, hero_class_meta,
+    validate_deck, AutoBuildError, AutoBuildOptions, AutoDeckResult, AutoDeckSummary,
+    CardAssetMeta, CardDatabase, CardEffect, CardEntry, DeckArchetype, DeckEntry, DeckError,
+    EffectOutcome, EvolutionPair, HeroClassMeta, HeroPowerDef, HeroPowerEffect, OwnedCollection,
+    SecretTrigger, SynergyTag, DECK_SIZE,
 };
 pub use damage::{
     apply_aoe_damage, apply_damage, apply_healing, board_negates_weakness, calculate_damage,

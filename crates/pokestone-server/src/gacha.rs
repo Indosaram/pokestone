@@ -24,8 +24,8 @@ use axum::{
     Json,
 };
 use pokestone_core::{
-    CardDatabase, CardEntry, CardFinish, CardKind, DeckEntry, HeroClass, OwnedCollection, Rarity,
-    DECK_SIZE,
+    auto_build_deck, AutoBuildOptions, CardDatabase, CardEntry, CardFinish, CardKind, DeckEntry,
+    HeroClass, OwnedCollection, Rarity, DECK_SIZE,
 };
 use rand::{rngs::OsRng, Rng};
 use crate::db::{DbError, DbQuery, OptionalExt};
@@ -543,48 +543,16 @@ pub fn load_owned_collection<C: DbQuery>(
     Ok(collection)
 }
 
-/// Greedily builds a legal 30-card deck for `hero_class` from `owned`, preferring Golden copies
-/// while respecting combined Normal + Golden copy caps. Returns `None` if fewer than 30 legal
-/// deck slots are owned.
+/// Builds a curve-balanced, synergy-optimized legal 30-card deck for `hero_class` from `owned`,
+/// preferring Golden copies while respecting combined Normal + Golden copy caps.
+/// Returns `None` if fewer than 30 legal deck slots are owned.
 pub fn build_legal_starter_deck(
     hero_class: HeroClass,
     owned: &OwnedCollection,
 ) -> Option<Vec<DeckEntry>> {
-    let db = CardDatabase::standard_core();
-    let mut deck = Vec::with_capacity(DECK_SIZE);
-
-    // Prefer class cards first, then neutral cards.
-    let eligible_cards = db
-        .class_cards(hero_class)
-        .into_iter()
-        .chain(db.neutral_cards());
-
-    for card in eligible_cards {
-        if deck.len() >= DECK_SIZE {
-            break;
-        }
-        let max_copies = card.def.rarity.max_copies_in_deck();
-        let golden_owned = owned.count(&card.def.id, CardFinish::Golden);
-        let normal_owned = owned.count(&card.def.id, CardFinish::Normal);
-
-        let mut remaining_for_card = max_copies.min(DECK_SIZE - deck.len());
-        let golden_take = golden_owned.min(remaining_for_card);
-        for _ in 0..golden_take {
-            deck.push(DeckEntry::golden(card.def.id.clone()));
-        }
-        remaining_for_card -= golden_take;
-
-        let normal_take = normal_owned.min(remaining_for_card);
-        for _ in 0..normal_take {
-            deck.push(DeckEntry::normal(card.def.id.clone()));
-        }
-    }
-
-    if deck.len() == DECK_SIZE {
-        Some(deck)
-    } else {
-        None
-    }
+    auto_build_deck(hero_class, owned, &AutoBuildOptions::default())
+        .ok()
+        .map(|res| res.cards)
 }
 
 fn roll_pack_cards<R: Rng>(
