@@ -236,14 +236,21 @@ export function slash(fx: FxEngine, at: FxPoint, angle: number, type: PokemonTyp
 }
 
 /** Throws an element bolt along an arc. It lands after `seconds`. */
-export function projectile(fx: FxEngine, from: FxPoint, to: FxPoint, type: PokemonType, seconds: number): void {
+export function projectile(
+  fx: FxEngine,
+  from: FxPoint,
+  to: FxPoint,
+  type: PokemonType,
+  seconds: number,
+  boosted = false,
+): void {
   const el = ELEMENTS[type];
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
   const bend = distance * rand(0.1, 0.22) * (Math.random() < 0.5 ? -1 : 1);
   const normal = { x: -(to.y - from.y) / Math.max(1, distance), y: (to.x - from.x) / Math.max(1, distance) };
   const mid = { x: (from.x + to.x) / 2 + normal.x * bend, y: (from.y + to.y) / 2 + normal.y * bend };
   let last = from;
-  fx.emit({ shape: 'ring', ...from, life: 0.3, size: 30, endSize: 130, color: el.main });
+  fx.emit({ shape: 'ring', ...from, life: 0.3, size: 30, endSize: boosted ? 165 : 130, color: boosted ? '#86d8ff' : el.main });
   if (type === 'Electric') {
     const a = Math.atan2(to.y - from.y, to.x - from.x);
     for (let i = 0; i < 4; i += 1) {
@@ -256,8 +263,24 @@ export function projectile(fx: FxEngine, from: FxPoint, to: FxPoint, type: Pokem
     const x = (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * mid.x + t * t * to.x;
     const y = (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * mid.y + t * t * to.y;
     const heading = Math.atan2(y - last.y, x - last.x);
-    fx.emit({ shape: 'glow', x, y, life: 0.12, size: 120, endSize: 60, color: el.main, fadeIn: 0.01 });
-    fx.emit({ shape: 'glow', x, y, life: 0.1, size: 54, endSize: 30, color: el.core, fadeIn: 0.01 });
+    fx.emit({ shape: 'glow', x, y, life: 0.12, size: boosted ? 155 : 120, endSize: boosted ? 78 : 60, color: el.main, fadeIn: 0.01 });
+    fx.emit({ shape: 'glow', x, y, life: 0.1, size: boosted ? 72 : 54, endSize: 30, color: boosted ? '#e4f8ff' : el.core, fadeIn: 0.01 });
+    if (boosted && Math.random() < 0.72) {
+      fx.emit({
+        shape: 'star',
+        x: x + rand(-18, 18),
+        y: y + rand(-18, 18),
+        vx: -Math.cos(heading) * rand(30, 110) + rand(-40, 40),
+        vy: -Math.sin(heading) * rand(30, 110) + rand(-40, 40),
+        life: rand(0.28, 0.56),
+        size: rand(16, 30),
+        endSize: 4,
+        rot: rand(0, TAU),
+        spin: rand(-6, 6),
+        color: '#c4f0ff',
+        endColor: '#8d68ff',
+      });
+    }
     const steps = Math.max(1, Math.ceil(Math.hypot(x - last.x, y - last.y) / 13));
     for (let i = 0; i < steps; i += 1) {
       const f = i / steps;
@@ -321,6 +344,117 @@ export function abilityPulse(fx: FxEngine, at: FxPoint, type: PokemonType): void
   const el = ELEMENTS[type];
   fx.emit({ shape: 'rune', ...at, life: 0.6, size: 90, endSize: 160, spin: 2.2, color: el.main, alpha: 0.8 });
   fx.emit({ shape: 'glow', ...at, life: 0.4, size: 170, endSize: 90, color: '#ffe9bd', fadeIn: 0.04 });
+}
+
+/** A Spell Damage minion enters play or evolves: arcane sapphire-violet seal and rising star motes. */
+export function spellPowerSummon(fx: FxEngine, at: FxPoint, amount = 1): void {
+  const k = Math.min(2.2, 0.9 + amount * 0.35);
+  fx.emit({ shape: 'rune', ...at, life: 0.85, size: 96, endSize: 195 * k, spin: 2.4, color: '#78d2ff', endColor: '#9668ff', alpha: 0.82 });
+  fx.emit({ shape: 'ring', ...at, life: 0.55, size: 42, endSize: 170 * k, color: '#a8e8ff', endColor: '#8c64ff' });
+  for (let i = 0; i < Math.round(10 * k); i += 1) {
+    fx.emit({
+      shape: 'star',
+      x: at.x + rand(-42, 42),
+      y: at.y + rand(-24, 38),
+      vx: rand(-24, 24),
+      vy: rand(-150, -60),
+      delay: rand(0, 0.25),
+      life: rand(0.45, 0.9),
+      size: rand(12, 24),
+      endSize: 3,
+      rot: rand(0, TAU),
+      spin: rand(-5, 5),
+      color: '#e4f8ff',
+      endColor: '#8d68ff',
+    });
+  }
+}
+
+/** A Spell Damage minion resonates while empowering a spell or damaging secret. */
+export function spellPowerPulse(fx: FxEngine, at: FxPoint, amount = 1): void {
+  const k = Math.min(2, 0.9 + amount * 0.3);
+  fx.emit({ shape: 'rune', ...at, life: 0.65, size: 84, endSize: 175 * k, spin: -2.8, color: '#7ad4ff', endColor: '#a272ff', alpha: 0.9 });
+  fx.emit({ shape: 'glow', ...at, life: 0.45, size: 165 * k, endSize: 85, color: '#a8e4ff', endColor: '#7a5cff', fadeIn: 0.03 });
+  spray(fx, Math.round(10 * k), at, [70, 230], () => ({
+    shape: 'star',
+    drag: 2.6,
+    gravity: -90,
+    life: rand(0.35, 0.72),
+    size: rand(14, 26),
+    endSize: 4,
+    rot: rand(0, TAU),
+    spin: rand(-6, 6),
+    color: '#e8faff',
+    endColor: '#8f6bff',
+  }));
+}
+
+/** Streams arcane sapphire-violet energy from a Spell Damage minion into the caster's spell origin. */
+export function spellPowerLink(fx: FxEngine, from: FxPoint, to: FxPoint, seconds = 0.34): void {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (distance < 24) return;
+  const bend = distance * 0.16 * (from.x < to.x ? -1 : 1);
+  const normal = { x: -(to.y - from.y) / distance, y: (to.x - from.x) / distance };
+  const mid = { x: (from.x + to.x) / 2 + normal.x * bend, y: (from.y + to.y) / 2 + normal.y * bend };
+  fx.addEmitter((age) => {
+    const raw = Math.min(1, age / seconds);
+    const t = raw * raw * (3 - 2 * raw);
+    const x = (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * mid.x + t * t * to.x;
+    const y = (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * mid.y + t * t * to.y;
+    fx.emit({ shape: 'glow', x, y, life: 0.16, size: 62, endSize: 22, color: '#8ad8ff', endColor: '#8d68ff', fadeIn: 0.01 });
+    fx.emit({
+      shape: 'star',
+      x: x + rand(-10, 10),
+      y: y + rand(-10, 10),
+      vx: rand(-30, 30),
+      vy: rand(-45, 15),
+      life: rand(0.22, 0.44),
+      size: rand(14, 24),
+      endSize: 3,
+      rot: rand(0, TAU),
+      spin: rand(-6, 6),
+      color: '#e8faff',
+      endColor: '#9c72ff',
+    });
+    return raw < 1;
+  });
+}
+
+/** Supercharged arcane casting circle when Spell Damage amplifies a spell or secret. */
+export function spellPowerCast(fx: FxEngine, at: FxPoint, type: PokemonType, bonus: number): void {
+  const el = ELEMENTS[type];
+  const k = Math.min(2.1, 1 + bonus * 0.25);
+  fx.emit({ shape: 'rune', ...at, life: 0.82, size: 110, endSize: 250 * k, spin: 2.6, color: '#8ad8ff', endColor: '#9668ff', alpha: 0.92 });
+  fx.emit({ shape: 'ring', ...at, life: 0.56, size: 46, endSize: 240 * k, color: '#d8f4ff', endColor: el.main });
+  fx.emit({ shape: 'rays', ...at, life: 0.52, size: 130, endSize: 290 * k, rot: rand(0, TAU), color: '#a8e4ff', endColor: '#8a60ff', alpha: 0.72, fadeIn: 0.03 });
+  spray(fx, Math.round(14 * k), at, [110, 340], () => ({
+    shape: 'star',
+    drag: 2.8,
+    life: rand(0.32, 0.68),
+    size: rand(14, 28),
+    endSize: 4,
+    rot: rand(0, TAU),
+    spin: rand(-7, 7),
+    color: '#eefbff',
+    endColor: '#8d68ff',
+  }));
+}
+
+/** Arcane star shockwave layered onto an amplified spell impact. */
+export function spellPowerImpact(fx: FxEngine, at: FxPoint, bonus: number): void {
+  const k = Math.min(2, 0.9 + bonus * 0.28);
+  fx.emit({ shape: 'ring', ...at, life: 0.48, size: 36, endSize: 220 * k, color: '#9ee4ff', endColor: '#8f64ff', alpha: 0.85, fadeIn: 0.02 });
+  spray(fx, Math.round(12 * k), at, [160, 460], () => ({
+    shape: 'star',
+    drag: 3,
+    life: rand(0.32, 0.68),
+    size: rand(16, 32),
+    endSize: 4,
+    rot: rand(0, TAU),
+    spin: rand(-8, 8),
+    color: '#eefbff',
+    endColor: '#8f66ff',
+  }));
 }
 
 /** Behind the portrait while a Legendary is announced. Lasts `seconds`. */

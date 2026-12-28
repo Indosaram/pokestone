@@ -410,3 +410,56 @@ describe('typeEffectiveness — 18-Type Matrix & Exact Damage Math', () => {
     expect(calculateTypeDamage(5, 'Fire', 'Grass', 0, { weaknessNegated: true }).finalDamage).toBe(5);
   });
 });
+
+describe('Spell Damage UI — CardView boosted text & MinionToken arcane aura', () => {
+  it('renders *N* boosted damage values and arcane shimmer on damaging spells/secrets only', () => {
+    const damagingSpell = makeCard({
+      cardId: 'esper_08',
+      name: 'Focus Blast',
+      kind: 'Spell',
+      pokemonType: 'Fighting',
+      attack: undefined,
+      health: undefined,
+      keywords: [],
+      text: 'Deal 8 damage to a target.',
+    });
+    const utilitySpell = makeCard({
+      cardId: 'esper_05',
+      name: 'Calm Mind',
+      kind: 'Spell',
+      pokemonType: 'Psychic',
+      attack: undefined,
+      health: undefined,
+      keywords: [],
+      text: 'Draw 2 cards.',
+    });
+
+    render(
+      <div>
+        <CardView card={damagingSpell} spellDamageBonus={2} />
+        <CardView card={utilitySpell} spellDamageBonus={2} />
+      </div>,
+    );
+
+    const boostedEl = screen.getByTestId('card-view-esper_08');
+    expect(boostedEl.getAttribute('data-spell-boosted')).toBe('true');
+    expect(boostedEl.querySelector('[data-testid="spell-boosted-aura"]')).toBeTruthy();
+    expect(screen.getByTestId('spell-damage-boosted-value').textContent).toBe('*10*');
+
+    const utilityEl = screen.getByTestId('card-view-esper_05');
+    expect(utilityEl.getAttribute('data-spell-boosted')).toBe('false');
+    expect(utilityEl.querySelector('[data-testid="spell-boosted-aura"]')).toBeNull();
+  });
+
+  it('renders Spell Damage arcane aura and +N emblem on MinionToken when spellDamage > 0', () => {
+    const { rerender } = render(<MinionToken minion={makeMinion({ spellDamage: 2 })} />);
+    expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-spell-damage')).toBe('2');
+    expect(screen.getByTestId('spell-damage-aura')).toBeTruthy();
+    expect(screen.getByTestId('spell-damage-mark').textContent).toContain('+2');
+
+    rerender(<MinionToken minion={makeMinion({ spellDamage: 0 })} />);
+    expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-spell-damage')).toBe('0');
+    expect(screen.queryByTestId('spell-damage-aura')).toBeNull();
+    expect(screen.queryByTestId('spell-damage-mark')).toBeNull();
+  });
+});

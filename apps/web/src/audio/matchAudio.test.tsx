@@ -176,6 +176,12 @@ describe('MatchAudioEngine SFX & BGM', () => {
       expect(engine.play(kind)).toBe(true);
     }
     expect(engine.playSpellCast('Fire')).toBe(true);
+    mock.oscStart.mockClear();
+    expect(engine.playSpellCast('Fire', 0)).toBe(true);
+    const baseOscCount = mock.oscStart.mock.calls.length;
+    mock.oscStart.mockClear();
+    expect(engine.playSpellCast('Fire', 2)).toBe(true);
+    expect(mock.oscStart.mock.calls.length).toBeGreaterThan(baseOscCount);
     expect(engine.playAttackHit(8)).toBe(true);
     expect(engine.playPackReveal('Legendary', true)).toBe(true);
     expect(engine.playToyInteract('cinnabar-volcano-caldera')).toBe(true);

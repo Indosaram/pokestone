@@ -485,6 +485,11 @@ fn execute_effect_inner(
 ) -> Result<(), EngineError> {
     let opponent = player.opponent();
     let attack_type = card.def.pokemon_type;
+    let spell_dmg = if matches!(card.def.kind, CardKind::Spell | CardKind::Secret) {
+        crate::keywords::total_spell_damage(state, player)
+    } else {
+        0
+    };
 
     match effect {
         CardEffect::Vanilla
@@ -497,7 +502,7 @@ fn execute_effect_inner(
                 state,
                 Some(TargetRef::Hero(player)),
                 resolved,
-                *amount,
+                amount.saturating_add(spell_dmg).max(0),
                 attack_type,
                 false,
             )?;
@@ -526,7 +531,7 @@ fn execute_effect_inner(
                     state,
                     Some(TargetRef::Hero(player)),
                     TargetRef::Minion(eid),
-                    *amount,
+                    amount.saturating_add(spell_dmg).max(0),
                     attack_type,
                     false,
                 )?;
@@ -545,7 +550,9 @@ fn execute_effect_inner(
             }
         }
         CardEffect::DamageByArmor => {
-            let amount = state.player(player).hero.armor as i32;
+            let amount = (state.player(player).hero.armor as i32)
+                .saturating_add(spell_dmg)
+                .max(0);
             let target_eid = match target {
                 Some(TargetRef::Minion(eid)) => Some(eid),
                 _ => state.player(opponent).board.first().map(|m| m.entity_id),
@@ -567,7 +574,7 @@ fn execute_effect_inner(
                 state,
                 Some(TargetRef::Hero(player)),
                 TargetRef::Hero(opponent),
-                *amount,
+                amount.saturating_add(spell_dmg).max(0),
                 attack_type,
                 false,
             )?;
@@ -589,7 +596,7 @@ fn execute_effect_inner(
                     state,
                     Some(TargetRef::Hero(player)),
                     TargetRef::Minion(eid),
-                    *amount,
+                    amount.saturating_add(spell_dmg).max(0),
                     attack_type,
                     false,
                 )?;
@@ -604,7 +611,7 @@ fn execute_effect_inner(
                     state,
                     Some(TargetRef::Hero(player)),
                     TargetRef::Hero(opponent),
-                    *amount,
+                    amount.saturating_add(spell_dmg).max(0),
                     attack_type,
                     false,
                 )?;
@@ -628,7 +635,7 @@ fn execute_effect_inner(
                     state,
                     Some(TargetRef::Hero(player)),
                     TargetRef::Minion(eid),
-                    *amount,
+                    amount.saturating_add(spell_dmg).max(0),
                     attack_type,
                     false,
                 )?;
@@ -1146,6 +1153,33 @@ fn execute_effect_inner(
             state.pending_discover = Some(PendingDiscover { player, options });
         }
         CardEffect::Combo { base, bonus } => {
+            if state.player(player).cards_played_this_turn > 0 {
+                if let (
+                    CardEffect::DealDamage {
+                        amount: base_amt,
+                        freeze: base_freeze,
+                    },
+                    CardEffect::DealDamage {
+                        amount: bonus_amt,
+                        freeze: bonus_freeze,
+                    },
+                ) = (base.as_ref(), bonus.as_ref())
+                {
+                    let combined = CardEffect::DealDamage {
+                        amount: base_amt.saturating_add(*bonus_amt),
+                        freeze: *base_freeze || *bonus_freeze,
+                    };
+                    return execute_effect_inner(
+                        state,
+                        player,
+                        card,
+                        &combined,
+                        target,
+                        choose_one_index,
+                        outcome,
+                    );
+                }
+            }
             execute_effect_inner(state, player, card, base, target, choose_one_index, outcome)?;
             if state.player(player).cards_played_this_turn > 0 {
                 execute_effect_inner(

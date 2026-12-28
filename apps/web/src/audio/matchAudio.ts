@@ -1170,7 +1170,7 @@ export class MatchAudioEngine {
 
   // ---- Rich parameterized helpers ----
 
-  playSpellCast(type?: PokemonType): boolean {
+  playSpellCast(type?: PokemonType, spellDamageBonus = 0): boolean {
     const ctx = this.canPlaySfx();
     if (!ctx) return false;
     const base = (type && TYPE_SPELL_PITCH[type]) ?? 420;
@@ -1200,6 +1200,26 @@ export class MatchAudioEngine {
       peakGain: 0.11,
       wave: 'sine',
     });
+    if (spellDamageBonus > 0) {
+      const lift = 1 + Math.min(4, spellDamageBonus) * 0.08;
+      this.playTone(ctx, {
+        offset: 0.02,
+        duration: 0.3,
+        startFreq: 740 * lift,
+        endFreq: 1180 * lift,
+        peakGain: 0.11,
+        wave: 'sine',
+      });
+      this.playTone(ctx, {
+        offset: 0.09,
+        duration: 0.34,
+        startFreq: 1110 * lift,
+        endFreq: 1560 * lift,
+        peakGain: 0.09,
+        wave: 'triangle',
+        cutoffStart: 3600,
+      });
+    }
     return true;
   }
 

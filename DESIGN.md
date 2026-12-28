@@ -83,6 +83,10 @@ Server updates are queued by `useMatchPlayback` and shown one at a time. `TableD
 
 While an evolution card is held, every minion it can evolve gets the green ring and a badge with the reduced mana cost. Over such a minion the held card disappears so the badge stays readable. The minion turns white, grows and lands as the next stage. A minion with an ongoing ability carries a gold spark in its keyword strip and pulses each time the ability fires.
 
+### Spell Damage
+
+A minion with Spell Damage carries a sapphire-violet arcane aura, orbiting star motes, and a `+{N}` arcane star emblem in its keyword strip (removed immediately if silenced). Damaging spells and secrets in hand show boosted numbers in `*N*` sapphire emphasis with a subtle arcane art shimmer. Casting an empowered spell or triggering a damaging secret channels arcane links from each Spell Damage minion into the caster, intensifies the cast rune and projectile trail, and layers an arcane star burst and crystal harmonic chime onto the hit. Under `prefers-reduced-motion`, looping auras settle into a static arcane sheen.
+
 ## 7. Language
 
 Every visible string goes through `t` in `src/i18n`; the English text is the key and `ko.json` holds the Korean. Card text is converted by `cardText`, server messages by `serverText`, species names by `pokemonName`. The header switch saves the choice and reloads.

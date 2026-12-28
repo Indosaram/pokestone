@@ -34,6 +34,7 @@ export interface MinionTokenData {
   poisonous?: boolean;
   lifesteal?: boolean;
   deathrattle?: boolean;
+  spellDamage?: number;
   ongoing?: boolean;
   typeGuard?: boolean;
   canAttack?: boolean;
@@ -105,6 +106,8 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   const hasPoisonous = Boolean(minion.poisonous || kwSet.has('Poisonous'));
   const hasLifesteal = Boolean(minion.lifesteal || kwSet.has('Lifesteal'));
   const hasWindfury = Boolean(minion.windfury || kwSet.has('Windfury'));
+  const spellDamage = Math.max(0, Math.trunc(minion.spellDamage ?? 0));
+  const hasSpellDamage = spellDamage > 0;
 
   const isGolden = minion.finish === 'golden';
   const typeMeta = POKEMON_TYPE_META[minion.pokemonType];
@@ -162,10 +165,11 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       data-taunt={hasTaunt ? 'true' : 'false'}
       data-divine-shield={hasDivineShield ? 'true' : 'false'}
       data-type-guard={minion.typeGuard ? 'true' : 'false'}
+      data-spell-damage={spellDamage}
       role="button"
       tabIndex={0}
-      aria-label={`${minion.name} (${minion.attack}/${minion.health}, ${typeMeta.label}${hasTaunt ? `, ${t('Taunt')}` : ''}${hasDivineShield ? `, ${t('Divine Shield')}` : ''})`}
-      title={`${minion.name} · ${minion.attack}/${minion.health} (${typeMeta.label})`}
+      aria-label={`${minion.name} (${minion.attack}/${minion.health}, ${typeMeta.label}${hasTaunt ? `, ${t('Taunt')}` : ''}${hasDivineShield ? `, ${t('Divine Shield')}` : ''}${hasSpellDamage ? `, ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
+      title={`${minion.name} · ${minion.attack}/${minion.health} (${typeMeta.label}${hasSpellDamage ? ` · ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
       className={[
         'relative flex h-[138px] w-[112px] select-none flex-col items-center justify-center transition-transform duration-150',
         minion.canAttack ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
@@ -223,6 +227,19 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
 
       {(minion.canAttack || highlighted || targeted) && (
         <span className="hs-token-ring" data-tone={targeted && evolveCost === undefined ? 'target' : 'ready'} aria-hidden="true" />
+      )}
+
+      {/* Arcane Sapphire-Violet Spell Damage Aura & Orbiting Star Motes */}
+      {hasSpellDamage && (
+        <div
+          data-testid="spell-damage-aura"
+          className="hs-token-spell-aura"
+          aria-hidden="true"
+        >
+          <span className="hs-token-spell-mote hs-token-spell-mote--1" />
+          <span className="hs-token-spell-mote hs-token-spell-mote--2" />
+          <span className="hs-token-spell-mote hs-token-spell-mote--3" />
+        </div>
       )}
 
       {evolveCost !== undefined && (
@@ -329,9 +346,19 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         >{t('zZ')}</span>
       )}
 
-      {/* Bottom Keyword Emblem Icons (ongoing ability, Deathrattle, Poisonous, Lifesteal, Windfury) */}
-      {(minion.ongoing || hasDeathrattle || hasPoisonous || hasLifesteal || hasWindfury) && (
+      {/* Bottom Keyword Emblem Icons (Spell Damage, ongoing ability, Deathrattle, Poisonous, Lifesteal, Windfury) */}
+      {(hasSpellDamage || minion.ongoing || hasDeathrattle || hasPoisonous || hasLifesteal || hasWindfury) && (
         <div className="pointer-events-none absolute bottom-[6px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[#d6b26a] bg-[#211307] px-1.5 py-[2px] text-[#ffe9bd]">
+          {hasSpellDamage && (
+            <span
+              data-testid="spell-damage-mark"
+              title={t('Spell Damage +{0}', spellDamage)}
+              className="inline-flex items-center gap-[1px] font-[family-name:var(--pk-display)] text-[11px] leading-none text-[#a8e4ff]"
+            >
+              <GameIcon name="spell" className="h-3.5 w-3.5 text-[#6fd0ff]" />
+              <span>+{spellDamage}</span>
+            </span>
+          )}
           {minion.ongoing && <span data-testid="ongoing-mark" title={t('Ongoing ability')}><GameIcon name="power" className="h-3.5 w-3.5 text-[#ffd25e]" /></span>}
           {hasDeathrattle && <span title={t('Deathrattle')}><GameIcon name="skull" className="h-3.5 w-3.5" /></span>}
           {hasPoisonous && <span title={t('Poisonous')}><GameIcon name="vial" className="h-3.5 w-3.5 text-[#8ff06a]" /></span>}

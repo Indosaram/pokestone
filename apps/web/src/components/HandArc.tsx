@@ -12,6 +12,7 @@ export interface HandCardEntry {
   card: CardViewData;
   playable?: boolean;
   comboActive?: boolean;
+  spellDamageBonus?: number;
 }
 
 export interface HandArcProps {
@@ -210,6 +211,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                 card={entry.card}
                 playable={entry.playable}
                 comboActive={entry.comboActive}
+                spellDamageBonus={entry.spellDamageBonus}
                 selected={isSelected}
                 hoverable={false}
                 disableKeywordTooltip={disableKeywordTooltip}

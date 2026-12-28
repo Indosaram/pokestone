@@ -12,10 +12,19 @@ import {
   projectile,
   shieldBreak,
   slash,
+  spellPowerCast,
+  spellPowerImpact,
+  spellPowerLink,
+  spellPowerPulse,
+  spellPowerSummon,
   summon,
   superEffective,
   type FxPoint,
 } from '../fx/effects';
+import {
+  computeTotalSpellDamage,
+  isSpellDamageBoostedCard,
+} from '../components/spellDamage';
 import type { FxEngine } from '../fx/fxEngine';
 import { getCatalogCard, type CatalogCard } from '../state/collectionApi';
 import type { ActiveMatchState, GameEvent, PlayerId, TargetRef } from '../state/matchClient';
@@ -35,8 +44,8 @@ export interface MatchSceneRefs {
   handCard: (entityId: number) => HTMLElement | null;
   /** The card just dropped on the table, still waiting for the server. */
   placedCard: () => HTMLElement | null;
-  /** Shows a card the opponent has just played. */
-  reveal: (cardId: string) => void;
+  /** Shows a card the opponent has just played (or a triggered secret), with active Spell Damage bonus. */
+  reveal: (cardId: string, spellDamageBonus?: number) => void;
   /** Sound for a Legendary minion's entrance. */
   fanfare: () => void;
   /** Audio engine for animation-synced combat & board SFX. */
@@ -69,6 +78,23 @@ function pick<T>(events: readonly GameEvent[], name: string): T[] {
 
 function playersOf(match: ActiveMatchState) {
   return match.state.players;
+}
+
+function spellDamageSourcesOf(match: ActiveMatchState, playerId: PlayerId) {
+  const player = playersOf(match).find((p) => p.id === playerId);
+  if (!player) return { total: 0, minions: [] as Array<{ entity_id: number; spell_damage: number }> };
+  const minions = player.board
+    .filter((m) => !m.silenced && (m.spell_damage ?? 0) > 0)
+    .map((m) => ({ entity_id: m.entity_id, spell_damage: m.spell_damage }));
+  return { total: computeTotalSpellDamage(player), minions };
+}
+
+function minionSpellDamageOf(match: ActiveMatchState, entityId: number): number {
+  for (const player of playersOf(match)) {
+    const minion = player.board.find((m) => m.entity_id === entityId);
+    if (minion) return minion.silenced ? 0 : Math.max(0, minion.spell_damage ?? 0);
+  }
+  return 0;
 }
 
 function typeOf(match: ActiveMatchState, ref: TargetRef | null): PokemonType | null {
@@ -150,11 +176,47 @@ export class TableDirector implements MatchDirector {
     }
 
     const attack = pick<{ attacker: TargetRef; defender: TargetRef }>(events, 'AttackDeclared')[0];
-    const secret = pick<{ card_id: string }>(events, 'SecretTriggered')[0];
+    const secret = pick<{ owner?: PlayerId; card_id: string }>(events, 'SecretTriggered')[0];
+    const wasCountered = pick<{ card_id: string }>(events, 'SpellCountered').length > 0;
+    const allDamageHits = pick<DamageEvent>(events, 'DamageDealt').filter(
+      (d) => d.amount > 0 || d.effectiveness,
+    );
+    const poppedShieldTargets: Array<{ target: TargetRef }> = pick<{ entity_id: number }>(
+      events,
+      'DivineShieldPopped',
+    ).map(({ entity_id }) => ({ target: { Minion: entity_id } }));
+    const secretCardMeta = secret ? getCatalogCard(secret.card_id) : undefined;
+    const secretSpellBonus =
+      secret?.owner && secretCardMeta && isSpellDamageBoostedCard(secretCardMeta)
+        ? spellDamageSourcesOf(prev, secret.owner).total
+        : 0;
+    const triggerSecretSpellResonance = (waitMs: number) => {
+      if (!secret?.owner || secretSpellBonus <= 0) return;
+      const secretHasDamage =
+        allDamageHits.some(
+          (d) => d.source && 'Hero' in d.source && d.source.Hero === secret.owner,
+        ) || poppedShieldTargets.length > 0;
+      if (!secretHasDamage) return;
+      const sd = spellDamageSourcesOf(prev, secret.owner);
+      const ownerEl = this.refs.hero(secret.owner);
+      const origin = ownerEl ? this.spot(ownerEl) : null;
+      const secretType =
+        secretCardMeta?.pokemonType ??
+        playersOf(prev).find((p) => p.id === secret.owner)?.hero.primary_type ??
+        'Normal';
+      this.later(waitMs, () => {
+        const fx = this.refs.fx();
+        if (!fx) return;
+        this.pulseSpellDamageMinions(fx, sd.minions, origin);
+        if (origin) spellPowerCast(fx, origin, secretType, sd.total);
+      });
+    };
+
     if (attack) {
       if (secret) {
-        this.refs.reveal(secret.card_id);
+        this.refs.reveal(secret.card_id, secretSpellBonus);
         this.sound()?.playSecretTrigger();
+        triggerSecretSpellResonance(120);
         this.later(REVEAL_MS, () => {
           this.sound()?.playAttackLunge();
           this.lunge(attack.attacker, attack.defender);
@@ -175,15 +237,20 @@ export class TableDirector implements MatchDirector {
       return this.announceLegendary(entering);
     }
     if (played && played.player !== prev.yourPlayerId) {
-      this.refs.reveal(played.card_id);
+      const revealBonus =
+        entering && isSpellDamageBoostedCard(entering)
+          ? spellDamageSourcesOf(prev, played.player).total
+          : 0;
+      this.refs.reveal(played.card_id, revealBonus);
       this.sound()?.playCardFlip();
       hold = REVEAL_MS;
     } else if (played && (!entering || entering.kind === 'Minion')) {
       this.sound()?.playCardPlay();
     }
     if (secret) {
-      this.refs.reveal(secret.card_id);
+      this.refs.reveal(secret.card_id, secretSpellBonus);
       this.sound()?.playSecretTrigger();
+      triggerSecretSpellResonance(120);
       hold = REVEAL_MS;
     }
 
@@ -196,22 +263,37 @@ export class TableDirector implements MatchDirector {
       if (casterEl) {
         const origin = this.spot(casterEl);
         const from = power ? { x: origin.x + 128, y: origin.y } : origin;
-        const targets = [
-          ...pick<DamageEvent>(events, 'DamageDealt').filter((d) => d.amount > 0 || d.effectiveness),
+        const targets: Array<{ target: TargetRef }> = [
+          ...allDamageHits,
           ...pick<DamageEvent>(events, 'HealingApplied'),
+          ...(!wasCountered ? poppedShieldTargets : []),
         ];
+        const isBoostedSpell =
+          !power &&
+          !wasCountered &&
+          Boolean(card && card.kind === 'Spell' && isSpellDamageBoostedCard(card));
+        const sd = isBoostedSpell
+          ? spellDamageSourcesOf(prev, caster)
+          : { total: 0, minions: [] as Array<{ entity_id: number; spell_damage: number }> };
         this.later(hold, () => {
           if (power) {
             this.sound()?.playHeroPower();
           } else {
-            this.sound()?.playSpellCast(type);
+            this.sound()?.playSpellCast(type, sd.total);
           }
           const fx = this.refs.fx();
           if (!fx) return;
-          fx.emit({ shape: 'rune', ...from, life: 0.7, size: 90, endSize: 210, spin: 2, color: '#ffe3a0' });
+          if (sd.total > 0) {
+            this.pulseSpellDamageMinions(fx, sd.minions, from);
+            spellPowerCast(fx, from, type, sd.total);
+          } else {
+            fx.emit({ shape: 'rune', ...from, life: 0.7, size: 90, endSize: 210, spin: 2, color: '#ffe3a0' });
+          }
           for (const hit of targets) {
             const to = this.whereIs(hit.target);
-            if (to && Math.hypot(to.x - from.x, to.y - from.y) > 40) projectile(fx, from, to, type, FLIGHT_MS / 1000);
+            if (to && Math.hypot(to.x - from.x, to.y - from.y) > 40) {
+              projectile(fx, from, to, type, FLIGHT_MS / 1000, sd.total > 0);
+            }
           }
         });
         hold += targets.length > 0 ? FLIGHT_MS : 200;
@@ -305,9 +387,17 @@ export class TableDirector implements MatchDirector {
 
     const burst = pick<{ effectiveness: string }>(events, 'TypeBurstActivated')[0];
     const guardTriggered = pick<{ effectiveness: string; burst_canceled?: boolean }>(events, 'TypeGuardTriggered')[0];
+    const triggeredSecret = pick<{ owner?: PlayerId; card_id: string }>(events, 'SecretTriggered')[0];
     const spellType = card?.pokemonType ?? null;
     const hits = pick<DamageEvent>(events, 'DamageDealt').filter((d) => d.amount > 0);
     const maxHitAmount = hits.reduce((m, h) => Math.max(m, h.amount), 0);
+    const castSpellBonus =
+      played && card?.kind === 'Spell' && isSpellDamageBoostedCard(card)
+        ? spellDamageSourcesOf(prev, played.player).total
+        : 0;
+    const secretSpellBonus = triggeredSecret?.owner
+      ? spellDamageSourcesOf(prev, triggeredSecret.owner).total
+      : 0;
     let playedImpactSound = false;
     if (hits.length === 0 && (burst?.effectiveness === 'Immune' || guardTriggered?.effectiveness === 'Immune')) {
       if (guardTriggered) audio?.playTypeGuardBlock();
@@ -326,10 +416,18 @@ export class TableDirector implements MatchDirector {
       if (origin && fx) {
         this.later(330, () => projectile(fx, this.spot(origin), at, type, FLIGHT_MS / 1000));
       }
+      const isHeroSourcedFrom = (pid: PlayerId) =>
+        Boolean(hit.source && 'Hero' in hit.source && hit.source.Hero === pid);
+      const hitSpellBonus =
+        castSpellBonus > 0 && played && isHeroSourcedFrom(played.player)
+          ? castSpellBonus
+          : secretSpellBonus > 0 && triggeredSecret?.owner && isHeroSourcedFrom(triggeredSecret.owner)
+            ? secretSpellBonus
+            : 0;
       const shouldPlayAudio = !playedImpactSound;
       if (shouldPlayAudio) playedImpactSound = true;
       this.later(wait, () => {
-        const power = 0.75 + Math.min(1.5, hit.amount * 0.14);
+        const power = 0.75 + Math.min(1.5, hit.amount * 0.14) + Math.min(0.65, hitSpellBonus * 0.22);
         const isSuper =
           hit.effectiveness === 'SuperEffective' ||
           (burst?.effectiveness === 'SuperEffective' && hit === hits[0]);
@@ -356,6 +454,9 @@ export class TableDirector implements MatchDirector {
             this.pulsePartner(attackerOwner, 'cheer', type);
           } else {
             impact(fx, at, type, power);
+          }
+          if (hitSpellBonus > 0) {
+            spellPowerImpact(fx, at, hitSpellBonus);
           }
           if (attack && hit === hits[0]) {
             const from = this.whereIs(attack.attacker) ?? at;
@@ -564,9 +665,35 @@ export class TableDirector implements MatchDirector {
     this.later(wait + LAND_MS * LAND_HIT, () => {
       this.sound()?.playSummonThud();
       const fx = this.refs.fx();
-      if (fx) summon(fx, to, type, heavy);
+      if (fx) {
+        summon(fx, to, type, heavy);
+        const sd = minionSpellDamageOf(match, entityId);
+        if (sd > 0) spellPowerSummon(fx, to, sd);
+      }
       this.shake(1 + heavy * 2, 200);
     });
+  }
+
+  private pulseSpellDamageMinions(
+    fx: FxEngine,
+    minions: ReadonlyArray<{ entity_id: number; spell_damage: number }>,
+    to: FxPoint | null,
+  ): void {
+    for (const m of minions) {
+      const el = this.refs.minion(m.entity_id);
+      if (!el) continue;
+      const from = this.spot(el);
+      el.animate(
+        [
+          { transform: 'none', filter: 'none' },
+          { transform: 'scale(1.13) translateY(-5px)', filter: 'brightness(1.45) drop-shadow(0 0 12px rgba(122,212,255,0.9))' },
+          { transform: 'none', filter: 'none' },
+        ],
+        { duration: 420, easing: 'ease-out' },
+      );
+      spellPowerPulse(fx, from, m.spell_damage);
+      if (to) spellPowerLink(fx, from, to, 0.34);
+    }
   }
 
   private evolve(match: ActiveMatchState, entityId: number): void {
@@ -583,7 +710,12 @@ export class TableDirector implements MatchDirector {
       { duration: 850 },
     );
     const fx = this.refs.fx();
-    if (fx) evolve(fx, this.spot(el), typeOf(match, { Minion: entityId }) ?? 'Normal');
+    if (fx) {
+      const at = this.spot(el);
+      evolve(fx, at, typeOf(match, { Minion: entityId }) ?? 'Normal');
+      const sd = minionSpellDamageOf(match, entityId);
+      if (sd > 0) this.later(420, () => spellPowerSummon(fx, at, sd));
+    }
     this.later(610, () => this.shake(6, 260));
   }
 
@@ -641,7 +773,7 @@ export class TableDirector implements MatchDirector {
       for (const { entity_id } of player.board) {
         const el = this.refs.minion(entity_id);
         const old = this.spots.get(entity_id);
-        if (!el || !old || el.getAnimations().length > 0) continue;
+        if (!el || !old || (typeof el.getAnimations === 'function' && el.getAnimations().length > 0)) continue;
         const now = this.spot(el);
         if (Math.abs(now.x - old.x) < 2) continue;
         el.animate([{ translate: `${old.x - now.x}px 0` }, { translate: '0 0' }], {

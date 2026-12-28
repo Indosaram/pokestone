@@ -2483,3 +2483,156 @@ fn shipped_deathrattles_water_totems_and_grass_hero_power_work_in_engine() {
         totem.card_id
     );
 }
+
+#[test]
+fn spell_damage_applies_to_damaging_secrets_and_stacks_with_passives() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) = setup_sandbox_match(301, HeroClass::Fire, HeroClass::Electric, defs);
+
+    // Give active Spell Damage +1 from Kadabra (board) and +1 from PassiveSpellDamage = +2 total.
+    summon_ready_minion(&mut engine, active, "esper_02");
+    engine
+        .state
+        .player_mut(active)
+        .active_passives
+        .push(pokestone_core::PassiveEffect::PassiveSpellDamage { amount: 1 });
+
+    // Play Fire Spin (base 2 AoE) and Thunder Wave (base 1 + Freeze on enemy play minion).
+    let fs_idx = add_card_to_hand(&mut engine, active, "fire_07");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: fs_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let tw_idx = add_card_to_hand(&mut engine, active, "electric_17");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: tw_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.state.player_mut(opp).mana = 10;
+
+    // Opponent plays a 5/6 minion (neutral_18 Machoke) -> Thunder Wave deals 1 + 2 = 3 damage (6 -> 3) and Freezes it.
+    let m_idx = add_card_to_hand(&mut engine, opp, "neutral_18");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: m_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let played = engine.state.player(opp).board.last().expect("minion alive");
+    assert_eq!(played.health, 3, "Thunder Wave must deal 1 + 2 Spell Damage = 3");
+    assert!(played.frozen);
+
+    // Opponent summons a 5-HP Charge minion (fire_08 Rapidash) and attacks active's hero.
+    // Fire Spin deals 2 + 2 = 4 damage to all enemies: kills 3-HP Machoke, drops 5-HP Rapidash to 1, and deals 4 to opp hero (30 -> 26).
+    let rapidash = summon_ready_minion(&mut engine, opp, "fire_08");
+    let opp_hp_before = engine.state.player(opp).hero.hp;
+    engine
+        .apply_action(GameAction::Attack {
+            player: opp,
+            attacker: TargetRef::Minion(rapidash),
+            defender: TargetRef::Hero(active),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(opp).hero.hp,
+        opp_hp_before - 4,
+        "Fire Spin must deal 2 + 2 Spell Damage = 4 to enemy hero"
+    );
+    assert_eq!(
+        engine.state.player(opp).board.len(),
+        1,
+        "3-HP Machoke must die to 4-damage Fire Spin, leaving only Rapidash"
+    );
+    assert_eq!(engine.state.player(opp).board[0].health, 1);
+}
+
+#[test]
+fn poison_sting_combo_applies_spell_damage_once_as_single_hit() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(302, HeroClass::DarkPoison, HeroClass::Fire, defs);
+
+    // Give Spell Damage +2 (Kadabra +1 board + PassiveSpellDamage +1).
+    summon_ready_minion(&mut engine, active, "esper_02");
+    engine
+        .state
+        .player_mut(active)
+        .active_passives
+        .push(pokestone_core::PassiveEffect::PassiveSpellDamage { amount: 1 });
+    let opp_hp_before = engine.state.player(opp).hero.hp;
+
+    // Activate Combo by playing a 0-mana Growth spell first.
+    let g_idx = add_card_to_hand(&mut engine, active, "grass_01");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: g_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+
+    // Play Poison Sting (base 2, Combo +2 = 4) + Spell Damage +2 => EXACTLY 6 (NOT 8!).
+    let ps_idx = add_card_to_hand(&mut engine, active, "dark_poison_01");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ps_idx,
+            target: Some(TargetRef::Hero(opp)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(opp).hero.hp,
+        opp_hp_before - 6,
+        "Poison Sting Combo + Spell Damage +2 must deal 4 + 2 = 6 (single hit, not 8)"
+    );
+
+    // Against a Divine Shield minion, Poison Sting Combo must be absorbed as ONE hit (not pop + kill).
+    let shielded = summon_ready_minion(&mut engine, opp, "electric_01"); // 1/1 Divine Shield Taunt
+    let ps_idx2 = add_card_to_hand(&mut engine, active, "dark_poison_01");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ps_idx2,
+            target: Some(TargetRef::Minion(shielded)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let survivor = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == shielded)
+        .expect("Divine Shield must absorb the entire single combined Combo hit");
+    assert!(!survivor.divine_shield);
+    assert_eq!(survivor.health, 1);
+}

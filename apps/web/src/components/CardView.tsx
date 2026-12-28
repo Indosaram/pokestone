@@ -13,6 +13,7 @@ import {
   POKEMON_TYPE_META,
   type CardKeyword,
 } from './typeEffectiveness';
+import { applySpellDamageToText } from './spellDamage';
 import './cards.css';
 import { t } from '../i18n';
 
@@ -41,6 +42,8 @@ export interface CardViewProps {
   card: CardViewData;
   playable?: boolean;
   comboActive?: boolean;
+  /** Active friendly Spell Damage bonus (board minions + passives) for live spell/secret text boost. */
+  spellDamageBonus?: number;
   selected?: boolean;
   hoverable?: boolean;
   /** Suppresses the built-in inline keyword chip tooltip when a parent inspector renders tooltips. */
@@ -132,6 +135,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   card,
   playable = false,
   comboActive = false,
+  spellDamageBonus = 0,
   selected = false,
   hoverable = true,
   disableKeywordTooltip = false,
@@ -173,10 +177,44 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         ? '#ff7875'
         : '#ffffff';
 
-  const rules = useMemo(
-    () => splitRulesText(card.text, card.keywords ?? []),
-    [card.text, card.keywords],
-  );
+  const { rules, isSpellBoosted, renderedTextLength } = useMemo(() => {
+    const baseParts = splitRulesText(card.text, card.keywords ?? []);
+    const canBoost =
+      spellDamageBonus > 0 && (card.kind === 'Spell' || card.kind === 'Secret');
+    if (!canBoost) {
+      return {
+        rules: baseParts.map((part) => ({
+          text: part.text,
+          keyword: part.keyword,
+          boosted: false,
+        })),
+        isSpellBoosted: false,
+        renderedTextLength: card.text.length,
+      };
+    }
+
+    let anyBoosted = false;
+    let totalLen = 0;
+    const expanded: Array<{ text: string; keyword?: CardKeyword; boosted?: boolean }> = [];
+    for (const part of baseParts) {
+      if (part.keyword) {
+        expanded.push({ text: part.text, keyword: part.keyword });
+        totalLen += part.text.length;
+        continue;
+      }
+      const res = applySpellDamageToText(part.text, spellDamageBonus, card.kind);
+      if (res.boosted) anyBoosted = true;
+      for (const seg of res.segments) {
+        expanded.push({ text: seg.text, boosted: seg.boosted });
+        totalLen += seg.text.length;
+      }
+    }
+    return {
+      rules: expanded,
+      isSpellBoosted: anyBoosted,
+      renderedTextLength: totalLen,
+    };
+  }, [card.kind, card.text, card.keywords, spellDamageBonus]);
   const uid = useId();
   const frame = card.kind === 'Minion' ? 'minion' : 'spell';
 
@@ -190,6 +228,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
       data-pokemon-type={card.pokemonType}
       data-playable={playable ? 'true' : 'false'}
       data-combo-active={comboActive ? 'true' : 'false'}
+      data-spell-boosted={isSpellBoosted ? 'true' : 'false'}
       role="button"
       tabIndex={0}
       aria-label={t('{0} ({1} {2} {3} {4}, {5} Mana)', card.name, isGolden ? t('Golden Shiny') : t('Normal##finish'), t(card.rarity), typeMeta.label, t(card.kind), card.cost)}
@@ -199,6 +238,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         isGolden ? 'hs-card-golden' : 'hs-card-normal',
         playable ? 'hs-card-playable' : '',
         comboActive ? 'hs-card-combo' : '',
+        isSpellBoosted ? 'hs-card-spell-boosted' : '',
         selected ? 'scale-105 -translate-y-2 z-30' : '',
         className,
       ]
@@ -260,6 +300,17 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
           />
         )}
 
+        {isSpellBoosted && (
+          <div
+            data-testid="spell-boosted-aura"
+            className="hs-card-spell-boosted-aura"
+            aria-hidden="true"
+          >
+            <span className="hs-spell-glint hs-spell-glint--a" />
+            <span className="hs-spell-glint hs-spell-glint--b" />
+          </div>
+        )}
+
         <img
           src={`/ui/cards/${frame}-${isGolden ? 'golden' : card.heroClass}.webp`}
           alt=""
@@ -305,7 +356,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
           </g>
         </svg>
 
-        <p className="hs-card-text" data-long={card.text.length > 62 ? 'true' : 'false'}>
+        <p className="hs-card-text" data-long={renderedTextLength > 62 ? 'true' : 'false'}>
           <span>
             {rules.map((part, i) =>
               part.keyword ? (
@@ -317,6 +368,14 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
                 >
                   {part.text}
                 </b>
+              ) : part.boosted ? (
+                <em
+                  key={i}
+                  data-testid="spell-damage-boosted-value"
+                  className="hs-spell-boosted"
+                >
+                  {part.text}
+                </em>
               ) : (
                 <React.Fragment key={i}>{part.text}</React.Fragment>
               ),

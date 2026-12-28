@@ -3577,6 +3577,36 @@ impl GameEngine {
                 );
             }
             CardEffect::Combo { base, bonus } => {
+                if was_combo_active {
+                    if let (
+                        CardEffect::DealDamage {
+                            amount: base_amt,
+                            freeze: base_freeze,
+                        },
+                        CardEffect::DealDamage {
+                            amount: bonus_amt,
+                            freeze: bonus_freeze,
+                        },
+                    ) = (base.as_ref(), bonus.as_ref())
+                    {
+                        let combined = CardEffect::DealDamage {
+                            amount: base_amt.saturating_add(*bonus_amt),
+                            freeze: *base_freeze || *bonus_freeze,
+                        };
+                        self.execute_engine_effect(
+                            player,
+                            source,
+                            def,
+                            &combined,
+                            target,
+                            choose_one_index,
+                            was_combo_active,
+                            is_spell,
+                            type_burst_charges_remaining,
+                        );
+                        return;
+                    }
+                }
                 self.execute_engine_effect(
                     player,
                     source,
@@ -4034,7 +4064,7 @@ impl GameEngine {
                     None,
                     0,
                     false,
-                    false,
+                    true,
                     None,
                 );
             }
@@ -4079,7 +4109,7 @@ impl GameEngine {
                     Some(damaged_target),
                     0,
                     false,
-                    false,
+                    true,
                     None,
                 );
             }
@@ -4134,7 +4164,7 @@ impl GameEngine {
                             None,
                             0,
                             false,
-                            false,
+                            true,
                             None,
                         );
                     }
@@ -4188,7 +4218,7 @@ impl GameEngine {
                     Some(TargetRef::Minion(minion_id)),
                     0,
                     false,
-                    false,
+                    true,
                     None,
                 );
             }
@@ -4240,16 +4270,20 @@ impl GameEngine {
                             .map(|m| TargetRef::Minion(m.entity_id))
                             .collect();
                         targets.push(TargetRef::Hero(attacker_owner));
+                        let spell_dmg = total_spell_damage(&self.state, secret_owner);
                         apply_aoe_damage(
                             &mut self.state,
                             secret_owner,
                             Some(TargetRef::Hero(secret_owner)),
                             &targets,
                             damage,
-                            0,
+                            spell_dmg,
                             secret.pokemon_type,
                             None,
-                            DamageModifiers::default(),
+                            DamageModifiers {
+                                source_owner: Some(secret_owner),
+                                ..DamageModifiers::default()
+                            },
                         );
                         self.resolve_deaths();
                         if !self.is_target_alive(attacker)
@@ -4312,7 +4346,7 @@ impl GameEngine {
                             Some(attacker),
                             0,
                             false,
-                            false,
+                            true,
                             None,
                         );
                     }

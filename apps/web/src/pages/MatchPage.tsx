@@ -16,6 +16,12 @@ import { BOARD_THEMES, getBoardArtUrl, getBoardTheme, type BoardThemeId } from '
 import { AudioControl } from '../components/AudioControl';
 import { CardRowList } from '../components/CardRow';
 import { CardView, type CardViewData } from '../components/CardView';
+import {
+  applySpellDamageToText,
+  computeSpellDamageBreakdown,
+  extractSpellBaseDamage,
+  isSpellDamageBoostedCard,
+} from '../components/spellDamage';
 import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
 import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
@@ -290,6 +296,7 @@ function minionToTokenData(
     poisonous: keywords.includes('Poisonous'),
     lifesteal: keywords.includes('Lifesteal'),
     deathrattle: keywords.includes('Deathrattle'),
+    spellDamage: m.silenced ? 0 : Math.max(0, m.spell_damage ?? 0),
     ongoing: catalog?.ongoing && !m.silenced,
     typeGuard: Boolean(m.type_guard),
     canAttack,
@@ -458,15 +465,6 @@ function parseChooseOneOptions(text: string): [string, string] {
     return [match[1].trim(), match[2].trim()];
   }
   return [t('Option A'), t('Option B')];
-}
-
-function extractDamageFromCardText(text: string, fallback = 2): number {
-  const match = text.match(/Deal\s+(\d+)\s+/i);
-  if (match) {
-    const parsed = Number.parseInt(match[1], 10);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-  return fallback;
 }
 
 interface ActionHistoryEntry {
@@ -1110,7 +1108,21 @@ function HeroPowerCoin({
 }
 
 /** The card in hand while it is dragged: it follows the pointer and leans into the movement. */
-function DraggedCard({ card, at, scale, rotated, cardRef }: { cardRef?: React.Ref<HTMLDivElement>; card: CardViewData; at: ScreenPoint; scale: number; rotated: boolean }) {
+function DraggedCard({
+  card,
+  at,
+  scale,
+  rotated,
+  cardRef,
+  spellDamageBonus = 0,
+}: {
+  cardRef?: React.Ref<HTMLDivElement>;
+  card: CardViewData;
+  at: ScreenPoint;
+  scale: number;
+  rotated: boolean;
+  spellDamageBonus?: number;
+}) {
   const lastRef = useRef(at);
   const leanRef = useRef(0);
   const travel = rotated ? at.y - lastRef.current.y : at.x - lastRef.current.x;
@@ -1125,7 +1137,7 @@ function DraggedCard({ card, at, scale, rotated, cardRef }: { cardRef?: React.Re
       style={{ transform: `translate(${at.x}px, ${at.y}px) rotate(${rotated ? 90 : 0}deg) scale(${scale})` }}
     >
       <div style={{ transform: `translate(-50%, -50%) perspective(700px) rotateY(${leanRef.current}deg) rotate(${leanRef.current * 0.25}deg)` }}>
-        <CardView card={card} size="md" hoverable={false} playable />
+        <CardView card={card} size="md" hoverable={false} playable spellDamageBonus={spellDamageBonus} />
       </div>
     </div>
   );
@@ -1419,7 +1431,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     };
   }, [live.matchId]);
 
-  const [revealed, setRevealed] = useState<{ key: number; cardId: string } | null>(null);
+  const [revealed, setRevealed] = useState<{
+    key: number;
+    cardId: string;
+    spellDamageBonus?: number;
+  } | null>(null);
   const [director] = useState(
     () =>
       new TableDirector({
@@ -1433,7 +1449,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         placedCard: () => placingRef.current,
         handCard: (entityId) =>
           stageRef.current?.querySelector<HTMLElement>(`[data-testid="hand-slot-hand-${entityId}"]`) ?? null,
-        reveal: (cardId) => setRevealed((last) => ({ key: (last?.key ?? 0) + 1, cardId })),
+        reveal: (cardId, spellDamageBonus) =>
+          setRevealed((last) => ({ key: (last?.key ?? 0) + 1, cardId, spellDamageBonus })),
         fanfare: () => audioRef.current.playLegendaryEntrance(),
         audio: () => audioRef.current,
       }),
@@ -2017,10 +2034,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         audio.playSummonThud();
         playedSummon = true;
       } else if ('CardPlayed' in ev && !playedCard) {
-        const p = ev.CardPlayed as { card_id?: string };
+        const p = ev.CardPlayed as { player?: PlayerId; card_id?: string };
         const playedCardMeta = p.card_id ? getCatalogCard(p.card_id) : undefined;
         if (playedCardMeta && playedCardMeta.kind !== 'Minion') {
-          audio.playSpellCast(playedCardMeta.pokemonType);
+          const casterPlayer = match.state.players.find((pl) => pl.id === p.player);
+          const sdBonus =
+            playedCardMeta.kind === 'Spell' && p.card_id !== 'ghost_10' && casterPlayer
+              ? computeSpellDamageBreakdown(casterPlayer).total
+              : 0;
+          audio.playSpellCast(playedCardMeta.pokemonType, sdBonus);
         } else {
           audio.playCardPlay();
         }
@@ -2072,7 +2094,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         }
       }
     }
-  }, [audio, director, match.lastEvents, match.lastUpdatedAt, match.yourPlayerId]);
+  }, [audio, director, match.lastEvents, match.lastUpdatedAt, match.state.players, match.yourPlayerId]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -2150,6 +2172,18 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     return occupants;
   }, [opponent.board, opponent.hero.class, viewer.board, viewer.hero.class]);
 
+  const viewerSpellDamageBreakdown = useMemo(
+    () => computeSpellDamageBreakdown(viewer),
+    [viewer],
+  );
+  const viewerSpellDamage = viewerSpellDamageBreakdown.total;
+
+  const opponentSpellDamageBreakdown = useMemo(
+    () => computeSpellDamageBreakdown(opponent),
+    [opponent],
+  );
+  const opponentSpellDamage = opponentSpellDamageBreakdown.total;
+
   // Hand entries mapped from authoritative viewer.hand + validActions
   const handEntries = useMemo<HandCardEntry[]>(() => {
     const hand = viewer.hand ?? [];
@@ -2165,14 +2199,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         card: cardView,
         playable,
         comboActive,
+        spellDamageBonus: viewerSpellDamage,
       };
     });
-  }, [isYourTurn, match.validActions, viewer.cards_played_this_turn, viewer.hand]);
-
-  const viewerSpellDamage = useMemo(
-    () => viewer.board.reduce((sum, m) => sum + (m.spell_damage ?? 0), 0),
-    [viewer.board],
-  );
+  }, [isYourTurn, match.validActions, viewer.cards_played_this_turn, viewer.hand, viewerSpellDamage]);
 
   // Valid targets for the currently selected card / attacker / hero power
   const validTargets = useMemo<TargetRef[]>(() => {
@@ -2900,6 +2930,30 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           previewOptions,
         );
       }
+      if (dragState?.mode === 'play' && dragState.card && dragState.handIndex !== undefined) {
+        const canBurstTarget = match.validActions.some(
+          (va) =>
+            va.can_apply_type_effectiveness &&
+            'PlayCard' in va.action &&
+            va.action.PlayCard.hand_index === dragState.handIndex &&
+            va.action.PlayCard.target != null &&
+            targetsEqual(va.action.PlayCard.target, target),
+        );
+        if (!canBurstTarget) return null;
+        const base = extractSpellBaseDamage(dragState.card, {
+          chooseOneIndex: selection?.kind === 'card' ? selection.chooseOneIndex : null,
+          comboActive: viewer.cards_played_this_turn > 0,
+          heroArmor: viewer.hero.armor,
+        });
+        const bonus = dragState.card.kind === 'Spell' ? viewerSpellDamage : 0;
+        return calculateTypeDamage(
+          base,
+          dragState.card.pokemonType,
+          defenderType,
+          bonus,
+          previewOptions,
+        );
+      }
       if (dragState?.mode === 'hero_power') {
         if (!isTargetValid(target)) return null;
         const hpMeta = HERO_POWER_META[viewer.hero.class];
@@ -2934,12 +2988,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             targetsEqual(va.action.PlayCard.target, target),
         );
         if (!canBurstTarget) return null;
-        const base =
-          selection.card.cardId === 'steel_rock_12'
-            ? viewer.hero.armor + 3
-            : selection.card.kind === 'Spell'
-              ? extractDamageFromCardText(selection.card.text, 2)
-              : extractDamageFromCardText(selection.card.text, selection.card.attack ?? 1);
+        const base = extractSpellBaseDamage(selection.card, {
+          chooseOneIndex: selection.chooseOneIndex,
+          comboActive: viewer.cards_played_this_turn > 0,
+          heroArmor: viewer.hero.armor,
+        });
         const bonus = selection.card.kind === 'Spell' ? viewerSpellDamage : 0;
         return calculateTypeDamage(
           base,
@@ -2996,6 +3049,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       selection,
       typeBurstActive,
       viewer.board,
+      viewer.cards_played_this_turn,
       viewer.hero.armor,
       viewer.hero.class,
       viewer.hero.primary_type,
@@ -3635,6 +3689,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         card: null as CardViewData | null,
         playable: false,
         comboActive: false,
+        spellDamageBonus: 0,
         notes,
         caption: null as string | null,
       };
@@ -3646,6 +3701,18 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const entry = handEntries.find((h) => h.instanceId === hoveredHandId);
       if (entry) {
         const notes = buildCardTooltipNotes(entry.card);
+        if (viewerSpellDamage > 0 && isSpellDamageBoostedCard(entry.card)) {
+          notes.push({
+            id: 'SpellDamageActive',
+            title: t('Spell Damage +{0}', viewerSpellDamage),
+            description: t(
+              'Active Spell Damage +{0} (Board +{1}, Passive +{2})',
+              viewerSpellDamageBreakdown.total,
+              viewerSpellDamageBreakdown.board,
+              viewerSpellDamageBreakdown.passive,
+            ),
+          });
+        }
         const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
         const slotEl =
           stageRef.current?.querySelector<HTMLElement>(
@@ -3666,6 +3733,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           card: entry.card,
           playable: Boolean(entry.playable),
           comboActive: Boolean(entry.comboActive),
+          spellDamageBonus: entry.spellDamageBonus ?? 0,
           notes,
           caption: null as string | null,
         };
@@ -3710,6 +3778,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           card,
           playable: false,
           comboActive: false,
+          spellDamageBonus: 0,
           notes,
           caption: null as string | null,
         };
@@ -3742,6 +3811,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           card,
           playable: false,
           comboActive: false,
+          spellDamageBonus: 0,
           notes,
           caption: null as string | null,
         };
@@ -3766,6 +3836,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         card,
         playable: false,
         comboActive: false,
+        spellDamageBonus: 0,
         notes,
         caption: hoveredHistoryCard.detail,
       };
@@ -3794,6 +3865,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     selection?.kind,
     viewer.board,
     viewer.hero.weapon,
+    viewerSpellDamage,
+    viewerSpellDamageBreakdown,
   ]);
 
   const getSelectionOrigin = useCallback(
@@ -3966,12 +4039,42 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             <span className="pk-title text-[21px] leading-[1.05]">{match.opponentNickname}</span>
             <span data-testid="match-turn-badge" className="text-[15px] font-semibold text-[#e6cf9c] [text-shadow:0_1px_3px_#000]">{t('Turn {0} · {1}', match.state.turn_number, isYourTurnShown ? t('Your Turn') : t('Enemy Turn'))}</span>
             <PassiveStrip passives={opponent.active_passives} testId="opponent-passives-hud" isEnemy />
+            {opponentSpellDamage > 0 && (
+              <span
+                data-testid="opponent-spell-damage-badge"
+                title={t(
+                  'Active Spell Damage +{0} (Board +{1}, Passive +{2})',
+                  opponentSpellDamageBreakdown.total,
+                  opponentSpellDamageBreakdown.board,
+                  opponentSpellDamageBreakdown.passive,
+                )}
+                className="inline-flex w-fit items-center gap-1 rounded border border-[#7ad4ff]/75 bg-[#12264a]/90 px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#d4f2ff] shadow-[0_1px_6px_rgba(16,44,96,0.85)]"
+              >
+                <GameIcon name="spell" className="h-3 w-3 text-[#7ad4ff]" />
+                <span>{t('Spell Damage +{0}', opponentSpellDamage)}</span>
+              </span>
+            )}
             <span data-testid="active-match-id" className="sr-only">
               {match.matchId}
             </span>
           </div>
 
           <div className="absolute bottom-3 left-4 z-26 flex w-[210px] flex-col gap-1">
+            {viewerSpellDamage > 0 && (
+              <span
+                data-testid="player-spell-damage-badge"
+                title={t(
+                  'Active Spell Damage +{0} (Board +{1}, Passive +{2})',
+                  viewerSpellDamageBreakdown.total,
+                  viewerSpellDamageBreakdown.board,
+                  viewerSpellDamageBreakdown.passive,
+                )}
+                className="pointer-events-auto inline-flex w-fit items-center gap-1 rounded border border-[#7ad4ff]/80 bg-[#12264a]/92 px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#d8f3ff] shadow-[0_1px_6px_rgba(16,44,96,0.85)]"
+              >
+                <GameIcon name="spell" className="h-3 w-3 text-[#7ad4ff]" />
+                <span>{t('Spell Damage +{0}', viewerSpellDamage)}</span>
+              </span>
+            )}
             <PassiveStrip passives={viewer.active_passives} testId="player-passives-hud" />
             <span className="pk-title text-[21px] leading-tight">{t('You')}</span>
             <span className="text-[15px] font-semibold text-[#e6cf9c] [text-shadow:0_1px_3px_#000]">{t('{0} Trainer', t(viewer.hero.class))}</span>
@@ -4774,7 +4877,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 className="pkst-card-back h-[300px] w-[212px] rounded-[18px]"
               />
             ) : (
-              <CardView card={cardIdToViewData(revealed.cardId)} size="lg" hoverable={false} />
+              <CardView
+                card={cardIdToViewData(revealed.cardId)}
+                spellDamageBonus={revealed.spellDamageBonus ?? 0}
+                size="lg"
+                hoverable={false}
+              />
             )}
           </div>
         )}
@@ -4934,9 +5042,21 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     )
                   }
                 >
-                  <CardView card={chooseOnePending.card} size="lg" hoverable={false} disableKeywordTooltip />
+                  <CardView
+                    card={chooseOnePending.card}
+                    spellDamageBonus={viewerSpellDamage}
+                    size="lg"
+                    hoverable={false}
+                    disableKeywordTooltip
+                  />
                 </div>
-                {chooseOnePending.options.map((optText, optIdx) => (
+                {chooseOnePending.options.map((optText, optIdx) => {
+                  const boostedOpt = applySpellDamageToText(
+                    optText,
+                    viewerSpellDamage,
+                    chooseOnePending.card.kind,
+                  );
+                  return (
                   <button
                     key={optIdx}
                     type="button"
@@ -4968,9 +5088,18 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     }}
                     className="pk-wood pkst-choice"
                   >
-                    {optText}
+                    {boostedOpt.segments.map((seg, segIdx) =>
+                      seg.boosted ? (
+                        <em key={segIdx} className="not-italic font-extrabold text-[#9ae0ff]">
+                          {seg.text}
+                        </em>
+                      ) : (
+                        <React.Fragment key={segIdx}>{seg.text}</React.Fragment>
+                      ),
+                    )}
                   </button>
-                ))}
+                  );
+                })}
               </div>
 
               <button
@@ -5004,6 +5133,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   testId={`inspector-card-view-${battleInspector.card.cardId}`}
                   playable={battleInspector.playable}
                   comboActive={battleInspector.comboActive}
+                  spellDamageBonus={battleInspector.spellDamageBonus}
                   size="xl"
                   hoverable={false}
                   disableKeywordTooltip
@@ -5626,10 +5756,23 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
       {/* Curved SVG Targeting Arrow */}
       {dragState?.mode === 'play' && dragState.card && validTargets.length === 0 && dragEvolveBase === undefined && (
-        <DraggedCard card={dragState.card} at={dragState.target} scale={scale} rotated={rotated} />
+        <DraggedCard
+          card={dragState.card}
+          at={dragState.target}
+          scale={scale}
+          rotated={rotated}
+          spellDamageBonus={viewerSpellDamage}
+        />
       )}
       {placing && !dragState && (
-        <DraggedCard cardRef={placingRef} card={placing.card} at={placing.at} scale={scale} rotated={rotated} />
+        <DraggedCard
+          cardRef={placingRef}
+          card={placing.card}
+          at={placing.at}
+          scale={scale}
+          rotated={rotated}
+          spellDamageBonus={viewerSpellDamage}
+        />
       )}
       {targetingArrow && (
         <TargetingArrow

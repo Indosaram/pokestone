@@ -629,6 +629,32 @@ fn effect_hero_damage(
             ..
         } => (*amount + spell_dmg).max(0),
         CardEffect::Combo { base, bonus } => {
+            if combo_active {
+                if let (
+                    CardEffect::DealDamage {
+                        amount: base_amt,
+                        freeze: base_freeze,
+                    },
+                    CardEffect::DealDamage {
+                        amount: bonus_amt,
+                        freeze: bonus_freeze,
+                    },
+                ) = (base.as_ref(), bonus.as_ref())
+                {
+                    let combined = CardEffect::DealDamage {
+                        amount: base_amt.saturating_add(*bonus_amt),
+                        freeze: *base_freeze || *bonus_freeze,
+                    };
+                    return effect_hero_damage(
+                        &combined,
+                        target,
+                        opp_id,
+                        spell_dmg,
+                        combo_active,
+                        choose_one_idx,
+                    );
+                }
+            }
             let mut dmg = effect_hero_damage(
                 base,
                 target,
@@ -2137,6 +2163,35 @@ fn score_card_effect(
             }
         }
         CardEffect::Combo { base, bonus } => {
+            if combo_active {
+                if let (
+                    CardEffect::DealDamage {
+                        amount: base_amt,
+                        freeze: base_freeze,
+                    },
+                    CardEffect::DealDamage {
+                        amount: bonus_amt,
+                        freeze: bonus_freeze,
+                    },
+                ) = (base.as_ref(), bonus.as_ref())
+                {
+                    let combined = CardEffect::DealDamage {
+                        amount: base_amt.saturating_add(*bonus_amt),
+                        freeze: *base_freeze || *bonus_freeze,
+                    };
+                    return score_card_effect(
+                        engine,
+                        player_id,
+                        def,
+                        &combined,
+                        target,
+                        is_spell,
+                        apply_type_eff,
+                        combo_active,
+                        choose_idx,
+                    );
+                }
+            }
             let mut s = score_card_effect(
                 engine,
                 player_id,

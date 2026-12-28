@@ -1314,4 +1314,111 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
       },
     });
   });
+
+  it('aggregates board + passive Spell Damage, boosts hand spell text, renders minion aura, and computes accurate Type Burst preview', () => {
+    const { client } = createMockClient();
+    const match = createMockMatch();
+    match.state.players[0].active_passives = [{ kind: 'passive_spell_damage', amount: 2 }];
+    match.state.players[0].hand = [
+      { entity_id: 501, card_id: 'fire_03', finish: 'Normal', cost: 1, owner: 'P1' }, // Ember: base 3 Fire
+      { entity_id: 502, card_id: 'esper_05', finish: 'Normal', cost: 2, owner: 'P1' }, // Calm Mind: non-damaging
+    ];
+    match.state.players[0].board = [
+      {
+        entity_id: 201,
+        card_id: 'esper_02', // Kadabra: Spell Damage +1
+        owner: 'P1',
+        finish: 'Normal',
+        pokemon_type: 'Psychic',
+        attack: 3,
+        health: 3,
+        max_health: 3,
+        keywords: ['SpellDamage'],
+        spell_damage: 1,
+        divine_shield: false,
+        stealth: false,
+        frozen: false,
+        silenced: false,
+        summoning_sick: false,
+        attacks_this_turn: 0,
+        summon_seq: 1,
+      },
+      {
+        entity_id: 202,
+        card_id: 'esper_11', // Silenced Alakazam must NOT contribute Spell Damage
+        owner: 'P1',
+        finish: 'Normal',
+        pokemon_type: 'Psychic',
+        attack: 5,
+        health: 6,
+        max_health: 6,
+        keywords: [],
+        spell_damage: 2,
+        divine_shield: false,
+        stealth: false,
+        frozen: false,
+        silenced: true,
+        summoning_sick: false,
+        attacks_this_turn: 0,
+        summon_seq: 2,
+      },
+    ];
+    match.validActions = [
+      {
+        action: {
+          PlayCard: {
+            player: 'P1',
+            hand_index: 0,
+            target: { Minion: 301 },
+            position: null,
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      {
+        action: { EndTurn: { player: 'P1' } },
+        can_apply_type_effectiveness: false,
+      },
+    ];
+
+    render(
+      <MatchPage
+        match={match}
+        client={client}
+        audio={new MatchAudioEngine({ factory: () => null })}
+      />,
+    );
+
+    // Total Spell Damage = +1 (Kadabra) + +2 (Passive) = +3 (silenced Alakazam excluded)
+    const sdBadge = screen.getByTestId('player-spell-damage-badge');
+    expect(sdBadge.textContent).toContain('+3');
+
+    // Kadabra board token shows aura & +1 emblem; silenced Alakazam shows neither
+    const kadabra = screen.getByTestId('minion-token-201');
+    expect(kadabra).toHaveAttribute('data-spell-damage', '1');
+    expect(kadabra.querySelector('[data-testid="spell-damage-aura"]')).toBeTruthy();
+    expect(kadabra.querySelector('[data-testid="spell-damage-mark"]')?.textContent).toContain('+1');
+
+    const silencedAlakazam = screen.getByTestId('minion-token-202');
+    expect(silencedAlakazam).toHaveAttribute('data-spell-damage', '0');
+    expect(silencedAlakazam.querySelector('[data-testid="spell-damage-aura"]')).toBeNull();
+
+    // Hand spell Ember (base 3 + 3 = *6*) is boosted with arcane shimmer; Calm Mind is NOT
+    const emberCard = screen.getByTestId('card-view-fire_03');
+    expect(emberCard).toHaveAttribute('data-spell-boosted', 'true');
+    expect(emberCard.querySelector('[data-testid="spell-boosted-aura"]')).toBeTruthy();
+    expect(emberCard.querySelector('[data-testid="spell-damage-boosted-value"]')?.textContent).toBe('*6*');
+
+    const calmMindCard = screen.getByTestId('card-view-esper_05');
+    expect(calmMindCard).toHaveAttribute('data-spell-boosted', 'false');
+
+    // Select Ember + arm Type Burst -> Fire vs Grass enemy minion: (3 + 3) * 2 = 12 DMG
+    fireEvent.click(screen.getByTestId('type-burst-toggle'));
+    fireEvent.click(emberCard);
+    const preview = screen.getByTestId('damage-preview-badge');
+    expect(preview).toHaveAttribute('data-multiplier', 'x2');
+    expect(preview.textContent).toContain('12');
+  });
 });
