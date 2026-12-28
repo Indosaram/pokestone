@@ -699,4 +699,68 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
       resetAuthStore();
     }
   });
+
+  it('renders main-series Pokemon HP bars on heroes with green/yellow/red thresholds, damage/heal trend, and numeric parseInt compatibility', () => {
+    const { client } = createMockClient();
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+
+    const match = createMockMatch();
+    // Player 28/30 (>50% -> high/green, with 2 armor), Opponent 26/30 (>50% -> high/green)
+    const { rerender } = render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const playerHero = screen.getByTestId('player-hero-medallion');
+    const oppHero = screen.getByTestId('opponent-hero-medallion');
+    expect(playerHero.querySelector('img[src="/ui/health.webp"]')).toBeNull();
+    expect(oppHero.querySelector('img[src="/ui/health.webp"]')).toBeNull();
+
+    const playerBar = screen.getByTestId('player-hero-medallion-hp-bar');
+    expect(playerBar).toHaveAttribute('data-hp-zone', 'high');
+    expect(playerBar).toHaveAttribute('data-trend', 'steady');
+    expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('28/30');
+    expect(Number.parseInt(screen.getByTestId('player-hero-medallion-hp').textContent ?? '', 10)).toBe(28);
+    expect(screen.getByTestId('player-hero-medallion-armor')).toHaveTextContent('2');
+
+    const oppBar = screen.getByTestId('opponent-hero-medallion-hp-bar');
+    expect(oppBar).toHaveAttribute('data-hp-zone', 'high');
+    expect(screen.getByTestId('opponent-hero-medallion-hp')).toHaveTextContent('26/30');
+    expect(Number.parseInt(screen.getByTestId('opponent-hero-medallion-hp').textContent ?? '', 10)).toBe(26);
+
+    // Drop player HP to exactly 50% (15/30) -> yellow ('mid') + damage trend
+    const midMatch = createMockMatch();
+    midMatch.state.players[0].hero.hp = 15;
+    rerender(<MatchPage match={midMatch} client={client} audio={silentAudio} />);
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-hp-zone', 'mid');
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-trend', 'damage');
+    expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('15/30');
+    expect(screen.getByTestId('player-hero-medallion-hp-fill')).toHaveStyle({ transform: 'scaleX(0.5)' });
+
+    // Drop player HP to 20% (6/30) -> red ('low')
+    const lowMatch = createMockMatch();
+    lowMatch.state.players[0].hero.hp = 6;
+    rerender(<MatchPage match={lowMatch} client={client} audio={silentAudio} />);
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-hp-zone', 'low');
+    expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('6/30');
+
+    // 1/30 keeps a minimal visible red sliver (scaleX(0.04))
+    const sliverMatch = createMockMatch();
+    sliverMatch.state.players[0].hero.hp = 1;
+    rerender(<MatchPage match={sliverMatch} client={client} audio={silentAudio} />);
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-hp-zone', 'low');
+    expect(screen.getByTestId('player-hero-medallion-hp-fill')).toHaveStyle({ transform: 'scaleX(0.04)' });
+
+    // Heal back to 16/30 (>50%) -> green ('high') + heal trend
+    const healedMatch = createMockMatch();
+    healedMatch.state.players[0].hero.hp = 16;
+    rerender(<MatchPage match={healedMatch} client={client} audio={silentAudio} />);
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-hp-zone', 'high');
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-trend', 'heal');
+
+    // Overkill (-5/30) clamps to 0/30 and 'empty' with scaleX(0)
+    const emptyMatch = createMockMatch();
+    emptyMatch.state.players[0].hero.hp = -5;
+    rerender(<MatchPage match={emptyMatch} client={client} audio={silentAudio} />);
+    expect(screen.getByTestId('player-hero-medallion-hp-bar')).toHaveAttribute('data-hp-zone', 'empty');
+    expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('0/30');
+    expect(screen.getByTestId('player-hero-medallion-hp-fill')).toHaveStyle({ transform: 'scaleX(0)' });
+  });
 });

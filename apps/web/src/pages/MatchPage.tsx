@@ -968,6 +968,72 @@ function HeroPowerTip({ meta, above }: { meta: HeroPowerUiMeta; above: boolean }
   );
 }
 
+type HpZone = 'high' | 'mid' | 'low' | 'empty';
+
+function resolveHpZone(hp: number, maxHp: number): HpZone {
+  if (hp <= 0) return 'empty';
+  if (hp * 5 <= maxHp) return 'low';
+  if (hp * 2 <= maxHp) return 'mid';
+  return 'high';
+}
+
+function HeroHpBar({
+  hp,
+  maxHp,
+  testId,
+}: {
+  hp: number;
+  maxHp: number;
+  testId: string;
+}) {
+  const safeMax = Math.max(1, maxHp);
+  const shownHp = Math.max(0, hp);
+  const rawRatio = Math.max(0, Math.min(1, shownHp / safeMax));
+  // Keep a minimal red sliver visible at 1 HP, matching main-series Pokemon bars.
+  const fillRatio = shownHp > 0 ? Math.max(rawRatio, 0.04) : 0;
+  const zone = resolveHpZone(shownHp, safeMax);
+
+  const [prevHp, setPrevHp] = useState(shownHp);
+  const [trend, setTrend] = useState<'steady' | 'damage' | 'heal'>('steady');
+  if (shownHp !== prevHp) {
+    setTrend(shownHp < prevHp ? 'damage' : 'heal');
+    setPrevHp(shownHp);
+  }
+
+  return (
+    <div
+      data-testid={`${testId}-hp-bar`}
+      data-hp-zone={zone}
+      data-trend={trend}
+      className="pkst-hp-plate pointer-events-none absolute -bottom-[2px] left-1/2 z-30 -translate-x-1/2"
+    >
+      <div className="pkst-hp-bar__gauge" aria-hidden="true">
+        <span className="pkst-hp-bar__tag">HP</span>
+        <span className="pkst-hp-bar__track">
+          <span
+            data-testid={`${testId}-hp-trail`}
+            className="pkst-hp-bar__trail"
+            style={{ transform: `scaleX(${fillRatio})` }}
+          />
+          <span
+            data-testid={`${testId}-hp-fill`}
+            className="pkst-hp-bar__fill"
+            style={{ transform: `scaleX(${fillRatio})` }}
+          />
+          <span className="pkst-hp-bar__ticks" />
+        </span>
+      </div>
+      <div className="pkst-hp-bar__meta">
+        <span data-testid={`${testId}-hp`} className="pkst-hp-bar__value">
+          {shownHp}
+          <span className="pkst-hp-bar__sep">/</span>
+          <span className="pkst-hp-bar__max">{safeMax}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function HeroMedallion({
   hero,
   label,
@@ -1078,36 +1144,28 @@ function HeroMedallion({
         </div>
       )}
 
-      {/* Oversized Attack Orb (Bottom-Left, when Hero has Attack) */}
+      {/* Oversized Attack Orb (Left Flank, above HP bar when Hero has Attack) */}
       {heroAttack > 0 && (
         <div
           data-testid={`${testId}-attack`}
-          className="pointer-events-none absolute -bottom-3 -left-4 z-30 flex h-[50px] w-[50px] items-center justify-center"
+          className="pointer-events-none absolute bottom-[34px] -left-4 z-30 flex h-[46px] w-[46px] items-center justify-center"
         >
           <img src="/ui/attack.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
-          <span className="hs-stat-text relative z-10 text-[20px] leading-none text-white">
+          <span className="hs-stat-text relative z-10 text-[19px] leading-none text-white">
             {heroAttack}
           </span>
         </div>
       )}
 
-      {/* Iconic Glossy Crimson Blood-Drop Health Gem (Bottom-Right) */}
-      <div
-        data-testid={`${testId}-hp`}
-        className="pointer-events-none absolute -bottom-3 -right-3 z-30 flex h-[58px] w-[42px] items-center justify-center"
-      >
-        <img src="/ui/health.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
-        <span className="hs-stat-text relative z-10 mt-3.5 text-[24px] leading-none text-white">
-          {shownHp}
-        </span>
-      </div>
+      {/* Main-Series Pokemon-Style HP Bar (Bottom-Center) */}
+      <HeroHpBar hp={shownHp} maxHp={hero.max_hp} testId={testId} />
 
-      {/* Metallic Heater Armor Shield (Right, above Health) */}
+      {/* Metallic Heater Armor Shield (Right Flank, above HP bar) */}
       {hero.armor > 0 && (
         <div
           data-testid={`${testId}-armor`}
           title={t('{0} Armor', hero.armor)}
-          className="pointer-events-none absolute -right-3 top-5 z-30 flex h-[44px] w-[38px] items-center justify-center"
+          className="pointer-events-none absolute -right-3.5 top-[34px] z-30 flex h-[42px] w-[38px] items-center justify-center"
         >
           <img src="/ui/armor.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full" />
           <span className="hs-stat-text relative z-10 text-[18px] leading-none text-white">
