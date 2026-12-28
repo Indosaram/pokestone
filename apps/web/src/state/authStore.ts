@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { assetManifest, type HeroClass, type HeroManifestEntry } from '../assets/manifest';
 import { serverText, t } from '../i18n';
+import { solvePowChallenge } from './powSolver';
 
 export type StarterClassSlug =
   | 'esper'
@@ -362,6 +363,35 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       return null;
     }
 
+    if (response.status === 403) {
+      let errorBody: ApiErrorBody | null = null;
+      try {
+        errorBody = (await response.json()) as ApiErrorBody;
+      } catch {
+        errorBody = null;
+      }
+      if (errorBody?.error === 'account_suspended') {
+        const message =
+          typeof errorBody.message === 'string' && errorBody.message.trim().length > 0
+            ? serverText(errorBody.message.trim())
+            : serverText('This trainer account has been suspended for fair-play violations.');
+        writeStoredSessionToken(null);
+        writeUnackedKeyAccount(null);
+        setState({
+          status: 'unauthenticated',
+          sessionToken: null,
+          expiresAt: null,
+          account: null,
+          pendingSecretKey: null,
+          unackedKeyWarning: false,
+          sessionExpired: false,
+          isSubmitting: false,
+          error: message,
+        });
+        return null;
+      }
+    }
+
     if (!response.ok) {
       // Transient server error (5xx / 429): NEVER delete the stored session token.
       if (isBackgroundRefresh) {
@@ -432,7 +462,7 @@ export async function registerTrainer(
   setState({ isSubmitting: true, error: null });
 
   try {
-    const response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+    let response = await fetchImpl(buildApiUrl('/api/auth/register'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -445,12 +475,60 @@ export async function registerTrainer(
     });
 
     if (!response.ok) {
-      const message = await parseErrorMessage(
-        response,
-        t('Could not create trainer account. Please check your details and try again.'),
-      );
-      setState({ isSubmitting: false, error: message });
-      return null;
+      let errBody: ApiErrorBody | null = null;
+      try {
+        errBody = (await response.json()) as ApiErrorBody;
+      } catch {
+        errBody = null;
+      }
+
+      if (response.status === 400 && errBody?.error === 'invalid_pow_challenge') {
+        const chResp = await fetchImpl(buildApiUrl('/api/auth/challenge'), {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (chResp.ok) {
+          const chData = (await chResp.json()) as {
+            challenge?: string;
+            difficulty_bits?: number;
+          };
+          if (typeof chData.challenge === 'string' && typeof chData.difficulty_bits === 'number') {
+            const powNonce = await solvePowChallenge(chData.challenge, chData.difficulty_bits);
+            response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({
+                nickname: trimmedNickname,
+                starter_class: starterClass,
+                pow_challenge: chData.challenge,
+                pow_nonce: powNonce,
+              }),
+            });
+            if (!response.ok) {
+              const retryMsg = await parseErrorMessage(
+                response,
+                t('Could not create trainer account. Please check your details and try again.'),
+              );
+              setState({ isSubmitting: false, error: retryMsg });
+              return null;
+            }
+          }
+        }
+      }
+
+      if (!response.ok) {
+        const message =
+          errBody && typeof errBody.message === 'string' && errBody.message.trim().length > 0
+            ? serverText(errBody.message.trim())
+            : response.status === 429
+              ? t('Too many authentication attempts. Please wait a moment and try again.')
+              : t('Could not create trainer account. Please check your details and try again.');
+        setState({ isSubmitting: false, error: message });
+        return null;
+      }
     }
 
     const data = (await response.json()) as RegisterResponse;

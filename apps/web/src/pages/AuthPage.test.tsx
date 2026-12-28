@@ -10,8 +10,10 @@ import {
   getAuthState,
   hydrateSession,
   logoutTrainer,
+  registerTrainer,
   resetAuthStore,
 } from '../state/authStore';
+import { leadingZeroBits, sha256Bytes, solvePowChallenge } from '../state/powSolver';
 import { fetchDecks } from '../state/collectionApi';
 import { AuthPage } from './AuthPage';
 
@@ -417,5 +419,63 @@ describe('AuthPage & authStore', () => {
     await screen.findByTestId('auth-hydration-error');
     expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBe(MOCK_SESSION_TOKEN);
     expect(screen.getByTestId('auth-retry-btn')).toBeTruthy();
+  });
+
+  it('automatically fetches and solves SHA-256 PoW challenge on register and clears suspended sessions on 403', async () => {
+    // Verify FIPS 180-4 SHA-256 test vector ("abc") bit-for-bit
+    const abcHex = Array.from(sha256Bytes('abc'))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    expect(abcHex).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+
+    const directNonce = await solvePowChallenge('test-challenge', 8);
+    expect(leadingZeroBits(sha256Bytes(`test-challenge:${directNonce}`))).toBeGreaterThanOrEqual(8);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJsonResponse(400, {
+          error: 'invalid_pow_challenge',
+          message: 'Valid registration Proof-of-Work challenge solution is required.',
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse(200, {
+          challenge: '1900000000.8.deadbeef.sig',
+          difficulty_bits: 8,
+          expires_at: 1900000000,
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse(201, {
+          secret_key: MOCK_SECRET_KEY,
+          session_token: MOCK_SESSION_TOKEN,
+          expires_at: 1735286400,
+          account: MOCK_ACCOUNT,
+        }),
+      );
+
+    const result = await registerTrainer('RedKanto', 'fire', fetchMock as unknown as typeof fetch);
+    expect(result?.account.nickname).toBe('RedKanto');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const retryBody = JSON.parse(String(fetchMock.mock.calls[2][1]?.body ?? '{}'));
+    expect(retryBody.pow_challenge).toBe('1900000000.8.deadbeef.sig');
+    expect(typeof retryBody.pow_nonce).toBe('string');
+    expect(
+      leadingZeroBits(sha256Bytes(`${retryBody.pow_challenge}:${retryBody.pow_nonce}`)),
+    ).toBeGreaterThanOrEqual(8);
+
+    // Suspended account (403 account_suspended) clears local session token cleanly
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    const suspendedFetch = vi.fn().mockResolvedValueOnce(
+      mockJsonResponse(403, {
+        error: 'account_suspended',
+        message: 'This trainer account has been suspended for fair-play violations.',
+      }),
+    );
+    const hydrated = await hydrateSession(suspendedFetch as unknown as typeof fetch);
+    expect(hydrated).toBeNull();
+    expect(getAuthState().status).toBe('unauthenticated');
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
   });
 });

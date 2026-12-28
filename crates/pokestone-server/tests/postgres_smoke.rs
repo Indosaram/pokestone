@@ -9,13 +9,19 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
+use pokestone_core::{CardFinish, MatchModifiers};
 use pokestone_server::{
+    anticheat::{
+        record_post_match_anticheat, MatchPostGameRecord, TRUST_WATCH,
+    },
     auth::{LoginResponse, RegisterResponse},
     build_app_with_config,
     db::{Db, DbQuery},
     db_params,
     decks::DeckResponse,
+    economy::{EconomyStatusResponse, MatchMode},
     gacha::OpenPackResponse,
+    ws::protocol::MatchEndReason,
     AppConfig,
 };
 use serde_json::{json, Value};
@@ -64,6 +70,7 @@ async fn postgres_end_to_end_smoke() {
     let mut cfg = AppConfig::default();
     cfg.rate_limit.register_max = 100;
     cfg.rate_limit.login_max = 100;
+    cfg.anticheat.admin_token = Some("pg_smoke_admin_token".to_string());
     let app = build_app_with_config(db.clone(), cfg);
 
     // 1. Register + Login + /api/auth/me
@@ -185,8 +192,104 @@ async fn postgres_end_to_end_smoke() {
     .await;
     assert_eq!(st, StatusCode::OK, "cosmetics equip failed: {cos_val}");
 
-    // 5. Clean up synthetic smoke account (ON DELETE CASCADE removes all child rows)
+    // 4b. Exercise 5-layer anti-cheat Postgres tables, pg_advisory_xact_lock, and admin endpoints
+    let (st, pow_val) = json_req(&app, Method::GET, "/api/auth/challenge", None, None).await;
+    assert_eq!(st, StatusCode::OK, "auth challenge failed: {pow_val}");
+
+    let (st, pres_val) = json_req(&app, Method::GET, "/api/lobby/presence", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK, "lobby presence failed: {pres_val}");
+    assert_eq!(pres_val["ranked_queue_activity"].as_str(), Some("quiet"));
+
+    let (_, econ_val) = json_req(&app, Method::GET, "/api/economy/status", Some(&token), None).await;
+    let econ: EconomyStatusResponse = serde_json::from_value(econ_val).unwrap();
+    if let Some(q) = econ.challenge_quests.first() {
+        let (st, rr_val) = json_req(
+            &app,
+            Method::POST,
+            "/api/economy/quests/reroll",
+            Some(&token),
+            Some(json!({ "quest_id": q.id })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "quest reroll on Postgres failed: {rr_val}");
+    }
+
+    let smoke_match_id = format!("pg_smoke_ac_{account_id}");
+    record_post_match_anticheat(
+        &db,
+        MatchPostGameRecord {
+            match_id: smoke_match_id.clone(),
+            mode: MatchMode::Ranked,
+            seed: 12345,
+            p1_account_id: Some(account_id),
+            p2_account_id: None,
+            winner_account_id: Some(account_id),
+            end_reason: MatchEndReason::Normal,
+            turns: 5,
+            duration_secs: 90,
+            p1_class: "fire".to_string(),
+            p2_class: "water".to_string(),
+            p1_deck: vec![("fire_01".to_string(), CardFinish::Normal); 30],
+            p2_deck: vec![("water_01".to_string(), CardFinish::Normal); 30],
+            modifiers: MatchModifiers::default(),
+            p1_ip_hash: "pg_ip_1".to_string(),
+            p2_ip_hash: String::new(),
+            p1_subnet_hash: "pg_sub_1".to_string(),
+            p2_subnet_hash: String::new(),
+            p1_actions: 6,
+            p2_actions: 0,
+            actions: vec![],
+            p1_signals: vec![("inhuman_speed_burst".to_string(), 55, json!({ "fast": 6 }))],
+            p2_signals: vec![],
+        },
+        None,
+    )
+    .await;
+
+    let (st, flagged_val) = json_req(
+        &app,
+        Method::GET,
+        "/api/admin/anticheat/flagged",
+        Some("pg_smoke_admin_token"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "admin flagged failed: {flagged_val}");
+    assert!(flagged_val
+        .as_array()
+        .is_some_and(|arr| arr.iter().any(|r| r["account_id"].as_i64() == Some(account_id))));
+
+    let (st, detail_val) = json_req(
+        &app,
+        Method::GET,
+        &format!("/api/admin/anticheat/account/{account_id}"),
+        Some("pg_smoke_admin_token"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "admin detail failed: {detail_val}");
+    assert_eq!(detail_val["replay_count"].as_i64(), Some(1));
+
+    let (st, rev_val) = json_req(
+        &app,
+        Method::POST,
+        "/api/admin/anticheat/review",
+        Some("pg_smoke_admin_token"),
+        Some(json!({
+            "account_id": account_id,
+            "trust_state": TRUST_WATCH,
+            "reason": "pg_smoke_check",
+            "run_replay_analysis": true
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "admin review failed: {rev_val}");
+
+    // 5. Clean up synthetic smoke rows (ON DELETE CASCADE removes child rows on account delete)
+    let cleanup_mid = smoke_match_id.clone();
     db.call(move |conn| {
+        conn.execute("DELETE FROM match_replays WHERE match_id = ?1;", db_params![cleanup_mid])?;
+        conn.execute("DELETE FROM match_audit WHERE match_id = ?1;", db_params![smoke_match_id])?;
         conn.execute("DELETE FROM accounts WHERE id = ?1;", db_params![account_id])?;
         Ok(())
     })

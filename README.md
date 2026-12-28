@@ -44,6 +44,12 @@ bun run --cwd apps/web test
 
 1. Push this repository to GitHub and create a new **Blueprint** (or **Web Service** with Docker runtime) in Render using [render.yaml](render.yaml) (`region: singapore`, `plan: free`, `healthCheckPath: /health`).
 2. Set the `DATABASE_URL` secret environment variable in Render to your Neon PostgreSQL connection URI (Singapore `aws-ap-southeast-1`).
+3. (Optional) Configure anti-cheat & operations environment variables:
+   - `POKESTONE_ADMIN_TOKEN`: Bearer token enabling `/api/admin/anticheat/*` audit & review endpoints (routes return `404` when unset).
+   - `POKESTONE_REGISTER_POW_BITS`: SHA-256 Proof-of-Work difficulty bits for account registration (`0` disabled, `14` default in `render.yaml`; solved automatically by the web client).
+   - `POKESTONE_MIN_RANKED_MATCHES`: Minimum eligible completed matches required before entering Ranked PvP queue (`3` default in production).
+   - `POKESTONE_STRICT_IP_MATCHING`: Set to `true` (default) to block same-IP/subnet Ranked PvP pairing (`false` to disable for shared-LAN play).
+   - `TEST_DATABASE_URL`: Optional live PostgreSQL URI for running `cargo test -p pokestone-server --test postgres_smoke`.
 
 Notes:
 - Single instance on Render keeps all in-memory Room Code lobbies & WebSocket match actors in one process.

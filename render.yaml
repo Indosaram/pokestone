@@ -16,3 +16,11 @@ services:
         value: pokestone_server=info,tower_http=info
       - key: DATABASE_URL
         sync: false
+      - key: POKESTONE_ADMIN_TOKEN
+        sync: false
+      - key: POKESTONE_REGISTER_POW_BITS
+        value: "14"
+      - key: POKESTONE_MIN_RANKED_MATCHES
+        value: "3"
+      - key: POKESTONE_STRICT_IP_MATCHING
+        value: "true"
