@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use pokestone_core::{
     hero_class_meta, CardDatabase, CardFinish, CardKind, DeckEntry, GameAction, HeroClass,
-    MatchModifiers, PassiveEffect, Rarity, DECK_SIZE,
+    MatchModifiers, PassiveEffect, Rarity, DECK_SIZE, TOWER_POKE_BALL_ID, TOWER_ULTRA_BALL_ID,
 };
 use rand::{rngs::OsRng, Rng, RngCore};
 use tokio::sync::{mpsc, oneshot};
@@ -27,7 +27,9 @@ use crate::league::{
     boss_match_modifiers, build_boss_deck, find_boss, is_boss_unlocked, LeagueDifficulty,
 };
 use crate::ranked::LobbyPresenceResponse;
-use crate::tower::{build_tower_floor_encounter, load_run_for_match, relics_to_passives};
+use crate::tower::{
+    build_tower_floor_encounter, load_run_for_match, relics_to_passives, roll_tower_wild_encounter,
+};
 use crate::ws::match_actor::{
     spawn_match_actor, HumanSeat, MatchCommand, MatchMetaContext, MatchSeat,
 };
@@ -1003,13 +1005,31 @@ impl Lobby {
                 .collect(),
         };
 
-        let encounter = build_tower_floor_encounter(seed, run.floor);
+        let mut encounter = build_tower_floor_encounter(seed, run.floor);
         let mut p1_passives = relics_to_passives(&run.relics);
+        p1_passives.extend(
+            run.active_starter_passives
+                .iter()
+                .map(|passive| passive.effect.clone()),
+        );
         if !shiny_set.is_empty() {
             p1_passives.push(PassiveEffect::GoldenCardStatBonus {
                 attack: 1,
                 health: 1,
             });
+        }
+        let ball_card_id = if run.luck_score >= 4 || run.floor >= 5 {
+            TOWER_ULTRA_BALL_ID
+        } else {
+            TOWER_POKE_BALL_ID
+        };
+        p1_passives.push(PassiveEffect::StartingCatchBall {
+            ball_card_id: ball_card_id.to_string(),
+        });
+        if let Some(wild_passive) =
+            roll_tower_wild_encounter(seed, run.floor, hero_class, run.luck_score)
+        {
+            encounter.ai_passives.push(wild_passive);
         }
         let modifiers = MatchModifiers {
             p1: p1_passives,

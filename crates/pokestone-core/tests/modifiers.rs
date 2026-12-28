@@ -1,7 +1,8 @@
 use pokestone_core::{
-    total_spell_damage, CardDatabase, CardDef, CardFinish, CardInstance, GameAction, GameEngine,
-    GamePhase, HeroClass, MatchModifiers, PassiveEffect, PlayerId, Rarity, TargetRef,
-    TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
+    total_spell_damage, CardDatabase, CardDef, CardFinish, CardInstance, DeathrattleEffect,
+    GameAction, GameEngine, GameEvent, GamePhase, HeroClass, Keyword, MatchModifiers,
+    PassiveEffect, PlayerId, Rarity, TargetRef, TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID,
+    TOWER_ULTRA_BALL_ID,
 };
 
 fn simple_deck(card_id: &str) -> Vec<(String, CardFinish)> {
@@ -513,4 +514,325 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
         })
         .expect("p2 hero attacks p1 hero to trigger secret");
     assert_eq!(engine.state.player(PlayerId::P1).battle_stats.secrets_triggered, 1);
+}
+
+#[test]
+fn phase_b_rule_breaking_relic_passives_work() {
+    let modifiers = MatchModifiers {
+        p1: vec![
+            PassiveEffect::FriendlyMinionHealthBonus { amount: 2 },
+            PassiveEffect::DoubleBattlecry,
+            PassiveEffect::DoubleDeathrattle,
+            PassiveEffect::EchoFirstSpell,
+            PassiveEffect::EvolveGrantsRushAndDraw,
+            PassiveEffect::KingRockFreezeOnAttack,
+            PassiveEffect::ShellBellHeroHealOnKill { amount: 2 },
+            PassiveEffect::WeaknessOverkillBurst,
+            PassiveEffect::EndOfTurnHandDiscount { amount: 1 },
+            PassiveEffect::TurnStartTypeBurstRecharge,
+            PassiveEffect::MinionSummonDivineShield,
+            PassiveEffect::BonusCardDrawOnTurn1 { count: 1 },
+        ],
+        p2: vec![],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        777,
+        HeroClass::Water,
+        HeroClass::Grass,
+        simple_deck("water_01"),
+        simple_deck("grass_06"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init match");
+    engine.register_deathrattle(
+        "fire_01",
+        DeathrattleEffect::DamageHero {
+            target_opponent: true,
+            amount: 2,
+        },
+    );
+
+    let p1_hand_before_mull = engine.state.player(PlayerId::P1).hand.len();
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+    // BonusCardDrawOnTurn1 drew +1 extra card after mulligan.
+    assert!(engine.state.player(PlayerId::P1).hand.len() >= p1_hand_before_mull + 1);
+
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+    // TurnStartTypeBurstRecharge recharged +1 Type Energy on P1's turn start (2 -> 3).
+    assert!(engine.state.player(PlayerId::P1).hero.type_burst_charges >= 3);
+
+    let make_card = |e: &mut GameEngine, id: &str| {
+        let def = e.card_def(id).expect("card exists").clone();
+        CardInstance {
+            entity_id: e.state.alloc_entity_id(),
+            card_id: id.to_string(),
+            finish: CardFinish::Normal,
+            cost: def.cost,
+            owner: PlayerId::P1,
+        }
+    };
+
+    // 1. DoubleBattlecry + Eviolite (+2 HP) + Assault Vest (first summon gets Divine Shield):
+    // Play Gigalith (steel_rock_10: 5/7 Taunt, Battlecry: Gain 4 Armor) -> 8 Armor, 9 HP, Divine Shield!
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    let c_gigalith = make_card(&mut engine, "steel_rock_10");
+    let c_squirtle = make_card(&mut engine, "water_01");
+    let c_wartortle = make_card(&mut engine, "water_02");
+    let c_ember = make_card(&mut engine, "fire_03");
+    engine.state.player_mut(PlayerId::P1).hand =
+        vec![c_gigalith, c_squirtle, c_wartortle, c_ember];
+
+    let armor_before = engine.state.player(PlayerId::P1).hero.armor;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("play gigalith");
+    assert_eq!(engine.state.player(PlayerId::P1).hero.armor, armor_before + 8);
+    let gigalith = &engine.state.player(PlayerId::P1).board[0];
+    assert_eq!(gigalith.max_health, 9); // 7 base + 2 Eviolite
+    assert!(gigalith.divine_shield); // Assault Vest
+
+    // 2. EvolveGrantsRushAndDraw (Mega Ring): play Squirtle then evolve into Wartortle -> gains Rush & draws 1!
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("play squirtle");
+    let squirtle_eid = engine.state.player(PlayerId::P1).board[1].entity_id;
+    let hand_before_evolve = engine.state.player(PlayerId::P1).hand.len();
+    engine
+        .apply_action(GameAction::Evolve {
+            player: PlayerId::P1,
+            hand_index: 0,
+            onto: squirtle_eid,
+            target: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("evolve squirtle into wartortle");
+    let wartortle_eid = {
+        let wartortle = &engine.state.player(PlayerId::P1).board[1];
+        assert!(wartortle.keywords.contains(&Keyword::Rush));
+        wartortle.entity_id
+    };
+    assert_eq!(engine.state.player(PlayerId::P1).hand.len(), hand_before_evolve); // -1 played + 1 drawn
+
+    // 3. King's Rock Freeze on Attack + WeaknessOverkillBurst + Shell Bell heal:
+    let enemy_chiko_eid = engine.summon_token(PlayerId::P2, "grass_06").unwrap(); // 3/5 Grass
+    engine
+        .apply_action(GameAction::Attack {
+            player: PlayerId::P1,
+            attacker: TargetRef::Minion(wartortle_eid),
+            defender: TargetRef::Minion(enemy_chiko_eid),
+            apply_type_effectiveness: false,
+        })
+        .expect("rush wartortle attacks chikorita");
+    let chiko_after_atk = engine
+        .state
+        .player(PlayerId::P2)
+        .board
+        .iter()
+        .find(|m| m.entity_id == enemy_chiko_eid)
+        .expect("chikorita still alive at 2 HP");
+    assert!(chiko_after_atk.frozen);
+
+    // Cast first spell of the turn (Ember: 3 Fire dmg) onto P2 hero -> EchoFirstSpell casts twice (6 dmg)!
+    engine.state.player_mut(PlayerId::P2).hero.armor = 0;
+    let p2_hp_pre_echo = engine.state.player(PlayerId::P2).hero.hp;
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: Some(TargetRef::Hero(PlayerId::P2)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("cast echoed ember at enemy hero");
+    assert_eq!(engine.state.player(PlayerId::P2).hero.hp, p2_hp_pre_echo - 6);
+
+    // Put a fresh 4-HP Grass Bellsprout on P2's board and cast a second Ember with Type Burst!
+    // WeaknessOverkillBurst turns 3 -> 6 (x2) -> 9 (x3), killing 4 HP Bellsprout and splashing 5 overkill to P2 hero,
+    // while Shell Bell heals P1 hero by +2!
+    let c_ember_2 = make_card(&mut engine, "fire_03");
+    engine.state.player_mut(PlayerId::P1).hand.insert(0, c_ember_2);
+    let enemy_sprout_eid = engine.summon_token(PlayerId::P2, "grass_05").unwrap(); // 2/4 Grass
+    engine.state.player_mut(PlayerId::P1).hero.hp = 20;
+    let p2_hp_before = engine.state.player(PlayerId::P2).hero.hp;
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: Some(TargetRef::Minion(enemy_sprout_eid)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .expect("cast ember with burst + weakness overkill");
+    assert_eq!(engine.state.player(PlayerId::P2).hero.hp, p2_hp_before - 5);
+    assert_eq!(engine.state.player(PlayerId::P1).hero.hp, 22); // Shell Bell +2 on enemy kill
+
+    // 4. DoubleDeathrattle: summon fire_01 with Deathrattle (2 dmg to enemy hero) and kill it -> deals 4 total!
+    let dr_eid = engine.summon_token(PlayerId::P1, "fire_01").unwrap();
+    if let Some(m) = engine
+        .state
+        .player_mut(PlayerId::P1)
+        .board
+        .iter_mut()
+        .find(|m| m.entity_id == dr_eid)
+    {
+        m.keywords.push(Keyword::Deathrattle);
+        m.health = 0;
+    }
+    let p2_hp_pre_dr = engine.state.player(PlayerId::P2).hero.hp;
+    engine.resolve_deaths();
+    assert_eq!(engine.state.player(PlayerId::P2).hero.hp, p2_hp_pre_dr - 4);
+
+    // 5. EndOfTurnHandDiscount (Exp. Share): ending turn reduces cost of a hand card by 1!
+    let cost_sum_before: u32 = engine
+        .state
+        .player(PlayerId::P1)
+        .hand
+        .iter()
+        .map(|c| u32::from(c.cost))
+        .sum();
+    assert!(cost_sum_before >= 1);
+    engine.apply_action(GameAction::EndTurn { player: PlayerId::P1 }).unwrap();
+    let cost_sum_after: u32 = engine
+        .state
+        .player(PlayerId::P1)
+        .hand
+        .iter()
+        .map(|c| u32::from(c.cost))
+        .sum();
+    assert_eq!(cost_sum_after, cost_sum_before - 1);
+}
+
+#[test]
+fn tower_wild_encounter_and_catch_ball_captures_without_deathrattle() {
+    let modifiers = MatchModifiers {
+        p1: vec![PassiveEffect::StartingCatchBall {
+            ball_card_id: TOWER_ULTRA_BALL_ID.to_string(),
+        }],
+        p2: vec![PassiveEffect::WildTowerEncounter {
+            card_id: "esper_01".to_string(),
+            shiny: true,
+            max_attack: 2,
+            max_health: 4,
+        }],
+    };
+
+    let mut engine = GameEngine::new_match_with_modifiers(
+        909,
+        HeroClass::Fire,
+        HeroClass::Water,
+        simple_deck("fire_01"),
+        simple_deck("water_01"),
+        all_core_defs(),
+        modifiers,
+    )
+    .expect("init wild match");
+    engine.register_deathrattle(
+        "esper_01",
+        DeathrattleEffect::DamageHero {
+            target_opponent: true,
+            amount: 5,
+        },
+    );
+
+    assert_eq!(engine.state.wild_entity_ids.len(), 1);
+    let wild_eid = engine.state.wild_entity_ids[0];
+    let wild_minion = engine
+        .state
+        .player(PlayerId::P2)
+        .board
+        .iter()
+        .find(|m| m.entity_id == wild_eid)
+        .expect("wild minion on P2 board");
+    assert_eq!(wild_minion.finish, CardFinish::Golden);
+    assert!(wild_minion.attack <= 2 && wild_minion.max_health <= 4);
+
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+
+    // Ultra Ball was added to P1's hand post-mulligan!
+    let ball_idx = engine
+        .state
+        .player(PlayerId::P1)
+        .hand
+        .iter()
+        .position(|c| c.card_id == TOWER_ULTRA_BALL_ID)
+        .expect("ultra ball in hand");
+
+    // Weaken Wild Shiny Abra to 1 HP and attach Deathrattle keyword -> capture is 100% and MUST NOT trigger Deathrattle!
+    if let Some(m) = engine
+        .state
+        .player_mut(PlayerId::P2)
+        .board
+        .iter_mut()
+        .find(|m| m.entity_id == wild_eid)
+    {
+        m.keywords.push(Keyword::Deathrattle);
+        m.health = 1;
+    }
+
+    let p1_hp_before = engine.state.player(PlayerId::P1).hero.hp;
+    engine.state.player_mut(PlayerId::P1).mana = 5;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: ball_idx,
+            target: Some(TargetRef::Minion(wild_eid)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("throw ultra ball");
+
+    assert!(engine.state.wild_entity_ids.is_empty());
+    assert!(engine.state.player(PlayerId::P2).board.is_empty());
+    assert_eq!(engine.state.player(PlayerId::P1).hero.hp, p1_hp_before); // Deathrattle skipped!
+    assert_eq!(
+        engine.state.player(PlayerId::P1).caught_pokemon,
+        vec![("esper_01".to_string(), true)]
+    );
+    assert!(engine
+        .state
+        .player(PlayerId::P1)
+        .hand
+        .iter()
+        .any(|c| c.card_id == "esper_01" && c.finish == CardFinish::Golden && c.cost == 0));
+    assert!(engine.state.event_queue.iter().any(|e| matches!(
+        e,
+        GameEvent::WildPokemonCaught {
+            player: PlayerId::P1,
+            card_id,
+            shiny: true,
+            ..
+        } if card_id == "esper_01"
+    )));
 }

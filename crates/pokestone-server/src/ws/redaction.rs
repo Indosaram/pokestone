@@ -86,6 +86,9 @@ pub struct RedactedGameState {
     /// Remaining turns during which type effectiveness matchups are inverted (`Inverse Room`).
     #[serde(default)]
     pub inverse_type_turns: u8,
+    /// Entity IDs of Battle Tower Wild Pokémon currently on the battlefield.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wild_entity_ids: Vec<EntityId>,
 }
 
 impl RedactedGameState {
@@ -134,6 +137,7 @@ pub fn redact_state_for(state: &GameState, viewer_seat: PlayerId) -> RedactedGam
         opponent_secret_count,
         pending_discover,
         inverse_type_turns: state.inverse_type_turns,
+        wild_entity_ids: state.wild_entity_ids.clone(),
     }
 }
 

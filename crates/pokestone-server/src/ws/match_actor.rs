@@ -25,7 +25,7 @@ use crate::quests::sync_post_match_milestones;
 use crate::gacha::hero_class_to_starter_slug;
 use crate::league::{settle_league_match, LeagueDifficulty};
 use crate::ranked::settle_ranked_match_with_verdict;
-use crate::tower::settle_tower_battle;
+use crate::tower::settle_tower_battle_with_catches;
 use crate::ws::lobby::Lobby;
 use crate::ws::protocol::{
     ActionClientMeta, MatchEndReason, MatchEndReward, MatchMetaOutcome, PartnerEmoteKind,
@@ -1293,9 +1293,22 @@ async fn finish_match_and_settle(
         MatchMetaContext::Tower { run_id, floor } => {
             if let Some(p1_id) = p1_account_id {
                 let won = winner == Some(PlayerId::P1);
-                if let Ok(outcome) = settle_tower_battle(db, p1_id, *run_id, *floor, won).await {
-                    extra_gold.insert(p1_id, outcome.run_bonus_gold);
-                    extra_dust.insert(p1_id, outcome.run_bonus_dust);
+                let p1_caught = engine.state.player(PlayerId::P1).caught_pokemon.clone();
+                if let Ok(outcome) = settle_tower_battle_with_catches(
+                    db, p1_id, *run_id, *floor, won, &p1_caught,
+                )
+                .await
+                {
+                    let catch_gold: i64 = outcome.caught_pokemon.iter().map(|c| c.refund_gold).sum();
+                    let catch_dust: i64 = outcome.caught_pokemon.iter().map(|c| c.refund_dust).sum();
+                    extra_gold.insert(
+                        p1_id,
+                        outcome.run_bonus_gold + outcome.ribbon_bonus_gold + catch_gold,
+                    );
+                    extra_dust.insert(
+                        p1_id,
+                        outcome.run_bonus_dust + outcome.ribbon_bonus_dust + catch_dust,
+                    );
                     meta_outcomes.insert(p1_id, MatchMetaOutcome::Tower(outcome));
                 }
             }

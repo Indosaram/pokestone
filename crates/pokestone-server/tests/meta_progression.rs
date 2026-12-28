@@ -30,7 +30,9 @@ use pokestone_server::{
         settle_ranked_match, LeaderboardResponse, RankedStatusResponse, POKE_BALL_RP_FLOOR,
     },
     tower::{
-        settle_tower_battle, FinishTowerRunResponse, TowerRunSummary, TowerStatusResponse,
+        all_tower_relics, load_run_for_match, roll_tower_wild_encounter, settle_tower_battle,
+        settle_tower_battle_with_catches, FinishTowerRunResponse, TowerRunSummary,
+        TowerStatusResponse, UpgradeMasteryResponse,
     },
     AppConfig,
 };
@@ -224,7 +226,7 @@ async fn class_packs_dust_crafting_pokedex_milestones_and_challenge_quest_reroll
         .await
         .unwrap();
     let econ: EconomyStatusResponse = read_json(econ_resp).await;
-    assert_eq!(econ.challenge_quests.len(), 2);
+    assert_eq!(econ.challenge_quests.len(), 3);
     let first_q = econ.challenge_quests[0].clone();
 
     let reroll_resp = app
@@ -238,7 +240,7 @@ async fn class_packs_dust_crafting_pokedex_milestones_and_challenge_quest_reroll
         .unwrap();
     assert_eq!(reroll_resp.status(), StatusCode::OK);
     let rerolled: RerollQuestResponse = read_json(reroll_resp).await;
-    assert_eq!(rerolled.challenge_quests.len(), 2);
+    assert_eq!(rerolled.challenge_quests.len(), 3);
     assert_ne!(rerolled.challenge_quests[0].quest_type, first_q.quest_type);
 
     // Triggering gameplay stats awards match dust + advances any matching challenge quests.
@@ -255,6 +257,7 @@ async fn class_packs_dust_crafting_pokedex_milestones_and_challenge_quest_reroll
             spells_cast: 6,
             minions_played: 15,
             damage_dealt_to_hero: 60,
+            ..MatchBattleStats::default()
         },
     )
     .await
@@ -548,4 +551,350 @@ async fn pvp_ranked_elo_tier_promotions_and_unified_leaderboard() {
     assert_eq!(lb.pvp_ranked.len(), 2);
     assert_eq!(lb.pvp_ranked[0].nickname, "RankedAce");
     assert_eq!(lb.league_masters.len(), 2);
+}
+
+#[tokio::test]
+async fn tower_meta_loop_candy_starters_luck_reroll_ribbons_and_shiny_awakening() {
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db.clone(), test_config());
+    let reg = register(&app, "RogueLoop", "fire").await;
+    let account_id = reg.account.id;
+    let token = reg.session_token.clone();
+
+    // 1. Opening a Welcome Pack awards Species Candy for pulled collectible Minions.
+    let welcome_pack: OpenPackResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/gacha/open-welcome",
+                json!({ "idempotency_key": "meta-loop-welcome-1" }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        !welcome_pack.candy_earned.is_empty(),
+        "opening a pack should credit Species Candy for pulled Minion cards"
+    );
+
+    // 2. Seed owned starters (`fire_01` Charmander Common 2pt + `fire_14` Moltres Legendary 6pt)
+    //    and Candy to exercise all 3 mastery upgrades: reduce_cost, unlock_passive, awaken_shiny!
+    db.call(move |conn| {
+        conn.execute(
+            "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+             VALUES (?1, 'fire_01', 1, 0, 1700000000)
+             ON CONFLICT(account_id, card_id) DO UPDATE SET normal_count = 1, golden_count = 0;",
+            db_params![account_id],
+        )?;
+        conn.execute(
+            "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+             VALUES (?1, 'fire_14', 1, 1, 1700000000)
+             ON CONFLICT(account_id, card_id) DO UPDATE SET normal_count = 1, golden_count = 1;",
+            db_params![account_id],
+        )?;
+        conn.execute(
+            "INSERT INTO card_mastery (account_id, card_id, candy, cost_reductions, passive_unlocked, tower_ribbon, tower_clears, updated_at)
+             VALUES (?1, 'fire_01', 70, 0, 0, 0, 0, 1700000000)
+             ON CONFLICT(account_id, card_id) DO UPDATE SET candy = 70;",
+            db_params![account_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Reduce Charmander cost: 2pt -> 1pt (10 Candy -> 60 left)
+    let red_resp: UpgradeMasteryResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/mastery/upgrade",
+                json!({ "card_id": "fire_01", "action": "reduce_cost" }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(red_resp.entry.effective_points, 1);
+    assert_eq!(red_resp.entry.candy, 60);
+
+    // Unlock Charmander Tower passive (15 Candy -> 45 left)
+    let pas_resp: UpgradeMasteryResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/mastery/upgrade",
+                json!({ "card_id": "fire_01", "action": "unlock_passive" }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(pas_resp.entry.passive_unlocked);
+    assert_eq!(pas_resp.entry.candy, 45);
+
+    // Awaken Charmander Golden (Shiny) form permanently (40 Candy -> 5 left, golden_owned = true!)
+    let shiny_resp: UpgradeMasteryResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/mastery/upgrade",
+                json!({ "card_id": "fire_01", "action": "awaken_shiny" }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(shiny_resp.entry.golden_owned);
+    assert!(!shiny_resp.entry.can_awaken_shiny);
+    assert_eq!(shiny_resp.entry.candy, 5);
+
+    // 3. Start a Tower run with Golden Charmander (1pt, +2 Luck) + Golden Moltres (6pt, +3 Luck) = 7pt, +5 Luck (Tier A)!
+    let start_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/tower/start",
+            json!({ "hero_class": "fire", "starter_card_ids": ["fire_01", "fire_14"] }),
+            Some(&token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(start_resp.status(), StatusCode::CREATED);
+    let run: TowerRunSummary = read_json(start_resp).await;
+    assert_eq!(run.starters, vec!["fire_01".to_string(), "fire_14".to_string()]);
+    assert_eq!(run.luck_score, 5);
+    assert_eq!(run.luck_tier, "A");
+    assert_eq!(run.shiny_indices, vec![0, 1]);
+    assert!(run.rerolls_remaining >= 2);
+    assert_eq!(run.active_starter_passives.len(), 1);
+
+    // Verify match loader surfaces the unlocked starter passive for Tower matches!
+    let (loaded_run, _) = load_run_for_match(&db, account_id, run.id)
+        .await
+        .unwrap()
+        .ok()
+        .expect("load active tower run");
+    assert_eq!(loaded_run.active_starter_passives.len(), 1);
+
+    // 4. Clear Floor 1 -> awards Candy to both starters, then Reroll pending draft!
+    let f1_out = settle_tower_battle(&db, account_id, run.id, 1, true)
+        .await
+        .unwrap();
+    assert_eq!(f1_out.candy_awarded.len(), 2);
+    assert!(f1_out.candy_awarded.iter().all(|c| c.amount == 1));
+    let pre_reroll_draft = f1_out.pending_draft.clone().unwrap();
+
+    let rerolled: TowerRunSummary = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/reroll",
+                json!({ "run_id": run.id }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(rerolled.pending_draft.as_ref().unwrap().reroll_count, 1);
+    assert_ne!(
+        rerolled.pending_draft.as_ref().unwrap().card_buckets,
+        pre_reroll_draft.card_buckets
+    );
+
+    // Draft Floor 1..6 and conquer Floor 7 -> awards 2 new Tower Ribbons + 2 Free Fire Class Pack Tickets!
+    let mut cur_run = rerolled;
+    for floor in 1..=6 {
+        if floor > 1 {
+            settle_tower_battle(&db, account_id, cur_run.id, floor, true)
+                .await
+                .unwrap();
+        }
+        let st: TowerStatusResponse = read_json(
+            app.clone()
+                .oneshot(get_authed("/api/tower/status", &token))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let relic_idx = if st.active_run.as_ref().unwrap().pending_draft.as_ref().unwrap().relic_choices.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        cur_run = read_json(
+            app.clone()
+                .oneshot(post_json(
+                    "/api/tower/draft",
+                    json!({ "run_id": cur_run.id, "bucket_index": 0, "relic_index": relic_idx }),
+                    Some(&token),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+    }
+
+    let f7_out = settle_tower_battle(&db, account_id, cur_run.id, 7, true)
+        .await
+        .unwrap();
+    assert!(f7_out.reached_standard_victory);
+    assert_eq!(f7_out.new_ribbons.len(), 2);
+    assert_eq!(f7_out.ribbon_class_packs_awarded, 2);
+    assert_eq!(f7_out.ribbon_bonus_gold, 100);
+    assert_eq!(f7_out.ribbon_bonus_dust, 60);
+
+    // Verify the 2 Free Fire Class Pack Tickets can be opened immediately for 0G!
+    let free_ribbon_pack: OpenPackResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/gacha/open",
+                json!({
+                    "pack_type": "class",
+                    "hero_class": "fire",
+                    "idempotency_key": "ribbon-free-fire-pack-1"
+                }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(free_ribbon_pack.gold_spent, 0);
+    assert!(free_ribbon_pack.free_class_pack_used);
+
+    // Verify TowerStatus reports 2 ribbons & updated candy!
+    let final_status: TowerStatusResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/tower/status", &token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(final_status.total_ribbons, 2);
+    let charmander = final_status
+        .starter_mastery
+        .iter()
+        .find(|m| m.card_id == "fire_01")
+        .unwrap();
+    assert!(charmander.tower_ribbon);
+    assert_eq!(charmander.tower_clears, 1);
+    assert!(charmander.candy >= 14);
+}
+
+#[tokio::test]
+async fn tower_phase_b_relic_catalog_and_permanent_wild_catch_settlement() {
+    // 1. Verify all 24 Ball-tiered relics cover great / ultra / rogue / master tiers cleanly.
+    let catalog = all_tower_relics();
+    assert_eq!(catalog.len(), 24);
+    for tier in ["great", "ultra", "rogue", "master"] {
+        assert!(
+            catalog.iter().any(|r| r.tier == tier),
+            "missing relic tier {tier}"
+        );
+    }
+
+    // 2. Verify deterministic Wild Encounter spawns on Floor 1.
+    let wild_f1 = roll_tower_wild_encounter(4242, 1, pokestone_core::HeroClass::Fire, 6);
+    assert!(matches!(
+        wild_f1,
+        Some(pokestone_core::PassiveEffect::WildTowerEncounter { .. })
+    ));
+
+    // 3. Verify Wild Catch settlement saves Pokémon to collection + Candy on BOTH Win and Loss!
+    let db = Db::open_in_memory().unwrap();
+    let app = build_app_with_config(db.clone(), test_config());
+    let reg = register(&app, "wild_catcher", "fire").await;
+    let token = reg.session_token;
+    let account_id = reg.account.id;
+
+    let run: TowerRunSummary = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/start",
+                json!({ "hero_class": "fire" }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let initial_deck_len = run.deck.len();
+
+    // Win Floor 1 after catching a Shiny Abra (esper_01): added to collection (Golden), +12 Candy, AND added to run deck!
+    let f1_out = settle_tower_battle_with_catches(
+        &db,
+        account_id,
+        run.id,
+        1,
+        true,
+        &[("esper_01".to_string(), true)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(f1_out.caught_pokemon.len(), 1);
+    assert!(f1_out.caught_pokemon[0].shiny);
+    assert!(f1_out.caught_pokemon[0].added_to_collection);
+    assert!(f1_out.caught_pokemon[0].added_to_run_deck);
+    assert_eq!(f1_out.caught_pokemon[0].candy_awarded, 12);
+
+    let st_after_f1: TowerStatusResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/tower/status", &token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let active_f1 = st_after_f1.active_run.unwrap();
+    assert_eq!(active_f1.deck.len(), initial_deck_len + 1);
+    assert_eq!(active_f1.deck.last().map(String::as_str), Some("esper_01"));
+    assert!(active_f1.shiny_indices.contains(&initial_deck_len));
+
+    // Advance to Floor 2 and LOSE after catching a Wild Squirtle (water_01): MUST still keep Squirtle in collection + Candy!
+    let relic_idx = if active_f1.pending_draft.as_ref().unwrap().relic_choices.is_empty() {
+        None
+    } else {
+        Some(0)
+    };
+    let run_f2: TowerRunSummary = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/draft",
+                json!({ "run_id": run.id, "bucket_index": 0, "relic_index": relic_idx }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(run_f2.floor, 2);
+
+    let f2_loss = settle_tower_battle_with_catches(
+        &db,
+        account_id,
+        run.id,
+        2,
+        false,
+        &[("water_01".to_string(), false)],
+    )
+    .await
+    .unwrap();
+    assert!(f2_loss.run_finished);
+    assert_eq!(f2_loss.caught_pokemon.len(), 1);
+    assert!(f2_loss.caught_pokemon[0].added_to_collection);
+    assert!(!f2_loss.caught_pokemon[0].added_to_run_deck);
+    assert_eq!(f2_loss.caught_pokemon[0].candy_awarded, 3);
+
+    // Confirm both Shiny Abra and Squirtle are permanently stored in `collection` and `card_mastery`.
+    let col: CollectionResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/collection", &token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let abra_col = col.cards.iter().find(|c| c.card_id == "esper_01").unwrap();
+    assert!(abra_col.golden_count >= 1);
+    let squirtle_col = col.cards.iter().find(|c| c.card_id == "water_01").unwrap();
+    assert!(squirtle_col.normal_count >= 1);
 }

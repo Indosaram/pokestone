@@ -58,6 +58,39 @@ pub enum PassiveEffect {
     FirstCardCostReduction { amount: u8 },
     /// Golden (Shiny) minions played from hand gain extra `+attack/+health`.
     GoldenCardStatBonus { attack: i32, health: i32 },
+    /// All friendly minions summoned/played gain `+amount` Health.
+    FriendlyMinionHealthBonus { amount: i32 },
+    /// Minion Battlecry/Combo effects trigger twice (excludes Discover prompts).
+    DoubleBattlecry,
+    /// Friendly minion Deathrattle effects trigger twice.
+    DoubleDeathrattle,
+    /// The first non-Coin/non-Catch spell cast each turn triggers a second time.
+    EchoFirstSpell,
+    /// Evolving a friendly Pokémon grants Rush and draws 1 card.
+    EvolveGrantsRushAndDraw,
+    /// Friendly minion attacks Freeze the defending enemy minion.
+    KingRockFreezeOnAttack,
+    /// Whenever an enemy minion dies on your turn, restore `amount` Health to your hero.
+    ShellBellHeroHealOnKill { amount: i32 },
+    /// Super Effective hits deal +50% extra damage (3x total) and overkill splashes to enemy hero.
+    WeaknessOverkillBurst,
+    /// At the end of your turn, reduce the cost of a random card in hand by `amount` (min 0).
+    EndOfTurnHandDiscount { amount: u8 },
+    /// At the start of your turn, recharge +1 Type Energy (up to cap 5).
+    TurnStartTypeBurstRecharge,
+    /// The first minion you summon each turn gains Divine Shield.
+    MinionSummonDivineShield,
+    /// Draw `count` extra cards immediately after Mulligan completes.
+    BonusCardDrawOnTurn1 { count: usize },
+    /// Battle Tower wild encounter: spawns a floor-scaled Wild Pokémon on this seat's board at start.
+    WildTowerEncounter {
+        card_id: String,
+        shiny: bool,
+        max_attack: i32,
+        max_health: i32,
+    },
+    /// Grants a Battle Tower Catch Ball spell (`tower_poke_ball` or `tower_ultra_ball`) after Mulligan.
+    StartingCatchBall { ball_card_id: String },
 }
 
 /// Optional per-seat match modifiers supplied when initializing a `GameEngine`.
@@ -238,4 +271,92 @@ pub fn passive_golden_card_stat_bonus(passives: &[PassiveEffect]) -> (i32, i32) 
         }
         _ => (atk, hp),
     })
+}
+
+pub fn passive_friendly_minion_health_bonus(passives: &[PassiveEffect]) -> i32 {
+    passives
+        .iter()
+        .filter_map(|p| match p {
+            PassiveEffect::FriendlyMinionHealthBonus { amount } => Some(*amount),
+            _ => None,
+        })
+        .sum()
+}
+
+pub fn passive_has_double_battlecry(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::DoubleBattlecry))
+}
+
+pub fn passive_has_double_deathrattle(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::DoubleDeathrattle))
+}
+
+pub fn passive_has_echo_first_spell(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::EchoFirstSpell))
+}
+
+pub fn passive_has_evolve_rush_draw(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::EvolveGrantsRushAndDraw))
+}
+
+pub fn passive_has_kings_rock_freeze(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::KingRockFreezeOnAttack))
+}
+
+pub fn passive_shell_bell_heal_on_kill(passives: &[PassiveEffect]) -> i32 {
+    passives
+        .iter()
+        .filter_map(|p| match p {
+            PassiveEffect::ShellBellHeroHealOnKill { amount } => Some(*amount),
+            _ => None,
+        })
+        .sum()
+}
+
+pub fn passive_has_weakness_overkill_burst(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::WeaknessOverkillBurst))
+}
+
+pub fn passive_end_of_turn_hand_discount(passives: &[PassiveEffect]) -> u8 {
+    passives
+        .iter()
+        .filter_map(|p| match p {
+            PassiveEffect::EndOfTurnHandDiscount { amount } => Some(*amount),
+            _ => None,
+        })
+        .fold(0u8, u8::saturating_add)
+}
+
+pub fn passive_has_turn_start_type_recharge(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::TurnStartTypeBurstRecharge))
+}
+
+pub fn passive_has_minion_summon_divine_shield(passives: &[PassiveEffect]) -> bool {
+    passives
+        .iter()
+        .any(|p| matches!(p, PassiveEffect::MinionSummonDivineShield))
+}
+
+pub fn passive_bonus_card_draw_turn1(passives: &[PassiveEffect]) -> usize {
+    passives
+        .iter()
+        .filter_map(|p| match p {
+            PassiveEffect::BonusCardDrawOnTurn1 { count } => Some(*count),
+            _ => None,
+        })
+        .sum()
 }

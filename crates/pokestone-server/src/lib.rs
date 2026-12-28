@@ -68,7 +68,8 @@ use crate::ranked::{
 };
 use crate::tower::{
     abandon_tower_run_handler, continue_tower_endless_handler, daily_tower_leaderboard_handler,
-    start_tower_run_handler, submit_tower_draft_handler, tower_status_handler,
+    reroll_tower_draft_handler, start_tower_run_handler, submit_tower_draft_handler,
+    tower_status_handler, upgrade_card_mastery_handler,
 };
 use crate::ws::{active_match_handler, ws_handler, Lobby, MatchConfig};
 
@@ -168,6 +169,8 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/tower/daily-leaderboard", get(daily_tower_leaderboard_handler))
         .route("/api/tower/start", post(start_tower_run_handler))
         .route("/api/tower/draft", post(submit_tower_draft_handler))
+        .route("/api/tower/reroll", post(reroll_tower_draft_handler))
+        .route("/api/tower/mastery/upgrade", post(upgrade_card_mastery_handler))
         .route("/api/tower/continue-endless", post(continue_tower_endless_handler))
         .route("/api/tower/abandon", post(abandon_tower_run_handler))
         .route("/api/arena/status", get(arena_status_handler))

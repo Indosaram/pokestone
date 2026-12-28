@@ -24,7 +24,8 @@ use axum::{
     Json,
 };
 use pokestone_core::{
-    CardDatabase, CardEntry, CardFinish, DeckEntry, HeroClass, OwnedCollection, Rarity, DECK_SIZE,
+    CardDatabase, CardEntry, CardFinish, CardKind, DeckEntry, HeroClass, OwnedCollection, Rarity,
+    DECK_SIZE,
 };
 use rand::{rngs::OsRng, Rng};
 use crate::db::{DbError, DbQuery, OptionalExt};
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::Db;
+use crate::tower::{credit_card_candy, pack_pull_candy_reward, CandyAward};
 use crate::AppState;
 
 /// Cost in gameplay-earned coins for one standard gacha pack.
@@ -137,6 +139,8 @@ pub struct OpenPackResponse {
     pub target_class: Option<String>,
     #[serde(default)]
     pub free_class_pack_used: bool,
+    #[serde(default)]
+    pub candy_earned: Vec<CandyAward>,
 }
 
 /// Response payload for `POST /api/gacha/open-bulk`.
@@ -162,6 +166,8 @@ pub struct OpenBulkPacksResponse {
     pub free_class_packs_used: i64,
     #[serde(default)]
     pub class_pack_tickets: HashMap<String, i64>,
+    #[serde(default)]
+    pub candy_earned: Vec<CandyAward>,
 }
 
 /// Request payload for `POST /api/collection/craft` (gameplay-earned Pocket Dust crafting).
@@ -775,6 +781,34 @@ pub async fn open_pack_for_account(
     open_pack_for_account_with_class(db, account_id, pack_type, None, idempotency_key).await
 }
 
+fn compute_pack_candy(cards: &[PulledCard]) -> Vec<CandyAward> {
+    let db = CardDatabase::standard_core();
+    let mut totals: HashMap<String, (String, i64)> = HashMap::new();
+    for card in cards {
+        let Some(entry) = db.get(&card.card_id) else {
+            continue;
+        };
+        if !entry.def.collectible || entry.def.kind != CardKind::Minion {
+            continue;
+        }
+        let delta = pack_pull_candy_reward(card.finish, card.is_duplicate_refund);
+        totals
+            .entry(card.card_id.clone())
+            .and_modify(|(_, amt)| *amt += delta)
+            .or_insert_with(|| (entry.def.name.clone(), delta));
+    }
+    let mut out: Vec<CandyAward> = totals
+        .into_iter()
+        .map(|(card_id, (name, amount))| CandyAward {
+            card_id,
+            name,
+            amount,
+        })
+        .collect();
+    out.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.card_id.cmp(&b.card_id)));
+    out
+}
+
 /// Atomically opens a gacha pack (`Welcome`, `Standard`, or `Class`) for `account_id` inside a
 /// `BEGIN IMMEDIATE` SQLite transaction with full idempotency, free class-pack ticket priority,
 /// Pocket Dust credit, and duplicate auto-refunds.
@@ -842,6 +876,7 @@ pub async fn open_pack_for_account_with_class(
                 let parsed_type = PackType::from_db_str(&stored_pack_type);
                 let target_class = requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string());
                 let free_class_pack_used = parsed_type == PackType::Class && gold_spent == 0;
+                let candy_earned = compute_pack_candy(&cards);
                 tx.commit()?;
                 return Ok(Ok(OpenPackResponse {
                     pack_type: parsed_type,
@@ -857,6 +892,7 @@ pub async fn open_pack_for_account_with_class(
                     pity_counter,
                     target_class,
                     free_class_pack_used,
+                    candy_earned,
                 }));
             }
 
@@ -1000,6 +1036,12 @@ pub async fn open_pack_for_account_with_class(
                 }
             }
 
+            // 6b. Award Species Candy for every pulled collectible Minion (normal, duplicate, or shiny).
+            let candy_earned = compute_pack_candy(&pulled_cards);
+            for award in &candy_earned {
+                credit_card_candy(&tx, account_id, &award.card_id, award.amount, now)?;
+            }
+
             // 7. Credit any duplicate auto-refund + Pocket Dust and update pity_counter atomically.
             tx.execute(
                 "UPDATE accounts
@@ -1053,6 +1095,7 @@ pub async fn open_pack_for_account_with_class(
                 pity_counter: final_pity,
                 target_class: requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string()),
                 free_class_pack_used,
+                candy_earned,
             }))
         })
         .await;
@@ -1144,6 +1187,7 @@ pub async fn open_bulk_packs_for_account(
                 };
                 let target_class =
                     requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string());
+                let candy_earned = compute_pack_candy(&cards);
                 tx.commit()?;
                 return Ok(Ok(OpenBulkPacksResponse {
                     pack_type: parsed_type,
@@ -1161,6 +1205,7 @@ pub async fn open_bulk_packs_for_account(
                     target_class,
                     free_class_packs_used,
                     class_pack_tickets,
+                    candy_earned,
                 }));
             }
 
@@ -1353,6 +1398,12 @@ pub async fn open_bulk_packs_for_account(
                 )?;
             }
 
+            // 6b. Award aggregated Species Candy for all pulled collectible Minions.
+            let candy_earned = compute_pack_candy(&all_pulled);
+            for award in &candy_earned {
+                credit_card_candy(&tx, account_id, &award.card_id, award.amount, now)?;
+            }
+
             // 7. Credit duplicate auto-refund + Pocket Dust and update pity_counter atomically.
             tx.execute(
                 "UPDATE accounts
@@ -1409,6 +1460,7 @@ pub async fn open_bulk_packs_for_account(
                 target_class: requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string()),
                 free_class_packs_used,
                 class_pack_tickets,
+                candy_earned,
             }))
         })
         .await;

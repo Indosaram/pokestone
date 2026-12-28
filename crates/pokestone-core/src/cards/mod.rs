@@ -205,6 +205,9 @@ pub enum CardEffect {
     DrainOpponentTypeEnergy { amount: u8 },
     /// Restore up to `amount` Type Energy charges (up to default cap) for the controller.
     GainTypeEnergy { amount: u8 },
+    /// Battle Tower Catch Ball: attempt to capture a target enemy collectible Pokémon.
+    /// Higher missing HP increases catch rate; `ball_bonus_pct` boosts catch probability.
+    CatchEnemyMinion { ball_bonus_pct: u8 },
 }
 
 /// Which characters a card may be aimed at.
@@ -235,7 +238,8 @@ impl CardEffect {
             | CardEffect::SilenceTarget
             | CardEffect::DamageByArmor
             | CardEffect::BounceToHand
-            | CardEffect::ReduceAttack { .. } => Some(TargetRule::EnemyMinion),
+            | CardEffect::ReduceAttack { .. }
+            | CardEffect::CatchEnemyMinion { .. } => Some(TargetRule::EnemyMinion),
             CardEffect::DestroyDamagedMinion => Some(TargetRule::DamagedEnemyMinion),
             CardEffect::DestroyMinionWithMinAttack { min_attack } => {
                 Some(TargetRule::EnemyMinionWithMinAttack(*min_attack))
@@ -1240,6 +1244,77 @@ fn execute_effect_inner(
                     .min(DEFAULT_TYPE_BURST_CHARGES);
             }
             outcome.type_effects_applied += 1;
+        }
+        CardEffect::CatchEnemyMinion { ball_bonus_pct } => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                _ => state.player(opponent).board.first().map(|m| m.entity_id),
+            };
+            if let Some(eid) = target_eid {
+                if let Some(pos) = state
+                    .player(opponent)
+                    .board
+                    .iter()
+                    .position(|m| m.entity_id == eid)
+                {
+                    let (hp, max_hp, card_id) = {
+                        let m = &state.player(opponent).board[pos];
+                        (m.health, m.max_health.max(1), m.card_id.clone())
+                    };
+                    let chance: u8 = if hp <= 1 {
+                        100
+                    } else {
+                        let missing_pct = ((max_hp - hp).max(0) * 100 / max_hp) as u8;
+                        let base = if hp <= 2 {
+                            75
+                        } else {
+                            25_u8.saturating_add(((u16::from(missing_pct) * 60) / 100) as u8)
+                        };
+                        base.saturating_add(*ball_bonus_pct).min(100)
+                    };
+                    let roll = state.rng.gen_range_usize(0..100) as u8;
+                    if roll < chance {
+                        let caught = state.player_mut(opponent).board.remove(pos);
+                        state.wild_entity_ids.retain(|&id| id != caught.entity_id);
+                        let is_shiny = caught.finish == CardFinish::Golden;
+                        let is_collectible = CardDatabase::standard_core()
+                            .get(&caught.card_id)
+                            .is_some_and(|e| e.def.collectible);
+                        if is_collectible {
+                            state
+                                .player_mut(player)
+                                .caught_pokemon
+                                .push((caught.card_id.clone(), is_shiny));
+                        }
+                        if state.player(player).hand.len() < MAX_HAND_SIZE {
+                            let new_eid = state.alloc_entity_id();
+                            let base_cost = CardDatabase::standard_core()
+                                .get(&caught.card_id)
+                                .map_or(1, |e| e.def.cost);
+                            state.player_mut(player).hand.push(CardInstance {
+                                entity_id: new_eid,
+                                card_id: caught.card_id.clone(),
+                                finish: caught.finish,
+                                cost: base_cost.saturating_sub(1),
+                                owner: player,
+                            });
+                        }
+                        state.event_queue.push(GameEvent::WildPokemonCaught {
+                            player,
+                            entity_id: caught.entity_id,
+                            card_id: caught.card_id,
+                            shiny: is_shiny,
+                        });
+                    } else {
+                        state.event_queue.push(GameEvent::CatchAttemptFailed {
+                            player,
+                            entity_id: eid,
+                            card_id,
+                            catch_chance_pct: chance,
+                        });
+                    }
+                }
+            }
         }
     }
 

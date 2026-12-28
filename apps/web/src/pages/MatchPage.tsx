@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  assetManifest,
   getAssetsByDexId,
   moveArtwork,
   getHeroByClass,
@@ -13,11 +14,13 @@ import { BattlefieldCanvas } from '../boards/BattlefieldCanvas';
 import type { SlotOccupant, ToyTriggerEvent } from '../boards/boardManager';
 import { BOARD_THEMES, getBoardArtUrl, getBoardTheme, type BoardThemeId } from '../boards/boardThemes';
 import { AudioControl } from '../components/AudioControl';
+import { CardRowList } from '../components/CardRow';
 import { CardView, type CardViewData } from '../components/CardView';
 import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
 import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
 import { MinionToken, type MinionTokenData } from '../components/MinionToken';
+import { BUCKET_TIER_STYLE } from '../components/TowerPanel';
 import {
   PartnerPedestal,
   PartnerQuickMenu,
@@ -39,8 +42,22 @@ import { abilityPulse, boardAmbience } from '../fx/effects';
 import type { FxEngine } from '../fx/fxEngine';
 import { prefersReducedMotion } from '../fx/FxSurface';
 import { matchInputTelemetry } from '../state/inputTelemetry';
-import { hydrateSession, resolveAccountPartner, useAuthStore } from '../state/authStore';
+import {
+  hydrateSession,
+  resolveAccountPartner,
+  syncAccountEconomy,
+  useAuthStore,
+} from '../state/authStore';
 import { fetchEconomyStatus, getCatalogCard, type QuestSummary } from '../state/collectionApi';
+import {
+  abandonTowerRun,
+  continueTowerEndless,
+  fetchTowerStatus,
+  rerollTowerDraft,
+  submitTowerDraft,
+  type PendingTowerDraft,
+  type TowerRunSummary,
+} from '../state/metaApi';
 import { fetchQuestHub } from '../state/questApi';
 import type { QuestSubTab } from './QuestHubPage';
 import {
@@ -66,7 +83,7 @@ import {
   type ValidAction,
 } from '../state/matchClient';
 import { MULLIGAN_DEAL_MS, TableDirector } from './matchDirector';
-import { useMatchPlayback } from './useMatchPlayback';
+import { useMatchPlayback, type BattleSpeedMultiplier } from './useMatchPlayback';
 import './match.css';
 import { serverText, t } from '../i18n';
 
@@ -118,6 +135,20 @@ function toCardKeywords(rawKeywords: readonly string[]): CardKeyword[] {
 const HIDDEN_CARD_ID = 'redacted';
 const COIN_CARD_ID = 'the_coin';
 const COIN_ARTWORK = '/ui/coin.webp';
+const TOWER_POKE_BALL_ID = 'tower_poke_ball';
+const TOWER_ULTRA_BALL_ID = 'tower_ultra_ball';
+const BATTLE_SPEED_STORAGE_KEY = 'pokestone_battle_speed';
+
+function readStoredBattleSpeed(): BattleSpeedMultiplier {
+  try {
+    const raw = window.localStorage.getItem(BATTLE_SPEED_STORAGE_KEY);
+    if (raw === '2') return 2;
+    if (raw === '4') return 4;
+  } catch {
+    // Ignore storage access failures in private/test environments.
+  }
+  return 1;
+}
 
 function resolveCardName(cardId: string): string {
   if (cardId === HIDDEN_CARD_ID) return t('a Secret');
@@ -126,11 +157,15 @@ function resolveCardName(cardId: string): string {
   const token = getTokenById(cardId);
   if (token) return token.name;
   if (cardId === COIN_CARD_ID) return t('The Coin');
+  if (cardId === TOWER_POKE_BALL_ID) return t('Poké Ball');
+  if (cardId === TOWER_ULTRA_BALL_ID) return t('Ultra Ball');
   return cardId.replace(/_/g, ' ');
 }
 
 function resolveCardArtwork(cardId: string): string | undefined {
   if (cardId === COIN_CARD_ID) return COIN_ARTWORK;
+  if (cardId === TOWER_POKE_BALL_ID) return assetManifest.items.poke_ball?.iconUrl;
+  if (cardId === TOWER_ULTRA_BALL_ID) return assetManifest.items.ultra_ball?.iconUrl;
   const card = getCatalogCard(cardId);
   if (card && card.kind !== 'Minion') return moveArtwork(cardId);
   const dexId = card?.dexId ?? getTokenById(cardId)?.dexId;
@@ -175,6 +210,27 @@ function cardInstanceToViewData(card: CardInstance): CardViewData {
       text: t('Gain 1 Mana Crystal this turn only.'),
     };
   }
+  if (card.card_id === TOWER_POKE_BALL_ID || card.card_id === TOWER_ULTRA_BALL_ID) {
+    const isUltra = card.card_id === TOWER_ULTRA_BALL_ID;
+    return {
+      cardId: card.card_id,
+      name: resolveCardName(card.card_id),
+      dexId: 0,
+      artworkUrl: isUltra
+        ? assetManifest.items.ultra_ball?.iconUrl
+        : assetManifest.items.poke_ball?.iconUrl,
+      heroClass: 'Neutral',
+      pokemonType: 'Normal',
+      kind: 'Spell',
+      rarity: isUltra ? 'Rare' : 'Common',
+      finish,
+      cost: card.cost,
+      keywords: [],
+      text: isUltra
+        ? t('High catch rate! Throw at a weakened enemy Pokémon to capture it for your run & collection.')
+        : t('Throw at a weakened enemy Pokémon to capture it for your run & collection.'),
+    };
+  }
   const token = getTokenById(card.card_id);
   return {
     cardId: card.card_id,
@@ -207,6 +263,7 @@ function minionToTokenData(
   m: MinionInstance,
   isEnemy: boolean,
   canAttack: boolean,
+  isWild = false,
 ): MinionTokenData {
   const catalog = getCatalogCard(m.card_id);
   const token = getTokenById(m.card_id);
@@ -235,6 +292,7 @@ function minionToTokenData(
     typeGuard: Boolean(m.type_guard),
     canAttack,
     isEnemy,
+    isWild,
   };
 }
 
@@ -485,6 +543,38 @@ function formatGameEvent(
     };
   }
 
+  if ('WildPokemonCaught' in event) {
+    const p = event.WildPokemonCaught as {
+      player: PlayerId;
+      card_id: string;
+      shiny?: boolean;
+    };
+    const name = resolveCardName(p.card_id);
+    return {
+      id: `ev-${index}-caught`,
+      icon: 'star',
+      artwork: resolveCardArtwork(p.card_id),
+      label: p.shiny ? t('Shiny {0} Caught!', name) : t('{0} Caught!', name),
+      detail: t('{0} captured a Pokémon for collection & run!', who(p.player)),
+      tone: 'burst',
+    };
+  }
+
+  if ('CatchAttemptFailed' in event) {
+    const p = event.CatchAttemptFailed as {
+      card_id: string;
+      catch_chance_pct: number;
+    };
+    return {
+      id: `ev-${index}-catch-miss`,
+      icon: 'impact',
+      artwork: resolveCardArtwork(p.card_id),
+      label: t('{0} broke free!', resolveCardName(p.card_id)),
+      detail: t('Catch rate was {0}% (dealt 1 damage)', p.catch_chance_pct),
+      tone: 'combat',
+    };
+  }
+
   if ('TurnStarted' in event) {
     const p = event.TurnStarted as { player: PlayerId; turn_number: number };
     return {
@@ -646,6 +736,78 @@ function describePassiveEffect(p: PassiveEffect): { label: string; detail: strin
       return {
         label: t('Shiny +{0}/+{1}', p.attack ?? 1, p.health ?? 1),
         detail: t('Golden (Shiny) minions gain +{0}/+{1}.', p.attack ?? 1, p.health ?? 1),
+      };
+    case 'friendly_minion_health_bonus':
+      return {
+        label: t('Eviolite +{0} HP', p.amount ?? 2),
+        detail: t('All your summoned Pokémon gain +{0} Health.', p.amount ?? 2),
+      };
+    case 'double_battlecry':
+      return {
+        label: t('Throat Spray'),
+        detail: t('Your Pokémon Battlecries and Combos trigger twice!'),
+      };
+    case 'double_deathrattle':
+      return {
+        label: t('Spell Tag'),
+        detail: t('Your Pokémon Deathrattles trigger twice!'),
+      };
+    case 'echo_first_spell':
+      return {
+        label: t('Multi-Lens'),
+        detail: t('The first spell you cast each turn triggers twice!'),
+      };
+    case 'evolve_grants_rush_and_draw':
+      return {
+        label: t('Mega Ring'),
+        detail: t('Evolving grants Rush and draws 1 card!'),
+      };
+    case 'king_rock_freeze_on_attack':
+      return {
+        label: t("King's Rock"),
+        detail: t('Your Pokémon attacks Freeze the defending enemy Pokémon.'),
+      };
+    case 'shell_bell_hero_heal_on_kill':
+      return {
+        label: t('Shell Bell +{0}', p.amount ?? 2),
+        detail: t('Whenever you defeat an enemy Pokémon on your turn, restore 2 Hero Health.'),
+      };
+    case 'weakness_overkill_burst':
+      return {
+        label: t('Weakness Policy Orb'),
+        detail: t('Super Effective hits deal 3x damage and splash overkill to the enemy hero!'),
+      };
+    case 'end_of_turn_hand_discount':
+      return {
+        label: t('Exp. Share -{0}', p.amount ?? 1),
+        detail: t('At the end of your turn, reduce the cost of a random card in hand by 1.'),
+      };
+    case 'turn_start_type_burst_recharge':
+      return {
+        label: t('Metronome'),
+        detail: t('Recharge +1 Type Burst at the start of every turn.'),
+      };
+    case 'minion_summon_divine_shield':
+      return {
+        label: t('Assault Vest'),
+        detail: t('Your first Pokémon summoned each turn gains Divine Shield.'),
+      };
+    case 'bonus_card_draw_on_turn1':
+      return {
+        label: t('Quick Claw +{0}', p.count ?? 1),
+        detail: t('Draw {0} extra card at the start of every battle.', p.count ?? 1),
+      };
+    case 'wild_tower_encounter': {
+      const wildName = p.card_id ? resolveCardName(p.card_id) : t('Wild Pokémon');
+      return {
+        label: p.shiny ? t('Shiny Wild: {0}', wildName) : t('Wild: {0}', wildName),
+        detail: t('Wild Pokémon — throw a Poké Ball to capture!'),
+      };
+    }
+    case 'starting_catch_ball':
+      return {
+        label: p.ball_card_id === TOWER_ULTRA_BALL_ID ? t('Ultra Ball') : t('Poké Ball'),
+        detail: t('Starts with a Catch Ball to capture weakened enemy Pokémon.'),
       };
     default:
       return { label: p.kind, detail: p.kind };
@@ -1043,7 +1205,179 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       }),
   );
   useEffect(() => () => director.dispose(), [director]);
-  const { shown: match, isCurrent } = useMatchPlayback(live, director);
+  const [battleSpeed, setBattleSpeed] = useState<BattleSpeedMultiplier>(() =>
+    readStoredBattleSpeed(),
+  );
+  const handleCycleBattleSpeed = useCallback(() => {
+    audio.playUiClick();
+    setBattleSpeed((prev) => {
+      const next: BattleSpeedMultiplier = prev === 1 ? 2 : prev === 2 ? 4 : 1;
+      try {
+        window.localStorage.setItem(BATTLE_SPEED_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage write errors.
+      }
+      return next;
+    });
+  }, [audio]);
+  const { shown: match, isCurrent } = useMatchPlayback(live, director, battleSpeed);
+
+  // Zero-friction in-match Battle Tower continuity state (draft / reroll / campfire / endless choice)
+  const [inMatchTowerRun, setInMatchTowerRun] = useState<TowerRunSummary | null>(null);
+  const [inMatchTowerDraft, setInMatchTowerDraft] = useState<PendingTowerDraft | null>(null);
+  const [inMatchEndlessUnlocked, setInMatchEndlessUnlocked] = useState(false);
+  const [inMatchBucket, setInMatchBucket] = useState(0);
+  const [inMatchRelic, setInMatchRelic] = useState(0);
+  const [inMatchCampAction, setInMatchCampAction] = useState<'none' | 'trim' | 'forge'>('none');
+  const [inMatchCampCardIndex, setInMatchCampCardIndex] = useState(0);
+  const [inMatchTowerBusy, setInMatchTowerBusy] = useState(false);
+  const [inMatchTowerError, setInMatchTowerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInMatchTowerRun(null);
+    setInMatchTowerDraft(null);
+    setInMatchEndlessUnlocked(false);
+    setInMatchBucket(0);
+    setInMatchRelic(0);
+    setInMatchCampAction('none');
+    setInMatchCampCardIndex(0);
+    setInMatchTowerBusy(false);
+    setInMatchTowerError(null);
+  }, [live.matchId]);
+
+  const endedTowerOutcome =
+    match.ended?.metaOutcome?.kind === 'tower' ? match.ended.metaOutcome : null;
+
+  useEffect(() => {
+    if (!endedTowerOutcome || !endedTowerOutcome.won || endedTowerOutcome.run_finished) {
+      return;
+    }
+    setInMatchTowerDraft((prev) => prev ?? endedTowerOutcome.pending_draft ?? null);
+    setInMatchEndlessUnlocked(!endedTowerOutcome.reached_standard_victory);
+    const token = auth.sessionToken;
+    if (!token) return;
+    let cancelled = false;
+    void fetchTowerStatus(token)
+      .then((status) => {
+        if (cancelled) return;
+        const run = status.active_run;
+        if (run && run.id === endedTowerOutcome.run_id) {
+          setInMatchTowerRun(run);
+          if (run.pending_draft) {
+            setInMatchTowerDraft(run.pending_draft);
+          }
+          if (run.status === 'awaiting_draft' || run.endless_mode) {
+            setInMatchEndlessUnlocked(true);
+          }
+        }
+      })
+      .catch(() => {
+        // Fallback smoothly to pending_draft already embedded in MatchEnded.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    auth.sessionToken,
+    endedTowerOutcome,
+  ]);
+
+  const handleInMatchTowerReroll = useCallback(async () => {
+    const token = auth.sessionToken;
+    if (!token || !endedTowerOutcome) return;
+    setInMatchTowerBusy(true);
+    setInMatchTowerError(null);
+    audio.playCardFlip();
+    try {
+      const updated = await rerollTowerDraft(token, endedTowerOutcome.run_id);
+      setInMatchTowerRun(updated);
+      if (updated.pending_draft) {
+        setInMatchTowerDraft(updated.pending_draft);
+      }
+      setInMatchBucket(0);
+      setInMatchRelic(0);
+    } catch (err) {
+      setInMatchTowerError(err instanceof Error ? err.message : t('Could not reroll draft.'));
+    } finally {
+      setInMatchTowerBusy(false);
+    }
+  }, [audio, auth.sessionToken, endedTowerOutcome]);
+
+  const handleInMatchEnterEndless = useCallback(async () => {
+    const token = auth.sessionToken;
+    if (!token || !endedTowerOutcome) return;
+    setInMatchTowerBusy(true);
+    setInMatchTowerError(null);
+    audio.playUiSelect();
+    try {
+      const updated = await continueTowerEndless(token, endedTowerOutcome.run_id);
+      setInMatchTowerRun(updated);
+      if (updated.pending_draft) {
+        setInMatchTowerDraft(updated.pending_draft);
+      }
+      setInMatchEndlessUnlocked(true);
+    } catch (err) {
+      setInMatchTowerError(err instanceof Error ? err.message : t('Could not enter Endless Mode.'));
+    } finally {
+      setInMatchTowerBusy(false);
+    }
+  }, [audio, auth.sessionToken, endedTowerOutcome]);
+
+  const handleInMatchClaimVictory = useCallback(async () => {
+    const token = auth.sessionToken;
+    if (!token || !endedTowerOutcome) return;
+    setInMatchTowerBusy(true);
+    setInMatchTowerError(null);
+    audio.playUiClick();
+    try {
+      const res = await abandonTowerRun(token, endedTowerOutcome.run_id);
+      syncAccountEconomy({ gold: res.gold_balance, dust: res.dust_balance });
+      client.clearEndedMatch();
+      void hydrateSession();
+      onReturnToLobby?.();
+    } catch (err) {
+      setInMatchTowerError(err instanceof Error ? err.message : t('Could not finish Tower run.'));
+      setInMatchTowerBusy(false);
+    }
+  }, [audio, auth.sessionToken, client, endedTowerOutcome, onReturnToLobby]);
+
+  const handleInMatchConfirmNextFloor = useCallback(async () => {
+    const token = auth.sessionToken;
+    if (!token || !endedTowerOutcome || !inMatchTowerDraft) return;
+    setInMatchTowerBusy(true);
+    setInMatchTowerError(null);
+    audio.playCardFlip();
+    const hasRelics = inMatchTowerDraft.relic_choices.length > 0;
+    const deckLen = inMatchTowerRun?.deck.length ?? 0;
+    const safeIdx = Math.min(inMatchCampCardIndex, Math.max(0, deckLen - 1));
+    try {
+      await submitTowerDraft(
+        token,
+        endedTowerOutcome.run_id,
+        inMatchBucket,
+        hasRelics ? inMatchRelic : undefined,
+        inMatchCampAction === 'none' ? undefined : inMatchCampAction,
+        inMatchCampAction === 'none' ? undefined : safeIdx,
+      );
+      client.startTowerMatch(endedTowerOutcome.run_id);
+    } catch (err) {
+      setInMatchTowerError(
+        err instanceof Error ? err.message : t('Could not advance to the next floor.'),
+      );
+      setInMatchTowerBusy(false);
+    }
+  }, [
+    audio,
+    auth.sessionToken,
+    client,
+    endedTowerOutcome,
+    inMatchBucket,
+    inMatchCampAction,
+    inMatchCampCardIndex,
+    inMatchRelic,
+    inMatchTowerDraft,
+    inMatchTowerRun?.deck.length,
+  ]);
 
   const viewerIdx = match.yourPlayerId === 'P1' ? 0 : 1;
   const opponentIdx = viewerIdx === 0 ? 1 : 0;
@@ -1224,6 +1558,31 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     let playedInverseRoom = false;
 
     for (const ev of match.lastEvents) {
+      if ('WildPokemonCaught' in ev) {
+        const p = ev.WildPokemonCaught as { card_id: string; shiny?: boolean };
+        const name = resolveCardName(p.card_id);
+        setImpactCallout({
+          id: match.lastUpdatedAt,
+          headline: p.shiny ? t('SHINY CAUGHT!') : t('CAUGHT!'),
+          multiplier: '★',
+          detail: t('{0} joined your collection & run!', name),
+          tone: 'super',
+        });
+        audio.playEvolve();
+        continue;
+      }
+      if ('CatchAttemptFailed' in ev) {
+        const p = ev.CatchAttemptFailed as { card_id: string; catch_chance_pct: number };
+        setImpactCallout({
+          id: match.lastUpdatedAt,
+          headline: t('BROKE FREE!'),
+          multiplier: `${p.catch_chance_pct}%`,
+          detail: t('{0} broke free!', resolveCardName(p.card_id)),
+          tone: 'resist',
+        });
+        audio.playNotVeryEffective();
+        continue;
+      }
       if ('TypeGuardActivated' in ev) {
         if (needsFallbackAudio && !playedGuardActivate) {
           audio.playTypeGuardActivate();
@@ -2769,7 +3128,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             {opponent.board.slice(0, 7).map((m) => {
               const targetRef: TargetRef = { Minion: m.entity_id };
               const valid = isTargetValid(targetRef);
-              const token = minionToTokenData(m, true, false);
+              const isWild = (match.state.wild_entity_ids ?? []).includes(m.entity_id);
+              const token = minionToTokenData(m, true, false, isWild);
               return (
                 <div
                   key={m.entity_id}
@@ -3184,6 +3544,20 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           </div>
 
           <div className="pointer-events-auto absolute right-3 top-3 z-28 flex items-center gap-2">
+            {!match.ended && (
+              <button
+                type="button"
+                data-testid="match-speed-toggle"
+                data-speed={battleSpeed}
+                title={t('Battle Speed ({0}x)', battleSpeed)}
+                aria-label={t('Battle Speed ({0}x)', battleSpeed)}
+                onClick={handleCycleBattleSpeed}
+                className="pkst-stud !px-2 font-[family-name:var(--pk-display)] text-[14px] leading-none text-[#ffe899]"
+              >
+                {battleSpeed}×
+              </button>
+            )}
+
             <AudioControl variant="match" audio={audio} />
 
             {!match.ended && (
@@ -3407,12 +3781,39 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         )}
 
         {/* OVERLAY 4: Post-Match Reward Modal */}
-        {match.ended && (
+        {match.ended && (() => {
+          const inlineTowerActive = Boolean(
+            endedTowerOutcome && endedTowerOutcome.won && !endedTowerOutcome.run_finished,
+          );
+          const showInlineEndlessChoice = Boolean(
+            inlineTowerActive &&
+              endedTowerOutcome?.reached_standard_victory &&
+              !inMatchEndlessUnlocked,
+          );
+          const showInlineTowerDraft = Boolean(
+            inlineTowerActive && !showInlineEndlessChoice && inMatchTowerDraft,
+          );
+          const inlineDeck = inMatchTowerRun?.deck ?? [];
+          const inlineShinySet = new Set(inMatchTowerRun?.shiny_indices ?? []);
+          const inlineCanTrim = inlineDeck.length > 6;
+          const inlineSafeCampIdx = Math.min(
+            inMatchCampCardIndex,
+            Math.max(0, inlineDeck.length - 1),
+          );
+          const inlineForgeBlocked =
+            inMatchCampAction === 'forge' && inlineShinySet.has(inlineSafeCampIdx);
+          const inlineHasRelics = (inMatchTowerDraft?.relic_choices.length ?? 0) > 0;
+          const inlineRerolls = inMatchTowerRun?.rerolls_remaining ?? 0;
+
+          return (
           <div
             data-testid="post-match-modal"
-            className="pkst-scrim z-40 !gap-3"
+            className="pkst-scrim z-40 !gap-2"
           >
-            <div className="pkst-result" data-won={match.ended.winner === match.yourPlayerId ? 'true' : 'false'}>
+            <div
+              className={`pkst-result ${showInlineTowerDraft ? 'scale-[0.72] -my-6' : ''}`}
+              data-won={match.ended.winner === match.yourPlayerId ? 'true' : 'false'}
+            >
               <div className="pkst-result__rays" aria-hidden="true" />
               <img src="/ui/crest.webp" alt="" draggable={false} className="pkst-result__crest" />
               <div className="pkst-result__hero">
@@ -3448,22 +3849,29 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               </div>
             </div>
 
-            <p className="text-[18px] font-semibold text-[#f3dcae] first-letter:uppercase">{t('{0} · {1} turns played on {2}', t(match.ended.reason === 'normal' ? 'normal##reason' : match.ended.reason).replace(/_/g, ' '), match.ended.turnsPlayed, boardTheme.name)}</p>
+            {!showInlineTowerDraft && (
+              <p className="text-[18px] font-semibold text-[#f3dcae] first-letter:uppercase">{t('{0} · {1} turns played on {2}', t(match.ended.reason === 'normal' ? 'normal##reason' : match.ended.reason).replace(/_/g, ' '), match.ended.turnsPlayed, boardTheme.name)}</p>
+            )}
 
             {match.ended.reward && (
-              <div data-testid="post-match-reward-summary" className="pk-wood flex w-[560px] flex-col gap-2 px-6 py-3">
+              <div
+                data-testid="post-match-reward-summary"
+                className={`pk-wood flex flex-col gap-1.5 px-5 py-2.5 ${
+                  showInlineTowerDraft ? 'w-[880px]' : 'w-[560px]'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-center gap-3">
-                  <span className="pk-coin !h-9 !w-9" aria-hidden="true" />
-                  <span data-testid="post-match-gold-earned" className="pk-gold-text text-[30px] leading-none">
+                  <span className="pk-coin !h-8 !w-8" aria-hidden="true" />
+                  <span data-testid="post-match-gold-earned" className="pk-gold-text text-[26px] leading-none">
                     +{match.ended.reward.gold_earned} G
                   </span>
                   {(match.ended.reward.dust_earned ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 font-[family-name:var(--pk-display)] text-[24px] text-[#9edfff]">
+                    <span className="inline-flex items-center gap-1 font-[family-name:var(--pk-display)] text-[22px] text-[#9edfff]">
                       <span className="pk-dust !h-5 !w-5" aria-hidden="true" />
                       +{match.ended.reward.dust_earned}
                     </span>
                   )}
-                  <span className="text-[17px] font-semibold text-[#e3c795]">
+                  <span className="text-[16px] font-semibold text-[#e3c795]">
                     {t('Balance')}{' '}
                     <span data-testid="post-match-gold-balance">{match.ended.reward.new_gold_balance} G</span>
                   </span>
@@ -3485,17 +3893,64 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 )}
 
                 {match.ended.metaOutcome?.kind === 'tower' && (
-                  <div data-testid="post-match-tower-outcome" className="pk-paper flex flex-col gap-1 px-3 py-2 text-center text-[15px] font-bold">
+                  <div data-testid="post-match-tower-outcome" className="pk-paper flex flex-col gap-1 px-3 py-1.5 text-center text-[14px] font-bold">
                     {match.ended.metaOutcome.won ? (
-                      <span>
-                        {match.ended.metaOutcome.reached_standard_victory
-                          ? t('Floor 7 Conquered! Return to the Tower to claim Victory or enter Endless Mode (F8+).')
-                          : t('Floor {0} Cleared! Return to the Tower to draft your next cards & relic.', match.ended.metaOutcome.floor)}
-                      </span>
+                      <>
+                        <span>
+                          {match.ended.metaOutcome.reached_standard_victory
+                            ? t('Floor 7 Conquered! Claim Victory or enter Endless Mode (F8+) right here!')
+                            : t('Floor {0} Cleared! Draft below and jump straight to Floor {1}.', match.ended.metaOutcome.floor, match.ended.metaOutcome.floor + 1)}
+                        </span>
+                        {(match.ended.metaOutcome.candy_awarded?.length ?? 0) > 0 && (
+                          <span className="text-[#6d3d0c]">
+                            {t(
+                              'Starter Candy Earned: +{0} each ({1} Pokémon)',
+                              match.ended.metaOutcome.candy_awarded![0].amount,
+                              match.ended.metaOutcome.candy_awarded!.length,
+                            )}
+                          </span>
+                        )}
+                        {(match.ended.metaOutcome.ribbon_class_packs_awarded ?? 0) > 0 && (
+                          <span className="text-[#2c7018]">
+                            {t(
+                              'New Tower Ribbons! +{0} Free Class Pack Tickets (+{1}G · +{2} Dust)',
+                              match.ended.metaOutcome.ribbon_class_packs_awarded ?? 0,
+                              match.ended.metaOutcome.ribbon_bonus_gold ?? 0,
+                              match.ended.metaOutcome.ribbon_bonus_dust ?? 0,
+                            )}
+                          </span>
+                        )}
+                        {match.ended.metaOutcome.bonus_reroll_granted && (
+                          <span className="text-[#8a5108]">
+                            {t('Shiny Luck Bonus: +1 Free Draft Reroll!')}
+                          </span>
+                        )}
+                      </>
                     ) : (
                       <span>
                         {t('Battle Tower run ended — Bonus +{0}G · +{1} Dust!', match.ended.metaOutcome.run_bonus_gold, match.ended.metaOutcome.run_bonus_dust)}
                       </span>
+                    )}
+                    {(match.ended.metaOutcome.caught_pokemon?.length ?? 0) > 0 && (
+                      <div
+                        data-testid="post-match-caught-pokemon"
+                        className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-[13px] text-[#2c7018]"
+                      >
+                        {match.ended.metaOutcome.caught_pokemon!.map((c, idx) => (
+                          <span
+                            key={`${c.card_id}-${idx}`}
+                            className="inline-flex items-center gap-1 rounded bg-[#1d4515]/15 px-2 py-0.5"
+                          >
+                            {c.shiny && <GameIcon name="star" className="h-3.5 w-3.5 text-[#a16c08]" />}
+                            {t(
+                              'Caught {0}{1} (+{2} Candy)',
+                              getCatalogCard(c.card_id)?.name ?? c.name,
+                              c.added_to_collection ? ` · ${t('Saved to Collection')}` : '',
+                              c.candy_awarded,
+                            )}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
                 )}
@@ -3537,7 +3992,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   </div>
                 )}
 
-                {match.ended.reward.quest_updates.length > 0 && (
+                {!showInlineTowerDraft && match.ended.reward.quest_updates.length > 0 && (
                   <ul className="flex flex-col gap-1">
                     {match.ended.reward.quest_updates.map((q) => (
                       <li key={q.id} className="pk-socket flex items-center justify-between gap-3 px-3 py-1 text-[16px] font-semibold">
@@ -3551,9 +4006,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   </ul>
                 )}
 
-                {((match.ended.reward.newly_completed_weekly?.length ?? 0) > 0 ||
-                  (match.ended.reward.newly_completed_story?.length ?? 0) > 0 ||
-                  (match.ended.reward.newly_unlocked_achievements?.length ?? 0) > 0) && (
+                {!showInlineTowerDraft &&
+                  ((match.ended.reward.newly_completed_weekly?.length ?? 0) > 0 ||
+                    (match.ended.reward.newly_completed_story?.length ?? 0) > 0 ||
+                    (match.ended.reward.newly_unlocked_achievements?.length ?? 0) > 0) && (
                   <div data-testid="post-match-quest-milestones" className="pk-paper flex flex-col gap-1 px-3 py-2 text-[14px] font-bold">
                     {match.ended.reward.newly_completed_weekly?.map((wq) => (
                       <span key={`w-${wq.id}`} className="flex items-center justify-between gap-2 text-[#5e3107]">
@@ -3587,7 +4043,298 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               </div>
             )}
 
+            {/* Zero-Friction In-Match Battle Tower Floor 7 Endless Choice */}
+            {showInlineEndlessChoice && (
+              <div
+                data-testid="match-tower-endless-choice"
+                className="pk-wood flex w-[620px] flex-col items-center gap-2.5 px-5 py-3 text-center"
+              >
+                <p className="text-[15px] font-semibold text-[#ffe8b3]">
+                  {t('Standard Tower Conquered! Enter Endless Mode (F8+) for infinite scaling or claim your Victory rewards now.')}
+                </p>
+                {inMatchTowerError && (
+                  <p className="text-[13px] font-bold text-[#ff9d8c]">{inMatchTowerError}</p>
+                )}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    data-testid="match-tower-enter-endless-button"
+                    disabled={inMatchTowerBusy || !auth.sessionToken}
+                    onClick={() => void handleInMatchEnterEndless()}
+                    className="pk-btn min-w-[210px] text-[17px]"
+                  >
+                    {inMatchTowerBusy ? t('Loading...') : t('Enter Endless Mode (F8+)')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="match-tower-claim-victory-button"
+                    disabled={inMatchTowerBusy || !auth.sessionToken}
+                    onClick={() => void handleInMatchClaimVictory()}
+                    className="pk-btn pk-btn--stone min-w-[210px] text-[17px]"
+                  >
+                    {t('Claim Victory & Finish')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Zero-Friction In-Match Battle Tower Draft + 1-Click Next Floor */}
+            {showInlineTowerDraft && inMatchTowerDraft && (
+              <div
+                data-testid="match-tower-inline-draft"
+                className="pk-wood pk-scroll flex max-h-[345px] w-[880px] flex-col gap-2 overflow-y-auto px-4 py-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="pk-title text-[18px]">
+                      {t('Floor {0} Cleared — Draft Your Rewards', inMatchTowerDraft.cleared_floor)}
+                    </span>
+                    {inMatchTowerRun && (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#2b1a0d] px-2 py-0.5 font-[family-name:var(--pk-display)] text-[12px] text-[#ffdd72] shadow-[0_0_0_1px_#8c6623]">
+                        <GameIcon name="star" className="h-3 w-3" />
+                        {t('Luck: {0}', inMatchTowerRun.luck_tier ?? 'D')}
+                      </span>
+                    )}
+                    {inlineDeck.length > 0 && (
+                      <span className="text-[13px] font-semibold text-[#dcc299]">
+                        {t('Deck: {0} cards', inlineDeck.length)}
+                      </span>
+                    )}
+                  </div>
+                  {auth.sessionToken && (
+                    <button
+                      type="button"
+                      data-testid="match-tower-reroll-button"
+                      disabled={inMatchTowerBusy || inlineRerolls <= 0}
+                      onClick={() => void handleInMatchTowerReroll()}
+                      className="pk-btn pk-btn--stone pk-btn--small !min-h-7 text-[12px] disabled:opacity-45"
+                    >
+                      {t('Reroll ({0})', inlineRerolls)}
+                    </button>
+                  )}
+                </div>
+
+                {inMatchTowerError && (
+                  <p className="text-[13px] font-bold text-[#ff9d8c]">{inMatchTowerError}</p>
+                )}
+
+                {/* 3 Card Buckets */}
+                <div className="grid grid-cols-3 gap-2">
+                  {inMatchTowerDraft.card_buckets.map((bucket, idx) => {
+                    const tierStyle =
+                      BUCKET_TIER_STYLE[bucket.tier ?? 'poke'] ?? BUCKET_TIER_STYLE.poke;
+                    const ballIcon = assetManifest.items[tierStyle.itemKey]?.iconUrl;
+                    const shinyCard =
+                      typeof bucket.shiny_slot === 'number'
+                        ? bucket.cards[bucket.shiny_slot]
+                        : null;
+                    return (
+                      <button
+                        key={`${bucket.title}-${idx}`}
+                        type="button"
+                        data-testid={`match-tower-bucket-${idx}`}
+                        aria-pressed={inMatchBucket === idx}
+                        onClick={() => {
+                          audio.playUiSelect();
+                          setInMatchBucket(idx);
+                        }}
+                        className={`pk-note flex flex-col gap-1.5 border-2 px-2.5 py-2 text-left transition-all ${tierStyle.ring} ${
+                          inMatchBucket === idx
+                            ? 'ring-2 ring-[#f2c14e]'
+                            : 'opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${tierStyle.badge}`}
+                          >
+                            {ballIcon && (
+                              <img src={ballIcon} alt="" className="h-3.5 w-3.5 object-contain" />
+                            )}
+                            {t(tierStyle.label)}
+                          </span>
+                          {bucket.upgraded_by_luck && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffdd72]">
+                              <GameIcon name="star" className="h-3 w-3" />
+                              {t('Luck Upgrade!')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-[family-name:var(--pk-display)] text-[14px] text-[#fff1cf]">
+                          {t(bucket.title)}
+                        </span>
+                        <CardRowList cardIds={bucket.cards} />
+                        {shinyCard && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#ffdd72]">
+                            <GameIcon name="star" className="h-3 w-3" />
+                            {t(
+                              'Includes Shiny +1/+1: {0}',
+                              getCatalogCard(shinyCard)?.name ?? shinyCard,
+                            )}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Held-Item Relic Choices */}
+                {inlineHasRelics && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <span className="pk-title text-[14px]">{t('2. Choose a Held-Item Relic')}</span>
+                      {inMatchTowerDraft.relic_upgraded_by_luck && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#4a320b] px-1.5 py-0.5 text-[11px] font-bold text-[#ffdd72]">
+                          <GameIcon name="star" className="h-3 w-3" />
+                          {t('Luck Upgrade!')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {inMatchTowerDraft.relic_choices.map((relic, idx) => {
+                        const itemIcon = assetManifest.items[relic.item_key]?.iconUrl;
+                        const tierStyle =
+                          BUCKET_TIER_STYLE[relic.tier ?? 'great'] ?? BUCKET_TIER_STYLE.great;
+                        const tierBallIcon = assetManifest.items[tierStyle.itemKey]?.iconUrl;
+                        return (
+                          <button
+                            key={relic.id}
+                            type="button"
+                            data-testid={`match-tower-relic-${idx}`}
+                            aria-pressed={inMatchRelic === idx}
+                            onClick={() => {
+                              audio.playUiSelect();
+                              setInMatchRelic(idx);
+                            }}
+                            className={`pk-note flex flex-col gap-1 border-2 px-2.5 py-1.5 text-left transition-all ${tierStyle.ring} ${
+                              inMatchRelic === idx
+                                ? 'ring-2 ring-[#f2c14e]'
+                                : 'opacity-85 hover:opacity-100'
+                            }`}
+                          >
+                            <span
+                              className={`inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${tierStyle.badge}`}
+                            >
+                              {tierBallIcon && (
+                                <img
+                                  src={tierBallIcon}
+                                  alt=""
+                                  className="h-3 w-3 object-contain"
+                                />
+                              )}
+                              {t(tierStyle.label)}
+                            </span>
+                            <div className="flex items-start gap-2">
+                              {itemIcon && (
+                                <img
+                                  src={itemIcon}
+                                  alt=""
+                                  className="h-7 w-7 shrink-0 object-contain"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-[family-name:var(--pk-display)] text-[14px] text-[#fff1cf]">
+                                  {t(relic.name)}
+                                </div>
+                                <p className="text-[11px] font-semibold leading-snug text-[#dcc299]">
+                                  {t(relic.description)}
+                                </p>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Compact Optional Campfire Node */}
+                {inlineDeck.length > 0 && (
+                  <div className="pk-socket flex flex-col gap-1.5 px-2.5 py-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="pk-title text-[13px]">{t('Campfire Node (Optional)')}</span>
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={inMatchCampAction === 'none'}
+                          onClick={() => setInMatchCampAction('none')}
+                          className="pk-tab !min-h-6 !px-2 !py-0 text-[11px]"
+                        >
+                          {t('Skip')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={inMatchCampAction === 'trim'}
+                          disabled={!inlineCanTrim}
+                          onClick={() => setInMatchCampAction('trim')}
+                          className="pk-tab !min-h-6 !px-2 !py-0 text-[11px] disabled:opacity-45"
+                        >
+                          {t('Trim 1 Card')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={inMatchCampAction === 'forge'}
+                          onClick={() => {
+                            setInMatchCampAction('forge');
+                            const firstNonShiny = inlineDeck.findIndex(
+                              (_, i) => !inlineShinySet.has(i),
+                            );
+                            if (firstNonShiny >= 0) setInMatchCampCardIndex(firstNonShiny);
+                          }}
+                          className="pk-tab !min-h-6 !px-2 !py-0 text-[11px]"
+                        >
+                          {t('Shiny Forge (+1/+1)')}
+                        </button>
+                      </div>
+                    </div>
+                    {inMatchCampAction !== 'none' && (
+                      <div className="flex flex-wrap gap-1">
+                        {inlineDeck.map((cid, idx) => {
+                          const card = getCatalogCard(cid);
+                          const isShiny = inlineShinySet.has(idx);
+                          const disabled = inMatchCampAction === 'forge' && isShiny;
+                          const selected = inlineSafeCampIdx === idx && !disabled;
+                          return (
+                            <button
+                              key={`${cid}-${idx}`}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={selected}
+                              onClick={() => setInMatchCampCardIndex(idx)}
+                              className={`pk-chip !py-0.5 text-[11px] ${
+                                selected
+                                  ? 'pk-chip--on'
+                                  : isShiny
+                                    ? '!text-[#ffe899]'
+                                    : ''
+                              } disabled:opacity-45`}
+                            >
+                              {isShiny ? '[★] ' : ''}
+                              {card?.name ?? cid}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-center gap-3">
+              {showInlineTowerDraft && endedTowerOutcome && auth.sessionToken && (
+                <button
+                  type="button"
+                  data-testid="match-tower-next-floor-button"
+                  disabled={inMatchTowerBusy || inlineForgeBlocked}
+                  onClick={() => void handleInMatchConfirmNextFloor()}
+                  className="pk-btn min-w-[260px] text-[19px]"
+                >
+                  {inMatchTowerBusy
+                    ? t('Starting next floor...')
+                    : t('Confirm & Battle Floor {0}', endedTowerOutcome.floor + 1)}
+                </button>
+              )}
               {onOpenQuests &&
                 ((match.ended.reward?.claimable_quests_count ?? 0) > 0 ||
                   (match.ended.reward?.newly_completed_weekly?.length ?? 0) > 0 ||
@@ -3617,11 +4364,16 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 type="button"
                 data-testid="post-match-return-lobby"
                 onClick={handleReturnToLobby}
-                className="pk-btn min-w-[240px] text-[20px]"
+                className={
+                  showInlineTowerDraft
+                    ? 'pk-btn pk-btn--stone min-w-[180px] text-[17px]'
+                    : 'pk-btn min-w-[240px] text-[20px]'
+                }
               >{t('Return to Lobby')}</button>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Curved SVG Targeting Arrow */}

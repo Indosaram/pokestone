@@ -17,6 +17,7 @@ import {
 import {
   DECK_SIZE,
   fetchDecks,
+  getCatalogCard,
   type DeckResponse,
 } from '../state/collectionApi';
 import {
@@ -31,14 +32,17 @@ import {
   fetchRankedStatus,
   fetchTowerStatus,
   pickArenaDraft,
+  rerollTowerDraft,
   startArenaRun,
   startTowerRun,
   submitTowerDraft,
+  upgradeCardMastery,
   type ArenaStatusResponse,
   type DailyTowerLeaderboardResponse,
   type LeagueDifficulty,
   type LeagueStatusResponse,
   type LobbyPresenceResponse,
+  type MasteryUpgradeAction,
   type RankedStatusResponse,
   type TowerStatusResponse,
 } from '../state/metaApi';
@@ -273,16 +277,53 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const handleStartTowerRun = async (
     heroClassSlug: string,
     runKind: 'standard' | 'daily' = 'standard',
+    starterCardIds?: string[],
   ) => {
     if (!sessionToken || isTowerBusy) return;
     setIsTowerBusy(true);
     setDeckLoadError(null);
     setMetaNotice(null);
     try {
-      await startTowerRun(sessionToken, heroClassSlug, runKind, fetchImpl);
+      await startTowerRun(sessionToken, heroClassSlug, runKind, starterCardIds, fetchImpl);
       await loadMetaStatus();
     } catch (err) {
       setDeckLoadError(err instanceof Error ? err.message : t('Could not start Battle Tower run.'));
+    } finally {
+      setIsTowerBusy(false);
+    }
+  };
+
+  const handleRerollTowerDraft = async (runId: number) => {
+    if (!sessionToken || isTowerBusy) return;
+    setIsTowerBusy(true);
+    setDeckLoadError(null);
+    try {
+      await rerollTowerDraft(sessionToken, runId, fetchImpl);
+      await loadMetaStatus();
+    } catch (err) {
+      setDeckLoadError(err instanceof Error ? err.message : t('Could not reroll Tower draft.'));
+    } finally {
+      setIsTowerBusy(false);
+    }
+  };
+
+  const handleUpgradeCardMastery = async (cardId: string, action: MasteryUpgradeAction) => {
+    if (!sessionToken || isTowerBusy) return;
+    setIsTowerBusy(true);
+    setDeckLoadError(null);
+    try {
+      const res = await upgradeCardMastery(sessionToken, cardId, action, fetchImpl);
+      const cardName = getCatalogCard(res.entry.card_id)?.name ?? res.entry.name;
+      if (action === 'awaken_shiny') {
+        setMetaNotice(t('{0} awakened its Golden (Shiny) form permanently!', cardName));
+      } else if (action === 'unlock_passive') {
+        setMetaNotice(t('{0} unlocked Tower Passive: {1}!', cardName, t(res.entry.passive.name)));
+      } else {
+        setMetaNotice(t('{0} starter cost permanently reduced to {1}pt!', cardName, res.entry.effective_points));
+      }
+      await loadMetaStatus();
+    } catch (err) {
+      setDeckLoadError(err instanceof Error ? err.message : t('Could not upgrade starter mastery.'));
     } finally {
       setIsTowerBusy(false);
     }
@@ -652,11 +693,15 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 isLoading={isLoadingMeta}
                 isBusy={isTowerBusy}
                 isConnected={isConnected}
-                onStartRun={(slug, runKind) => void handleStartTowerRun(slug, runKind)}
+                onStartRun={(slug, runKind, starterCardIds) =>
+                  void handleStartTowerRun(slug, runKind, starterCardIds)
+                }
                 onLaunchFloorBattle={handleLaunchTowerBattle}
                 onSubmitDraft={(runId, bIdx, rIdx, campAction, campCardIdx) =>
                   void handleSubmitTowerDraft(runId, bIdx, rIdx, campAction, campCardIdx)
                 }
+                onRerollDraft={(runId) => void handleRerollTowerDraft(runId)}
+                onUpgradeMastery={(cardId, action) => void handleUpgradeCardMastery(cardId, action)}
                 onContinueEndless={(runId) => void handleContinueTowerEndless(runId)}
                 onAbandonRun={(runId) => void handleAbandonTowerRun(runId)}
               />

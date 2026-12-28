@@ -29,8 +29,8 @@ pub use damage::{
 };
 pub use engine::{
     builtin_token_defs, the_coin_card_def, DeadMinion, DeathrattleEffect, GameEngine,
-    HERO_POWER_COST, MAX_SECRETS, SECOND_PLAYER_ARMOR, THE_COIN_CARD_ID, TOKEN_PICHU_ID, TOKEN_POISON_DAGGER_ID,
-    TOKEN_WATER_TOTEM_ID,
+    HERO_POWER_COST, MAX_SECRETS, SECOND_PLAYER_ARMOR, THE_COIN_CARD_ID, TOKEN_PICHU_ID,
+    TOKEN_POISON_DAGGER_ID, TOKEN_WATER_TOTEM_ID, TOWER_POKE_BALL_ID, TOWER_ULTRA_BALL_ID,
 };
 pub use events::{EventQueue, GameEvent};
 pub use keywords::{
@@ -41,11 +41,16 @@ pub use keywords::{
     total_spell_damage, validate_attack_target, validate_choose_one_index, SecretBehavior,
 };
 pub use modifiers::{
-    passive_bonus_heal, passive_end_of_turn_hero_heal, passive_evolve_bonus,
-    passive_first_card_cost_reduction, passive_focus_sash_armor,
-    passive_friendly_death_hero_damage, passive_friendly_minion_attack_bonus,
-    passive_golden_card_stat_bonus, passive_has_max_revive, passive_has_permanent_inverse_room,
-    passive_hero_power_bonus_damage, passive_spell_damage, MatchBattleStats, MatchModifiers,
+    passive_bonus_card_draw_turn1, passive_bonus_heal, passive_end_of_turn_hand_discount,
+    passive_end_of_turn_hero_heal, passive_evolve_bonus, passive_first_card_cost_reduction,
+    passive_focus_sash_armor, passive_friendly_death_hero_damage,
+    passive_friendly_minion_attack_bonus, passive_friendly_minion_health_bonus,
+    passive_golden_card_stat_bonus, passive_has_double_battlecry, passive_has_double_deathrattle,
+    passive_has_echo_first_spell, passive_has_evolve_rush_draw, passive_has_kings_rock_freeze,
+    passive_has_max_revive, passive_has_minion_summon_divine_shield,
+    passive_has_permanent_inverse_room, passive_has_turn_start_type_recharge,
+    passive_has_weakness_overkill_burst, passive_hero_power_bonus_damage,
+    passive_shell_bell_heal_on_kill, passive_spell_damage, MatchBattleStats, MatchModifiers,
     PassiveEffect,
 };
 pub use mechanics::CardAura;

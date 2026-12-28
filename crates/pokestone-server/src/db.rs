@@ -21,6 +21,7 @@ const MIGRATION_003_EXPANSIONS: &str = include_str!("../migrations/003_expansion
 const MIGRATION_004_PARTNER: &str = include_str!("../migrations/004_partner_pokemon.sql");
 const MIGRATION_005_ANTICHEAT: &str = include_str!("../migrations/005_anticheat.sql");
 const MIGRATION_006_QUESTS: &str = include_str!("../migrations/006_quest_system.sql");
+const MIGRATION_007_TOWER_META: &str = include_str!("../migrations/007_tower_meta_loop.sql");
 const MIGRATION_PG_001_INIT: &str = include_str!("../migrations_pg/001_init.sql");
 
 /// Errors produced by the storage layer.
@@ -728,7 +729,10 @@ impl Db {
             .batch_execute(
                 "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_dex_id BIGINT NOT NULL DEFAULT 0;
                  ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_shiny BIGINT NOT NULL DEFAULT 0;
-                 ALTER TABLE challenge_quests ADD COLUMN IF NOT EXISTS params_json TEXT NOT NULL DEFAULT '{}';",
+                 ALTER TABLE challenge_quests ADD COLUMN IF NOT EXISTS params_json TEXT NOT NULL DEFAULT '{}';
+                 ALTER TABLE tower_runs ADD COLUMN IF NOT EXISTS starters_json TEXT NOT NULL DEFAULT '[]';
+                 ALTER TABLE tower_runs ADD COLUMN IF NOT EXISTS luck_score BIGINT NOT NULL DEFAULT 0;
+                 ALTER TABLE tower_runs ADD COLUMN IF NOT EXISTS rerolls_remaining BIGINT NOT NULL DEFAULT 1;",
             )
             .await?;
 
@@ -802,6 +806,24 @@ impl Db {
                 conn.execute_batch(&without_alter)?;
             }
             conn.execute_batch("PRAGMA user_version = 6;")?;
+        }
+        if user_version < 7 {
+            let has_starters_json: bool = conn
+                .prepare("PRAGMA table_info(tower_runs);")?
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(Result::ok)
+                .any(|col| col == "starters_json");
+            if !has_starters_json {
+                conn.execute_batch(MIGRATION_007_TOWER_META)?;
+            } else {
+                let without_alter = MIGRATION_007_TOWER_META
+                    .lines()
+                    .filter(|l| !l.trim_start().starts_with("ALTER TABLE tower_runs"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                conn.execute_batch(&without_alter)?;
+            }
+            conn.execute_batch("PRAGMA user_version = 7;")?;
         }
         // Idempotent guard for local DBs that reached v5 before 004_partner_pokemon was applied.
         let has_partner_post: bool = conn

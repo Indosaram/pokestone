@@ -48,6 +48,7 @@ interface ActivePackState {
   pulled: PulledCard[];
   goldRefunded: number;
   dustEarned: number;
+  candyEarnedTotal: number;
   goldSpent: number;
 }
 
@@ -259,6 +260,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         pulled: res.cards,
         goldRefunded: res.gold_refunded,
         dustEarned: res.dust_earned ?? 0,
+        candyEarnedTotal: (res.candy_earned ?? []).reduce((sum, c) => sum + c.amount, 0),
         goldSpent: res.gold_spent,
       });
 
@@ -375,6 +377,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         pulled: res.cards,
         goldRefunded: res.gold_refunded,
         dustEarned: res.dust_earned ?? 0,
+        candyEarnedTotal: (res.candy_earned ?? []).reduce((sum, c) => sum + c.amount, 0),
         goldSpent: res.gold_spent,
       });
 
@@ -423,22 +426,27 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   const handlePackDone = () => {
     if (!activePack) return;
     const count = activePack.cards.length;
-    const dustSuffix = activePack.dustEarned > 0 ? ` (+${activePack.dustEarned} ${t('Dust')})` : '';
+    const bonusParts: string[] = [];
+    if (activePack.dustEarned > 0) bonusParts.push(`+${activePack.dustEarned} ${t('Dust')}`);
+    if (activePack.candyEarnedTotal > 0) {
+      bonusParts.push(`+${activePack.candyEarnedTotal} ${t('Species Candy')}`);
+    }
+    const bonusSuffix = bonusParts.length > 0 ? ` (${bonusParts.join(' · ')})` : '';
     if (activePack.packCount > 1) {
       setLastPackNotice(
         activePack.packType === 'welcome'
-          ? `${t('Added {0} cards from {1} Welcome Packs to your collection!', count, activePack.packCount)}${dustSuffix}`
+          ? `${t('Added {0} cards from {1} Welcome Packs to your collection!', count, activePack.packCount)}${bonusSuffix}`
           : activePack.packType === 'class'
-            ? `${t('Added {0} cards from {1} Class Packs to your collection!', count, activePack.packCount)}${dustSuffix}`
-            : `${t('Added {0} cards from {1} Standard Packs to your collection!', count, activePack.packCount)}${dustSuffix}`,
+            ? `${t('Added {0} cards from {1} Class Packs to your collection!', count, activePack.packCount)}${bonusSuffix}`
+            : `${t('Added {0} cards from {1} Standard Packs to your collection!', count, activePack.packCount)}${bonusSuffix}`,
       );
     } else {
       setLastPackNotice(
         activePack.packType === 'welcome'
-          ? `${t('Added {0} Welcome Pack cards to your collection!', count)}${dustSuffix}`
+          ? `${t('Added {0} Welcome Pack cards to your collection!', count)}${bonusSuffix}`
           : activePack.packType === 'class'
-            ? `${t('Added {0} Class Pack cards to your collection!', count)}${dustSuffix}`
-            : `${t('Added {0} Standard Pack cards to your collection!', count)}${dustSuffix}`,
+            ? `${t('Added {0} Class Pack cards to your collection!', count)}${bonusSuffix}`
+            : `${t('Added {0} Standard Pack cards to your collection!', count)}${bonusSuffix}`,
       );
     }
     setActivePack(null);

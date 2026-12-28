@@ -2261,6 +2261,30 @@ fn score_card_effect(
             let missing = DEFAULT_TYPE_BURST_CHARGES.saturating_sub(me.hero.type_burst_charges);
             (*amount).min(missing) as f64 * 3.0
         }
+        CardEffect::CatchEnemyMinion { ball_bonus_pct } => {
+            let target_minion = match target {
+                Some(TargetRef::Minion(eid)) => opp.board.iter().find(|m| m.entity_id == eid),
+                _ => opp.board.first(),
+            };
+            if let Some(m) = target_minion {
+                let hp = m.health;
+                let max_hp = m.max_health.max(1);
+                let chance: f64 = if hp <= 1 {
+                    1.0
+                } else {
+                    let missing_pct = ((max_hp - hp).max(0) * 100 / max_hp) as u8;
+                    let base = if hp <= 2 {
+                        75
+                    } else {
+                        25_u8.saturating_add(((u16::from(missing_pct) * 60) / 100) as u8)
+                    };
+                    f64::from(base.saturating_add(*ball_bonus_pct).min(100)) / 100.0
+                };
+                chance * (m.attack as f64 + m.health as f64 + 3.0)
+            } else {
+                0.0
+            }
+        }
     }
 }
 

@@ -189,7 +189,10 @@ CREATE TABLE IF NOT EXISTS tower_runs (
     finished_at BIGINT,
     run_kind TEXT NOT NULL DEFAULT 'standard',
     daily_key TEXT,
-    shiny_indices_json TEXT NOT NULL DEFAULT '[]'
+    shiny_indices_json TEXT NOT NULL DEFAULT '[]',
+    starters_json TEXT NOT NULL DEFAULT '[]',
+    luck_score BIGINT NOT NULL DEFAULT 0,
+    rerolls_remaining BIGINT NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_tower_runs_account_status
@@ -453,3 +456,17 @@ CREATE TABLE IF NOT EXISTS weekly_economy_usage (
     PRIMARY KEY (account_id, week_key)
 );
 
+CREATE TABLE IF NOT EXISTS card_mastery (
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    card_id TEXT NOT NULL,
+    candy BIGINT NOT NULL DEFAULT 0 CHECK (candy >= 0),
+    cost_reductions BIGINT NOT NULL DEFAULT 0 CHECK (cost_reductions >= 0 AND cost_reductions <= 2),
+    passive_unlocked BIGINT NOT NULL DEFAULT 0,
+    tower_ribbon BIGINT NOT NULL DEFAULT 0,
+    tower_clears BIGINT NOT NULL DEFAULT 0 CHECK (tower_clears >= 0),
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, card_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_card_mastery_account
+    ON card_mastery(account_id, tower_ribbon DESC, candy DESC);

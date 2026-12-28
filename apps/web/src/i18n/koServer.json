@@ -173,5 +173,13 @@
   "Season reward is temporarily held pending fair-play review.": "공정 플레이 검토 중이어서 시즌 보상 수령이 일시 보류되었습니다.",
   "Complete at least 3 legitimate matches before entering Ranked PvP.": "랭크전에 참가하려면 먼저 정상 대전을 3판 이상 완료해야 합니다.",
   "Valid registration Proof-of-Work challenge solution is required.": "가입 보안 챌린지 검증에 실패했습니다. 다시 시도해 주세요.",
-  "Disconnected because too many simultaneous sessions were opened.": "동시 접속 제한을 초과하여 이전 연결이 종료되었습니다."
+  "Disconnected because too many simultaneous sessions were opened.": "동시 접속 제한을 초과하여 이전 연결이 종료되었습니다.",
+  "No draft rerolls remaining for this run.": "이번 도전의 드래프트 리롤 횟수를 모두 사용했습니다.",
+  "You can only reroll while a Battle Tower draft is open.": "타워 보상 드래프트 중에만 리롤할 수 있습니다.",
+  "Duplicate starter Pokémon selected.": "중복된 스타터 포켓몬이 선택되었습니다.",
+  "Only Pokémon minion cards can be selected as Tower starters.": "포켓몬 하수인 카드만 타워 스타터로 편성할 수 있습니다.",
+  "Starter Pokémon must belong to the chosen class or be Neutral.": "선택한 직업 또는 중립 포켓몬만 스타터로 편성할 수 있습니다.",
+  "Starter point cost is already at minimum.": "스타터 편성 코스트가 이미 최소치입니다.",
+  "Tower passive is already unlocked for this Pokémon.": "이 포켓몬의 타워 패시브가 이미 해금되었습니다.",
+  "You already own the Golden (Shiny) form of this Pokémon.": "이미 이 포켓몬의 황금(이로치) 모습을 보유하고 있습니다."
 }

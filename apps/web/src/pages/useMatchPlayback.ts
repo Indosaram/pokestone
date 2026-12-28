@@ -9,11 +9,17 @@ export interface MatchDirector {
   after: (prev: ActiveMatchState, next: ActiveMatchState) => number;
 }
 
+export type BattleSpeedMultiplier = 1 | 2 | 4;
+
 /**
  * The server resolves a whole enemy turn within a few milliseconds. This queues those updates
  * and shows them one at a time, so every attack and card can be followed.
  */
-export function useMatchPlayback(live: ActiveMatchState, director: MatchDirector) {
+export function useMatchPlayback(
+  live: ActiveMatchState,
+  director: MatchDirector,
+  speedMultiplier: BattleSpeedMultiplier = 1,
+) {
   const [shown, setShown] = useState(live);
   const shownRef = useRef(live);
   const seenRef = useRef(live);
@@ -22,6 +28,8 @@ export function useMatchPlayback(live: ActiveMatchState, director: MatchDirector
   const afterRef = useRef<{ prev: ActiveMatchState; next: ActiveMatchState } | null>(null);
   const directorRef = useRef(director);
   directorRef.current = director;
+  const speedRef = useRef<BattleSpeedMultiplier>(speedMultiplier);
+  speedRef.current = speedMultiplier;
 
   const commit = useCallback((next: ActiveMatchState) => {
     afterRef.current = { prev: shownRef.current, next };
@@ -29,10 +37,14 @@ export function useMatchPlayback(live: ActiveMatchState, director: MatchDirector
     setShown(next);
   }, []);
 
-  const pace = useCallback(
-    (ms: number) => (queueRef.current.length > 5 ? ms * 0.5 : queueRef.current.length > 2 ? ms * 0.75 : ms),
-    [],
-  );
+  const pace = useCallback((ms: number) => {
+    if (ms <= 0) return 0;
+    const speed = speedRef.current;
+    if (speed >= 4) return Math.min(40, Math.round(ms / 4));
+    const queueScaled =
+      queueRef.current.length > 5 ? ms * 0.5 : queueRef.current.length > 2 ? ms * 0.75 : ms;
+    return Math.round(queueScaled / speed);
+  }, []);
 
   const advance = useCallback(() => {
     timerRef.current = null;

@@ -483,6 +483,10 @@ pub struct PlayerState {
     pub secrets: Vec<SecretInstance>,
     pub fatigue_counter: u32,
     pub cards_played_this_turn: u32,
+    #[serde(default)]
+    pub spells_cast_this_turn: u32,
+    #[serde(default)]
+    pub minions_summoned_this_turn: u32,
     pub mulligan_done: bool,
     /// Active League boss gimmicks or Battle Tower held-item relics for this player.
     #[serde(default)]
@@ -493,6 +497,9 @@ pub struct PlayerState {
     /// Tracks whether once-per-match `MaxRevive` has already triggered.
     #[serde(default)]
     pub max_revive_used: bool,
+    /// Collectible Pokémon captured during a Battle Tower match `(card_id, is_shiny)`.
+    #[serde(default)]
+    pub caught_pokemon: Vec<(String, bool)>,
     /// Per-match gameplay statistics used to advance quest objectives.
     #[serde(default)]
     pub battle_stats: MatchBattleStats,
@@ -514,10 +521,13 @@ impl PlayerState {
             secrets: Vec::new(),
             fatigue_counter: 0,
             cards_played_this_turn: 0,
+            spells_cast_this_turn: 0,
+            minions_summoned_this_turn: 0,
             mulligan_done: false,
             active_passives: Vec::new(),
             focus_sash_used: false,
             max_revive_used: false,
+            caught_pokemon: Vec::new(),
             battle_stats: MatchBattleStats::default(),
         }
     }
@@ -538,6 +548,9 @@ pub struct GameState {
     /// Remaining turns during which type effectiveness matchups are inverted (`Inverse Room`).
     #[serde(default)]
     pub inverse_type_turns: u8,
+    /// Board `EntityId`s of spawned Battle Tower Wild Encounter Pokémon.
+    #[serde(default)]
+    pub wild_entity_ids: Vec<EntityId>,
     pub event_queue: EventQueue,
 }
 
@@ -558,6 +571,7 @@ impl GameState {
             next_summon_seq: 1,
             pending_discover: None,
             inverse_type_turns: 0,
+            wild_entity_ids: Vec::new(),
             event_queue: EventQueue::new(),
         }
     }

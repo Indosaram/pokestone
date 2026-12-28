@@ -154,6 +154,20 @@ pub enum GameEvent {
         entity_id: EntityId,
         card_id: String,
     },
+    /// A Battle Tower Poké Ball / Ultra Ball successfully captured an enemy Pokémon.
+    WildPokemonCaught {
+        player: PlayerId,
+        entity_id: EntityId,
+        card_id: String,
+        shiny: bool,
+    },
+    /// A Catch Ball missed and the target broke free (taking 1 damage).
+    CatchAttemptFailed {
+        player: PlayerId,
+        entity_id: EntityId,
+        card_id: String,
+        catch_chance_pct: u8,
+    },
     GameEnded {
         winner: Option<PlayerId>,
     },

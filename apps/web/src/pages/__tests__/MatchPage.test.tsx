@@ -2,6 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchAudioEngine, type AudioContextLike } from '../../audio/matchAudio';
+import {
+  SESSION_TOKEN_STORAGE_KEY,
+  hydrateSession,
+  resetAuthStore,
+} from '../../state/authStore';
 import { MatchClient, type ActiveMatchState, type GameAction } from '../../state/matchClient';
 import { MatchPage } from '../MatchPage';
 
@@ -484,5 +489,214 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
 
     const oppHud = screen.getByTestId('opponent-passives-hud');
     expect(oppHud.textContent).toContain('+12');
+  });
+
+  it('cycles battle speed toggle (1x -> 2x -> 4x -> 1x) and renders Wild badge + Ultra Ball card', () => {
+    window.localStorage.removeItem('pokestone_battle_speed');
+    const client = new MatchClient({ syncEconomy: false });
+    const match = createMockMatch({ mode: 'tower' });
+    match.state.wild_entity_ids = [301];
+    match.state.players[0].hand = [
+      { entity_id: 901, card_id: 'tower_ultra_ball', finish: 'Normal', cost: 1, owner: 'P1' },
+    ];
+
+    render(
+      <MatchPage
+        match={match}
+        client={client}
+        audio={new MatchAudioEngine({ factory: () => null })}
+      />,
+    );
+
+    expect(screen.getByTestId('wild-minion-badge')).toBeInTheDocument();
+
+    const speedBtn = screen.getByTestId('match-speed-toggle');
+    expect(speedBtn).toHaveAttribute('data-speed', '1');
+    fireEvent.click(speedBtn);
+    expect(speedBtn).toHaveAttribute('data-speed', '2');
+    fireEvent.click(speedBtn);
+    expect(speedBtn).toHaveAttribute('data-speed', '4');
+    fireEvent.click(speedBtn);
+    expect(speedBtn).toHaveAttribute('data-speed', '1');
+  });
+
+  it('supports zero-friction in-match Battle Tower draft, caught Pokémon badge, and 1-click next floor launch', async () => {
+    resetAuthStore();
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, 'tower-test-token');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 1,
+              public_id: 'pub_red',
+              nickname: 'Red',
+              starter_class: 'fire',
+              gold: 500,
+              dust: 200,
+              welcome_packs_remaining: 0,
+              pity_counter: 0,
+              created_at: 1700000000,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.endsWith('/api/tower/status')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              active_run: {
+                id: 77,
+                hero_class: 'fire',
+                status: 'awaiting_draft',
+                floor: 1,
+                highest_floor_cleared: 1,
+                endless_mode: false,
+                deck: ['fire_01', 'fire_02', 'fire_03', 'fire_04', 'fire_05', 'fire_06', 'fire_07'],
+                shiny_indices: [],
+                starters: ['fire_01'],
+                luck_score: 3,
+                luck_tier: 'B',
+                rerolls_remaining: 2,
+                relics: [],
+                pending_draft: null,
+                wins: 1,
+                reward_gold: 0,
+                reward_dust: 0,
+                next_opponent_name: 'F2 Tower Scout Misty',
+                next_opponent_class: 'water',
+                next_opponent_hp: 24,
+                next_opponent_theme: 'cerulean-water-stadium',
+                created_at: 1700000000,
+                updated_at: 1700000000,
+              },
+              best_floor: 1,
+              total_clears: 0,
+              endless_best_floor: 0,
+              recent_runs: [],
+              relic_catalog: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.endsWith('/api/tower/draft')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 77,
+              hero_class: 'fire',
+              status: 'active',
+              floor: 2,
+              highest_floor_cleared: 1,
+              endless_mode: false,
+              deck: ['fire_01', 'fire_02', 'fire_03'],
+              relics: ['throat_spray'],
+              wins: 1,
+              reward_gold: 0,
+              reward_dust: 0,
+              next_opponent_name: 'F2 Tower Scout Misty',
+              next_opponent_class: 'water',
+              next_opponent_hp: 24,
+              next_opponent_theme: 'cerulean-water-stadium',
+              created_at: 1700000000,
+              updated_at: 1700000000,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+
+    const client = new MatchClient({ syncEconomy: false });
+    const startTowerSpy = vi.spyOn(client, 'startTowerMatch').mockReturnValue(true);
+
+    const match = createMockMatch({
+      mode: 'tower',
+      ended: {
+        winner: 'P1',
+        reason: 'normal',
+        turnsPlayed: 5,
+        durationSecs: 90,
+        reward: {
+          eligible: true,
+          anti_farm_blocked: false,
+          match_gold: 30,
+          quest_gold: 0,
+          gold_earned: 30,
+          new_gold_balance: 530,
+          dust_earned: 10,
+          new_dust_balance: 210,
+          quest_updates: [],
+        },
+        metaOutcome: {
+          kind: 'tower',
+          run_id: 77,
+          floor: 1,
+          won: true,
+          run_finished: false,
+          reached_standard_victory: false,
+          endless_mode: false,
+          run_bonus_gold: 0,
+          run_bonus_dust: 0,
+          candy_awarded: [{ card_id: 'fire_01', name: 'Charmander', amount: 1 }],
+          caught_pokemon: [
+            {
+              card_id: 'esper_01',
+              name: 'Abra',
+              shiny: true,
+              added_to_collection: true,
+              added_to_run_deck: true,
+              candy_awarded: 12,
+              refund_gold: 0,
+              refund_dust: 0,
+            },
+          ],
+          pending_draft: {
+            cleared_floor: 1,
+            milestone_victory_reached: false,
+            card_buckets: [
+              { title: 'Tempo & Evolution Pack', cards: ['fire_01', 'fire_02', 'fire_03'], tier: 'great' },
+              { title: 'Heavy Power Pack', cards: ['fire_04', 'fire_05', 'fire_06'], tier: 'ultra', upgraded_by_luck: true },
+              { title: 'Wild Synergy Pack', cards: ['neutral_25', 'fire_01', 'neutral_01'], tier: 'poke' },
+            ],
+            relic_choices: [
+              { id: 'throat_spray', item_key: 'ultra_ball', name: 'Throat Spray', description: 'Your Pokémon Battlecries and Combos trigger twice!', tier: 'rogue' },
+              { id: 'multi_lens', item_key: 'master_ball', name: 'Multi-Lens', description: 'The first spell you cast each turn triggers twice!', tier: 'master' },
+              { id: 'leftovers', item_key: 'leftovers', name: 'Leftovers', description: 'Restore 2 Hero Health at the end of every turn.', tier: 'great' },
+            ],
+          },
+        },
+      },
+    });
+
+    try {
+      await hydrateSession(fetchSpy as unknown as typeof fetch);
+      render(
+        <MatchPage
+          match={match}
+          client={client}
+          audio={new MatchAudioEngine({ factory: () => null })}
+        />,
+      );
+
+      expect(screen.getByTestId('post-match-caught-pokemon')).toBeInTheDocument();
+      expect(screen.getByTestId('match-tower-inline-draft')).toBeInTheDocument();
+      expect(screen.getByTestId('post-match-return-lobby')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('match-tower-bucket-1'));
+      fireEvent.click(screen.getByTestId('match-tower-relic-1'));
+      fireEvent.click(screen.getByTestId('match-tower-next-floor-button'));
+
+      await waitFor(() => {
+        expect(startTowerSpy).toHaveBeenCalledWith(77);
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      resetAuthStore();
+    }
   });
 });

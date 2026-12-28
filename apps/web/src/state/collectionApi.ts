@@ -150,6 +150,12 @@ export interface PulledCard {
   refunded_gold: number;
 }
 
+export interface PackCandyAward {
+  card_id: string;
+  name: string;
+  amount: number;
+}
+
 export interface OpenPackResponse {
   pack_type: PackType;
   idempotency_key: string;
@@ -164,6 +170,7 @@ export interface OpenPackResponse {
   pity_counter: number;
   target_class?: string | null;
   free_class_pack_used?: boolean;
+  candy_earned?: PackCandyAward[];
 }
 
 export interface OpenBulkPacksResponse {
@@ -182,6 +189,7 @@ export interface OpenBulkPacksResponse {
   target_class?: string | null;
   free_class_packs_used?: number;
   class_pack_tickets?: Record<string, number>;
+  candy_earned?: PackCandyAward[];
 }
 
 export interface DeckCardDto {

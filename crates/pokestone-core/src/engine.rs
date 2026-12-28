@@ -24,10 +24,16 @@ use crate::keywords::{
 };
 use crate::mechanics::{evolves_from, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
 use crate::modifiers::{
+    passive_bonus_card_draw_turn1, passive_end_of_turn_hand_discount,
     passive_end_of_turn_hero_heal, passive_evolve_bonus, passive_first_card_cost_reduction,
     passive_friendly_death_hero_damage, passive_friendly_minion_attack_bonus,
-    passive_golden_card_stat_bonus, passive_has_max_revive, passive_has_permanent_inverse_room,
-    passive_hero_power_bonus_damage, MatchModifiers, PassiveEffect,
+    passive_friendly_minion_health_bonus, passive_golden_card_stat_bonus,
+    passive_has_double_battlecry, passive_has_double_deathrattle, passive_has_echo_first_spell,
+    passive_has_evolve_rush_draw, passive_has_kings_rock_freeze, passive_has_max_revive,
+    passive_has_minion_summon_divine_shield, passive_has_permanent_inverse_room,
+    passive_has_turn_start_type_recharge, passive_has_weakness_overkill_burst,
+    passive_hero_power_bonus_damage, passive_shell_bell_heal_on_kill, MatchModifiers,
+    PassiveEffect,
 };
 use crate::type_chart::{effective_matchup, Effectiveness};
 use crate::types::{
@@ -51,6 +57,12 @@ pub const TOKEN_WATER_TOTEM_ID: &str = "token_water_totem";
 
 /// Canonical weapon ID for Dark-Poison hero power (1/2 Wicked Knife / Poison Fang).
 pub const TOKEN_POISON_DAGGER_ID: &str = "token_poison_dagger";
+
+/// Canonical Battle Tower Catch Ball spell ID (1-mana Poké Ball).
+pub const TOWER_POKE_BALL_ID: &str = "tower_poke_ball";
+
+/// Canonical Battle Tower Ultra Ball spell ID (1-mana +25% catch rate).
+pub const TOWER_ULTRA_BALL_ID: &str = "tower_ultra_ball";
 
 /// Maximum active secrets allowed per player (Hearthstone standard).
 pub const MAX_SECRETS: usize = 5;
@@ -135,6 +147,42 @@ pub fn builtin_token_defs() -> Vec<CardDef> {
             spell_damage: 0,
             overload: 0,
             text: String::new(),
+            collectible: false,
+        },
+        CardDef {
+            id: TOWER_POKE_BALL_ID.to_string(),
+            name: "Poké Ball".to_string(),
+            dex_id: 0,
+            class: None,
+            pokemon_type: PokemonType::Normal,
+            kind: CardKind::Spell,
+            rarity: Rarity::Common,
+            cost: 1,
+            attack: None,
+            health: None,
+            keywords: Vec::new(),
+            spell_damage: 0,
+            overload: 0,
+            text: "Throw at a weakened enemy Pokémon to capture it for your run & collection."
+                .to_string(),
+            collectible: false,
+        },
+        CardDef {
+            id: TOWER_ULTRA_BALL_ID.to_string(),
+            name: "Ultra Ball".to_string(),
+            dex_id: 0,
+            class: None,
+            pokemon_type: PokemonType::Normal,
+            kind: CardKind::Spell,
+            rarity: Rarity::Rare,
+            cost: 1,
+            attack: None,
+            health: None,
+            keywords: Vec::new(),
+            spell_damage: 0,
+            overload: 0,
+            text: "High catch rate! Throw at a weakened enemy Pokémon to capture it for your run & collection."
+                .to_string(),
             collectible: false,
         },
     ]
@@ -276,11 +324,20 @@ impl GameEngine {
             first_player,
         });
 
+        let mut card_effects = HashMap::new();
+        card_effects.insert(
+            TOWER_POKE_BALL_ID.to_string(),
+            CardEffect::CatchEnemyMinion { ball_bonus_pct: 0 },
+        );
+        card_effects.insert(
+            TOWER_ULTRA_BALL_ID.to_string(),
+            CardEffect::CatchEnemyMinion { ball_bonus_pct: 25 },
+        );
         let mut engine = Self {
             state,
             card_defs,
             deathrattles: HashMap::new(),
-            card_effects: HashMap::new(),
+            card_effects,
             secret_behaviors: HashMap::new(),
             next_reaction: 0,
         };
@@ -351,6 +408,33 @@ impl GameEngine {
                 PassiveEffect::StartingTokenMinion { card_id } => {
                     let _ = self.summon_token(player, &card_id);
                 }
+                PassiveEffect::WildTowerEncounter {
+                    card_id,
+                    shiny,
+                    max_attack,
+                    max_health,
+                } => {
+                    if let Ok(wild_eid) = self.summon_token(player, &card_id) {
+                        if let Some(m) = self
+                            .state
+                            .player_mut(player)
+                            .board
+                            .iter_mut()
+                            .find(|m| m.entity_id == wild_eid)
+                        {
+                            m.finish = if shiny {
+                                CardFinish::Golden
+                            } else {
+                                CardFinish::Normal
+                            };
+                            m.attack = m.attack.min(max_attack).max(1);
+                            let capped_hp = m.max_health.min(max_health).max(2);
+                            m.max_health = capped_hp;
+                            m.health = capped_hp;
+                        }
+                        self.state.wild_entity_ids.push(wild_eid);
+                    }
+                }
                 PassiveEffect::PermanentInverseRoom => {
                     self.state.inverse_type_turns = 255;
                 }
@@ -361,6 +445,41 @@ impl GameEngine {
 
     fn apply_post_mulligan_passives(&mut self) {
         for pid in [PlayerId::P1, PlayerId::P2] {
+            let bonus_draws =
+                passive_bonus_card_draw_turn1(&self.state.player(pid).active_passives);
+            for _ in 0..bonus_draws {
+                self.draw_card(pid);
+            }
+
+            let catch_balls: Vec<String> = self
+                .state
+                .player(pid)
+                .active_passives
+                .iter()
+                .filter_map(|p| match p {
+                    PassiveEffect::StartingCatchBall { ball_card_id } => Some(ball_card_id.clone()),
+                    _ => None,
+                })
+                .collect();
+            for ball_id in catch_balls {
+                let cost = self.card_defs.get(&ball_id).map(|d| d.cost).unwrap_or(1);
+                let entity_id = self.state.alloc_entity_id();
+                if self.state.player(pid).hand.len() < MAX_HAND_SIZE {
+                    self.state.player_mut(pid).hand.push(CardInstance {
+                        entity_id,
+                        card_id: ball_id.clone(),
+                        finish: CardFinish::Normal,
+                        cost,
+                        owner: pid,
+                    });
+                    self.state.event_queue.push(GameEvent::CardDrawn {
+                        player: pid,
+                        entity_id,
+                        card_id: ball_id,
+                    });
+                }
+            }
+
             let bonus_legendaries: Vec<u8> = self
                 .state
                 .player(pid)
@@ -720,9 +839,16 @@ impl GameEngine {
             p.max_mana = (p.max_mana + 1).min(MAX_MANA);
             refresh_overload_on_turn_start(p);
             p.cards_played_this_turn = 0;
+            p.spells_cast_this_turn = 0;
+            p.minions_summoned_this_turn = 0;
             p.hero.hero_power_used = false;
             p.hero.attacks_this_turn = 0;
             p.hero.temp_attack = 0;
+            if passive_has_turn_start_type_recharge(&p.active_passives)
+                && p.hero.type_burst_charges < 5
+            {
+                p.hero.type_burst_charges += 1;
+            }
             for minion in &mut p.board {
                 minion.summoning_sick = false;
                 minion.attacks_this_turn = 0;
@@ -786,6 +912,25 @@ impl GameEngine {
             passive_end_of_turn_hero_heal(&self.state.player(player).active_passives);
         if end_turn_heal > 0 {
             self.apply_healing_to_target(None, TargetRef::Hero(player), end_turn_heal);
+        }
+
+        let hand_discount =
+            passive_end_of_turn_hand_discount(&self.state.player(player).active_passives);
+        if hand_discount > 0 {
+            let discountable: Vec<usize> = self
+                .state
+                .player(player)
+                .hand
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, c)| if c.cost > 0 { Some(idx) } else { None })
+                .collect();
+            if !discountable.is_empty() {
+                let pick = self.state.rng.gen_range_usize(0..discountable.len());
+                let hand_idx = discountable[pick];
+                let card = &mut self.state.player_mut(player).hand[hand_idx];
+                card.cost = card.cost.saturating_sub(hand_discount);
+            }
         }
 
         // Hearthstone freeze expiration: frozen characters that could have attacked and did not
@@ -1114,15 +1259,38 @@ impl GameEngine {
                 } else {
                     (0, 0)
                 };
-                let health = (def.health.unwrap_or(1) + gold_hp).max(1);
+                let hp_aura = if earlier_stage.is_none() {
+                    passive_friendly_minion_health_bonus(&self.state.player(player).active_passives)
+                } else {
+                    0
+                };
+                let health = (def.health.unwrap_or(1) + gold_hp + hp_aura).max(1);
                 let atk_aura = if earlier_stage.is_none() {
                     passive_friendly_minion_attack_bonus(&self.state.player(player).active_passives)
                 } else {
                     0
                 };
                 let attack = (def.attack.unwrap_or(0) + atk_aura + gold_atk).max(0);
-                let divine_shield = def.keywords.contains(&Keyword::DivineShield);
-                let stealth = def.keywords.contains(&Keyword::Stealth);
+                let mut keywords = def.keywords.clone();
+                let mut divine_shield = keywords.contains(&Keyword::DivineShield);
+                let stealth = keywords.contains(&Keyword::Stealth);
+                self.state.player_mut(player).minions_summoned_this_turn = self
+                    .state
+                    .player(player)
+                    .minions_summoned_this_turn
+                    .saturating_add(1);
+                if earlier_stage.is_none()
+                    && self.state.player(player).minions_summoned_this_turn == 1
+                    && passive_has_minion_summon_divine_shield(
+                        &self.state.player(player).active_passives,
+                    )
+                    && !divine_shield
+                {
+                    divine_shield = true;
+                    if !keywords.contains(&Keyword::DivineShield) {
+                        keywords.push(Keyword::DivineShield);
+                    }
+                }
 
                 let minion = MinionInstance {
                     entity_id: played_card.entity_id,
@@ -1133,7 +1301,7 @@ impl GameEngine {
                     attack,
                     health,
                     max_health: health,
-                    keywords: def.keywords.clone(),
+                    keywords,
                     spell_damage: def.spell_damage,
                     divine_shield,
                     stealth,
@@ -1155,7 +1323,13 @@ impl GameEngine {
                         .battle_stats
                         .evolutions_performed
                         .saturating_add(1);
-                    let evolved = self.evolved_minion(minion, before);
+                    let mut evolved = self.evolved_minion(minion, before);
+                    let has_mega_ring = passive_has_evolve_rush_draw(
+                        &self.state.player(player).active_passives,
+                    );
+                    if has_mega_ring && !evolved.keywords.contains(&Keyword::Rush) {
+                        evolved.keywords.push(Keyword::Rush);
+                    }
                     let entity_id = evolved.entity_id;
                     self.state.player_mut(player).board[*slot] = evolved;
                     self.state.event_queue.push(GameEvent::MinionEvolved {
@@ -1164,6 +1338,9 @@ impl GameEngine {
                         from_card_id: before.card_id.clone(),
                         card_id: played_card.card_id.clone(),
                     });
+                    if has_mega_ring {
+                        self.draw_card(player);
+                    }
                     entity_id
                 } else {
                     let pos = position.unwrap_or(self.state.player(player).board.len());
@@ -1188,17 +1365,27 @@ impl GameEngine {
                     || def.keywords.contains(&Keyword::Discover);
                 if has_play_trigger {
                     if let Some(effect) = self.card_effect(&played_card.card_id) {
-                        self.execute_engine_effect(
-                            player,
-                            Some(TargetRef::Minion(entity_id)),
-                            &def,
-                            &effect,
-                            target,
-                            resolved_choose_one,
-                            was_combo_active,
-                            false,
-                            type_burst_charges_remaining,
-                        );
+                        let repeat_bc = passive_has_double_battlecry(
+                            &self.state.player(player).active_passives,
+                        ) && !effect_contains_discover(&effect);
+                        let trigger_times = if repeat_bc { 2 } else { 1 };
+                        for i in 0..trigger_times {
+                            self.execute_engine_effect(
+                                player,
+                                Some(TargetRef::Minion(entity_id)),
+                                &def,
+                                &effect,
+                                target,
+                                resolved_choose_one,
+                                was_combo_active,
+                                false,
+                                if i == 0 {
+                                    type_burst_charges_remaining
+                                } else {
+                                    None
+                                },
+                            );
+                        }
                     }
                 }
 
@@ -1290,6 +1477,11 @@ impl GameEngine {
                     .battle_stats
                     .spells_cast
                     .saturating_add(1);
+                self.state.player_mut(player).spells_cast_this_turn = self
+                    .state
+                    .player(player)
+                    .spells_cast_this_turn
+                    .saturating_add(1);
                 // Opponent's Counterspell / OnEnemyCastSpell secrets trigger BEFORE spell resolution.
                 // Note: Type Effectiveness charge was ALREADY consumed above when cast!
                 if self.trigger_opponent_spell_secrets(player, &played_card.card_id) {
@@ -1301,17 +1493,31 @@ impl GameEngine {
                     let p = self.state.player_mut(player);
                     p.mana = (p.mana + 1).min(MAX_MANA);
                 } else if let Some(effect) = self.card_effect(&played_card.card_id) {
-                    self.execute_engine_effect(
-                        player,
-                        Some(TargetRef::Hero(player)),
-                        &def,
-                        &effect,
-                        target,
-                        resolved_choose_one,
-                        was_combo_active,
-                        true,
-                        type_burst_charges_remaining,
-                    );
+                    let echo_spell = self.state.player(player).spells_cast_this_turn == 1
+                        && played_card.card_id != TOWER_POKE_BALL_ID
+                        && played_card.card_id != TOWER_ULTRA_BALL_ID
+                        && passive_has_echo_first_spell(
+                            &self.state.player(player).active_passives,
+                        )
+                        && !effect_contains_discover(&effect);
+                    let casts = if echo_spell { 2 } else { 1 };
+                    for i in 0..casts {
+                        self.execute_engine_effect(
+                            player,
+                            Some(TargetRef::Hero(player)),
+                            &def,
+                            &effect,
+                            target,
+                            resolved_choose_one,
+                            was_combo_active,
+                            true,
+                            if i == 0 {
+                                type_burst_charges_remaining
+                            } else {
+                                None
+                            },
+                        );
+                    }
                 } else if let (Some(base_dmg), Some(tgt)) = (def.attack, target) {
                     let spell_dmg = total_spell_damage(&self.state, player);
                     let mods = DamageModifiers::from_keywords(&def.keywords, Some(player), false);
@@ -1630,6 +1836,15 @@ impl GameEngine {
             atk_mods,
         );
 
+        // King's Rock: friendly minion attacks Freeze the defending enemy minion.
+        if matches!(attacker, TargetRef::Minion(_))
+            && matches!(effective_defender, TargetRef::Minion(_))
+            && def_owner != player
+            && passive_has_kings_rock_freeze(&self.state.player(player).active_passives)
+        {
+            freeze_target(&mut self.state, effective_defender);
+        }
+
         // Defender deals counter-damage ONLY if effective_defender is a minion with >0 attack.
         if def_counter_attack > 0 {
             let def_mods = DamageModifiers::from_keywords(&def_keywords, Some(def_owner), true);
@@ -1922,15 +2137,35 @@ impl GameEngine {
             .cloned()
             .or_else(|| CardDatabase::standard_core().get(card_id).map(|e| e.def.clone()))
             .ok_or_else(|| EngineError::CardNotFound(card_id.to_string()))?;
+        self.card_defs
+            .entry(def.id.clone())
+            .or_insert_with(|| def.clone());
 
         let entity_id = self.state.alloc_entity_id();
         let summon_seq = self.state.alloc_summon_seq();
-        let health = def.health.unwrap_or(1).max(1);
+        let hp_aura =
+            passive_friendly_minion_health_bonus(&self.state.player(player).active_passives);
+        let health = (def.health.unwrap_or(1) + hp_aura).max(1);
         let atk_aura =
             passive_friendly_minion_attack_bonus(&self.state.player(player).active_passives);
         let attack = (def.attack.unwrap_or(0) + atk_aura).max(0);
-        let divine_shield = def.keywords.contains(&Keyword::DivineShield);
-        let stealth = def.keywords.contains(&Keyword::Stealth);
+        let mut keywords = def.keywords;
+        let mut divine_shield = keywords.contains(&Keyword::DivineShield);
+        let stealth = keywords.contains(&Keyword::Stealth);
+        self.state.player_mut(player).minions_summoned_this_turn = self
+            .state
+            .player(player)
+            .minions_summoned_this_turn
+            .saturating_add(1);
+        if self.state.player(player).minions_summoned_this_turn == 1
+            && passive_has_minion_summon_divine_shield(&self.state.player(player).active_passives)
+            && !divine_shield
+        {
+            divine_shield = true;
+            if !keywords.contains(&Keyword::DivineShield) {
+                keywords.push(Keyword::DivineShield);
+            }
+        }
         let position = self.state.player(player).board.len();
 
         let minion = MinionInstance {
@@ -1942,7 +2177,7 @@ impl GameEngine {
             attack,
             health,
             max_health: health,
-            keywords: def.keywords,
+            keywords,
             spell_damage: def.spell_damage,
             divine_shield,
             stealth,
@@ -2030,6 +2265,7 @@ impl GameEngine {
 
             // 4. Emit MinionDied events in play-order and credit opponent's destroyed counter.
             for dead in &wave_dead {
+                self.state.wild_entity_ids.retain(|&id| id != dead.entity_id);
                 let killer = dead.owner.opponent();
                 let stats = &mut self.state.player_mut(killer).battle_stats;
                 stats.minions_destroyed = stats.minions_destroyed.saturating_add(1);
@@ -2042,7 +2278,7 @@ impl GameEngine {
             }
 
             // 5. Queue and execute Deathrattles strictly in play-order (`summon_seq`),
-            // plus passive on-death modifiers (Agatha ping, Max Revive).
+            // plus passive on-death modifiers (Agatha ping, Max Revive, Shell Bell, Spell Tag).
             let deathrattle_queue: Vec<DeadMinion> = wave_dead
                 .iter()
                 .filter(|d| d.had_deathrattle)
@@ -2053,36 +2289,42 @@ impl GameEngine {
             all_dead.extend(wave_dead);
 
             for dr in deathrattle_queue {
-                self.state.event_queue.push(GameEvent::DeathrattleTriggered {
-                    owner: dr.owner,
-                    entity_id: dr.entity_id,
-                    card_id: dr.card_id.clone(),
-                });
+                let repeat_dr = passive_has_double_deathrattle(
+                    &self.state.player(dr.owner).active_passives,
+                );
+                let dr_times = if repeat_dr { 2 } else { 1 };
+                for _ in 0..dr_times {
+                    self.state.event_queue.push(GameEvent::DeathrattleTriggered {
+                        owner: dr.owner,
+                        entity_id: dr.entity_id,
+                        card_id: dr.card_id.clone(),
+                    });
 
-                if let Some(effect) = self.deathrattles.get(&dr.card_id).cloned() {
-                    self.execute_deathrattle_effect(&dr, effect);
-                } else if let Some(effect) = self.card_effect(&dr.card_id) {
-                    if let Some(def) = self
-                        .card_defs
-                        .get(&dr.card_id)
-                        .cloned()
-                        .or_else(|| {
-                            CardDatabase::standard_core()
-                                .get(&dr.card_id)
-                                .map(|e| e.def.clone())
-                        })
-                    {
-                        self.execute_engine_effect(
-                            dr.owner,
-                            Some(TargetRef::Minion(dr.entity_id)),
-                            &def,
-                            &effect,
-                            None,
-                            0,
-                            false,
-                            false,
-                            None,
-                        );
+                    if let Some(effect) = self.deathrattles.get(&dr.card_id).cloned() {
+                        self.execute_deathrattle_effect(&dr, effect);
+                    } else if let Some(effect) = self.card_effect(&dr.card_id) {
+                        if let Some(def) = self
+                            .card_defs
+                            .get(&dr.card_id)
+                            .cloned()
+                            .or_else(|| {
+                                CardDatabase::standard_core()
+                                    .get(&dr.card_id)
+                                    .map(|e| e.def.clone())
+                            })
+                        {
+                            self.execute_engine_effect(
+                                dr.owner,
+                                Some(TargetRef::Minion(dr.entity_id)),
+                                &def,
+                                &effect,
+                                None,
+                                0,
+                                false,
+                                false,
+                                None,
+                            );
+                        }
                     }
                 }
             }
@@ -2098,6 +2340,18 @@ impl GameEngine {
                         death_ping,
                         None,
                     );
+                }
+                if dead.owner != self.state.active_player {
+                    let shell_heal = passive_shell_bell_heal_on_kill(
+                        &self.state.player(self.state.active_player).active_passives,
+                    );
+                    if shell_heal > 0 {
+                        self.apply_healing_to_target(
+                            None,
+                            TargetRef::Hero(self.state.active_player),
+                            shell_heal,
+                        );
+                    }
                 }
                 let can_revive = !self.state.player(dead.owner).max_revive_used
                     && passive_has_max_revive(&self.state.player(dead.owner).active_passives)
@@ -3266,6 +3520,12 @@ impl GameEngine {
                             let mut evolved = self.evolved_minion(fresh, &before);
                             // Spell-driven evolution preserves attacks_this_turn to prevent pseudo-Windfury.
                             evolved.attacks_this_turn = before.attacks_this_turn;
+                            let has_mega_ring = passive_has_evolve_rush_draw(
+                                &self.state.player(player).active_passives,
+                            );
+                            if has_mega_ring && !evolved.keywords.contains(&Keyword::Rush) {
+                                evolved.keywords.push(Keyword::Rush);
+                            }
                             let entity_id = evolved.entity_id;
                             self.state.player_mut(player).board[slot] = evolved;
                             self.state
@@ -3283,6 +3543,9 @@ impl GameEngine {
                                 from_card_id: before.card_id,
                                 card_id: next_d.id.clone(),
                             });
+                            if has_mega_ring {
+                                self.draw_card(player);
+                            }
                             self.find_next_stage(player, next_d.dex_id);
                             self.fire_triggers(player, TriggerEvent::YouEvolve, Some(entity_id));
                         } else {
@@ -3459,6 +3722,101 @@ impl GameEngine {
                         .min(DEFAULT_TYPE_BURST_CHARGES);
                 }
             }
+            CardEffect::CatchEnemyMinion { ball_bonus_pct } => {
+                let target_eid = match target {
+                    Some(TargetRef::Minion(eid)) => Some(eid),
+                    _ => self.state.player(opponent).board.first().map(|m| m.entity_id),
+                };
+                if let Some(eid) = target_eid {
+                    if let Some(pos) = self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .position(|m| m.entity_id == eid)
+                    {
+                        let (hp, max_hp, card_id) = {
+                            let m = &self.state.player(opponent).board[pos];
+                            (m.health, m.max_health.max(1), m.card_id.clone())
+                        };
+                        let chance: u8 = if hp <= 1 {
+                            100
+                        } else {
+                            let missing_pct = ((max_hp - hp).max(0) * 100 / max_hp) as u8;
+                            let base = if hp <= 2 {
+                                75
+                            } else {
+                                25_u8.saturating_add(((u16::from(missing_pct) * 60) / 100) as u8)
+                            };
+                            base.saturating_add(*ball_bonus_pct).min(100)
+                        };
+                        let roll = self.state.rng.gen_range_usize(0..100) as u8;
+                        if roll < chance {
+                            let caught = self.state.player_mut(opponent).board.remove(pos);
+                            self.state.wild_entity_ids.retain(|&id| id != caught.entity_id);
+                            let is_shiny = caught.finish == CardFinish::Golden;
+                            let is_collectible = CardDatabase::standard_core()
+                                .get(&caught.card_id)
+                                .is_some_and(|e| e.def.collectible);
+                            if is_collectible {
+                                self.state
+                                    .player_mut(player)
+                                    .caught_pokemon
+                                    .push((caught.card_id.clone(), is_shiny));
+                            }
+                            if self.state.player(player).hand.len() < MAX_HAND_SIZE {
+                                let new_eid = self.state.alloc_entity_id();
+                                if !self.card_defs.contains_key(&caught.card_id) {
+                                    if let Some(entry) =
+                                        CardDatabase::standard_core().get(&caught.card_id)
+                                    {
+                                        self.card_defs
+                                            .insert(caught.card_id.clone(), entry.def.clone());
+                                    }
+                                }
+                                let base_cost = self
+                                    .card_defs
+                                    .get(&caught.card_id)
+                                    .map(|d| d.cost)
+                                    .unwrap_or(1);
+                                self.state.player_mut(player).hand.push(CardInstance {
+                                    entity_id: new_eid,
+                                    card_id: caught.card_id.clone(),
+                                    finish: caught.finish,
+                                    cost: base_cost.saturating_sub(1),
+                                    owner: player,
+                                });
+                                self.state.event_queue.push(GameEvent::CardDrawn {
+                                    player,
+                                    entity_id: new_eid,
+                                    card_id: caught.card_id.clone(),
+                                });
+                            }
+                            self.state.event_queue.push(GameEvent::WildPokemonCaught {
+                                player,
+                                entity_id: caught.entity_id,
+                                card_id: caught.card_id,
+                                shiny: is_shiny,
+                            });
+                        } else {
+                            let _ = apply_damage(
+                                &mut self.state,
+                                source,
+                                TargetRef::Minion(eid),
+                                1,
+                                None,
+                                DamageModifiers::default(),
+                            );
+                            self.state.event_queue.push(GameEvent::CatchAttemptFailed {
+                                player,
+                                entity_id: eid,
+                                card_id,
+                                catch_chance_pct: chance,
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3548,14 +3906,54 @@ impl GameEngine {
             });
         }
 
+        let mut effective_raw_damage = resolved.raw_damage;
+        let mut target_hp_before: Option<i32> = None;
+        let weakness_overkill = resolved.effectiveness == Some(Effectiveness::SuperEffective)
+            && matches!(target, TargetRef::Minion(_))
+            && passive_has_weakness_overkill_burst(
+                &self.state.player(acting_player).active_passives,
+            );
+        if weakness_overkill {
+            if let TargetRef::Minion(eid) = target {
+                target_hp_before = [PlayerId::P1, PlayerId::P2].into_iter().find_map(|pid| {
+                    self.state
+                        .player(pid)
+                        .board
+                        .iter()
+                        .find(|m| m.entity_id == eid)
+                        .map(|m| m.health)
+                });
+            }
+            if effective_raw_damage > 0 {
+                effective_raw_damage =
+                    effective_raw_damage.saturating_add((effective_raw_damage / 2).max(1));
+            }
+        }
+
         let outcome = apply_damage(
             &mut self.state,
             source,
             target,
-            resolved.raw_damage,
+            effective_raw_damage,
             resolved.effectiveness,
             modifiers,
         );
+
+        if weakness_overkill {
+            if let (Some(hp_before), Some(def_owner)) = (target_hp_before, resolved.defender_owner) {
+                if def_owner != acting_player && outcome.actual_damage > hp_before.max(0) {
+                    let overkill = outcome.actual_damage - hp_before.max(0);
+                    if overkill > 0 {
+                        self.apply_damage_to_hero(
+                            source,
+                            def_owner,
+                            overkill,
+                            Some(Effectiveness::SuperEffective),
+                        );
+                    }
+                }
+            }
+        }
 
         if outcome.actual_damage >= 1
             && outcome.effectiveness == Some(Effectiveness::SuperEffective)
@@ -4004,5 +4402,21 @@ impl GameEngine {
         amount: i32,
     ) {
         apply_healing(&mut self.state, source, target, amount);
+    }
+}
+
+/// Returns true if executing `effect` opens a pending Discover modal prompt.
+/// Used to skip repeating Discover prompts on `DoubleBattlecry` / `EchoFirstSpell`.
+fn effect_contains_discover(effect: &CardEffect) -> bool {
+    match effect {
+        CardEffect::DiscoverCard { .. } => true,
+        CardEffect::Combo { base, bonus } => {
+            effect_contains_discover(base) || effect_contains_discover(bonus)
+        }
+        CardEffect::ChooseOne { option_a, option_b } => {
+            effect_contains_discover(option_a) || effect_contains_discover(option_b)
+        }
+        CardEffect::Compound(steps) => steps.iter().any(effect_contains_discover),
+        _ => false,
     }
 }

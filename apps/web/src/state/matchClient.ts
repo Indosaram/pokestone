@@ -4,7 +4,13 @@ import type { HeroClass, PokemonType } from '../assets/manifest';
 import { getApiBase, syncAccountEconomy, type AccountSummary } from './authStore';
 import type { QuestSummary } from './collectionApi';
 import type { AchievementSummary, StoryStepSummary, WeeklyQuestItem } from './questApi';
-import type { LeagueDifficulty, PendingTowerDraft, RankTierInfo } from './metaApi';
+import type {
+  CandyAward,
+  CaughtPokemonReward,
+  LeagueDifficulty,
+  PendingTowerDraft,
+  RankTierInfo,
+} from './metaApi';
 import { serverText } from '../i18n';
 
 export type PlayerId = 'P1' | 'P2';
@@ -29,7 +35,12 @@ export interface PassiveEffect {
   kind: string;
   amount?: number;
   extra?: number;
+  count?: number;
   card_id?: string;
+  ball_card_id?: string;
+  shiny?: boolean;
+  max_attack?: number;
+  max_health?: number;
   attack?: number;
   health?: number;
   durability?: number;
@@ -148,6 +159,7 @@ export interface RedactedGameState {
   opponent_secret_count: number;
   pending_discover?: PendingDiscover | null;
   inverse_type_turns?: number;
+  wild_entity_ids?: number[];
 }
 
 export type GameAction =
@@ -243,6 +255,13 @@ export type MatchMetaOutcome =
       endless_mode: boolean;
       run_bonus_gold: number;
       run_bonus_dust: number;
+      candy_awarded?: CandyAward[];
+      caught_pokemon?: CaughtPokemonReward[];
+      new_ribbons?: string[];
+      ribbon_class_packs_awarded?: number;
+      ribbon_bonus_gold?: number;
+      ribbon_bonus_dust?: number;
+      bonus_reroll_granted?: boolean;
       pending_draft?: PendingTowerDraft | null;
     }
   | {

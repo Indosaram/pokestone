@@ -56,11 +56,69 @@ export interface TowerRelicDef {
   item_key: string;
   name: string;
   description: string;
+  tier?: 'great' | 'ultra' | 'rogue' | 'master' | string;
+}
+
+export interface CaughtPokemonReward {
+  card_id: string;
+  name: string;
+  shiny: boolean;
+  added_to_collection: boolean;
+  added_to_run_deck: boolean;
+  candy_awarded: number;
+  refund_gold: number;
+  refund_dust: number;
+}
+
+export interface CandyAward {
+  card_id: string;
+  name: string;
+  amount: number;
+}
+
+export interface StarterPassiveDef {
+  name: string;
+  description: string;
+  effect: Record<string, unknown>;
+}
+
+export interface StarterMasteryEntry {
+  card_id: string;
+  name: string;
+  dex_id: number;
+  hero_class: string;
+  rarity: string;
+  cost: number;
+  owned: boolean;
+  golden_owned: boolean;
+  base_points: number;
+  effective_points: number;
+  cost_reductions: number;
+  max_cost_reductions: number;
+  next_cost_reduction_candy?: number | null;
+  candy: number;
+  passive_unlocked: boolean;
+  passive_unlock_candy: number;
+  passive: StarterPassiveDef;
+  shiny_awaken_candy: number;
+  can_awaken_shiny: boolean;
+  shiny_luck_bonus: number;
+  tower_ribbon: boolean;
+  tower_clears: number;
+}
+
+export type MasteryUpgradeAction = 'reduce_cost' | 'unlock_passive' | 'awaken_shiny';
+
+export interface UpgradeMasteryResponse {
+  entry: StarterMasteryEntry;
 }
 
 export interface TowerCardBucket {
   title: string;
   cards: string[];
+  tier?: 'poke' | 'great' | 'ultra' | 'rogue' | 'master' | string;
+  upgraded_by_luck?: boolean;
+  shiny_slot?: number | null;
 }
 
 export interface PendingTowerDraft {
@@ -68,6 +126,9 @@ export interface PendingTowerDraft {
   card_buckets: TowerCardBucket[];
   relic_choices: TowerRelicDef[];
   milestone_victory_reached: boolean;
+  reroll_count?: number;
+  relic_upgraded_by_luck?: boolean;
+  bonus_reroll_granted?: boolean;
 }
 
 export interface TowerRunSummary {
@@ -81,6 +142,11 @@ export interface TowerRunSummary {
   endless_mode: boolean;
   deck: string[];
   shiny_indices?: number[];
+  starters?: string[];
+  luck_score?: number;
+  luck_tier?: string;
+  rerolls_remaining?: number;
+  active_starter_passives?: StarterPassiveDef[];
   relics: string[];
   pending_draft?: PendingTowerDraft | null;
   wins: number;
@@ -117,6 +183,11 @@ export interface TowerStatusResponse {
   daily_best_floor_today?: number;
   recent_runs: TowerRunSummary[];
   relic_catalog: TowerRelicDef[];
+  starter_budget?: number;
+  max_starters?: number;
+  total_ribbons?: number;
+  total_ribbon_species?: number;
+  starter_mastery?: StarterMasteryEntry[];
 }
 
 export interface ArenaDraftOption {
@@ -350,12 +421,49 @@ export function startTowerRun(
   sessionToken: string,
   heroClass: string,
   runKind: 'standard' | 'daily' = 'standard',
+  starterCardIds?: string[],
   fetchImpl: typeof fetch = fetch,
 ): Promise<TowerRunSummary> {
   return requestMetaJson(
     '/api/tower/start',
     sessionToken,
-    { method: 'POST', body: JSON.stringify({ hero_class: heroClass, run_kind: runKind }) },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        hero_class: heroClass,
+        run_kind: runKind,
+        ...(starterCardIds && starterCardIds.length > 0
+          ? { starter_card_ids: starterCardIds }
+          : {}),
+      }),
+    },
+    fetchImpl,
+  );
+}
+
+export function rerollTowerDraft(
+  sessionToken: string,
+  runId: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<TowerRunSummary> {
+  return requestMetaJson(
+    '/api/tower/reroll',
+    sessionToken,
+    { method: 'POST', body: JSON.stringify({ run_id: runId }) },
+    fetchImpl,
+  );
+}
+
+export function upgradeCardMastery(
+  sessionToken: string,
+  cardId: string,
+  action: MasteryUpgradeAction,
+  fetchImpl: typeof fetch = fetch,
+): Promise<UpgradeMasteryResponse> {
+  return requestMetaJson(
+    '/api/tower/mastery/upgrade',
+    sessionToken,
+    { method: 'POST', body: JSON.stringify({ card_id: cardId, action }) },
     fetchImpl,
   );
 }

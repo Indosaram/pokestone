@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  assetManifest,
   getAssetsByDexId,
   type CardFinish,
   type PokemonType,
@@ -37,6 +38,7 @@ export interface MinionTokenData {
   typeGuard?: boolean;
   canAttack?: boolean;
   isEnemy?: boolean;
+  isWild?: boolean;
   artworkUrl?: string;
 }
 
@@ -219,6 +221,28 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         <span data-testid="evolve-badge" className="hs-evolve-badge">
           {t('Evolve')}
           <b>{evolveCost}</b>
+        </span>
+      )}
+
+      {minion.isWild && (
+        <span
+          data-testid="wild-minion-badge"
+          title={t('Wild Pokémon — throw a Poké Ball to capture!')}
+          className="pointer-events-none absolute -top-1 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-[#f5cc66] bg-[#5c1914]/95 px-2 py-[1px] font-[family-name:var(--pk-display)] text-[11px] leading-tight tracking-wide text-[#fff2c2] shadow-[0_3px_8px_rgba(0,0,0,0.75)]"
+        >
+          {isGolden ? (
+            <GameIcon name="star" className="h-3 w-3 text-[#ffdd72]" />
+          ) : (
+            assetManifest.items.poke_ball?.iconUrl && (
+              <img
+                src={assetManifest.items.poke_ball.iconUrl}
+                alt=""
+                draggable={false}
+                className="h-3.5 w-3.5 object-contain"
+              />
+            )
+          )}
+          <span>{t('WILD')}</span>
         </span>
       )}
 

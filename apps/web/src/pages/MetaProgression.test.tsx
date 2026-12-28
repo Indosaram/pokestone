@@ -739,4 +739,191 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
     fireEvent.click(screen.getByTestId('league-challenge-button'));
     expect(onChallenge).toHaveBeenCalledWith('e4_4_blue', 'normal');
   });
+
+  it('TowerPanel supports 10pt starter team, Shiny Luck preview, Candy mastery upgrades, and draft reroll', () => {
+    const onStartRun = vi.fn();
+    const onUpgradeMastery = vi.fn();
+    const onRerollDraft = vi.fn();
+
+    const metaStatus: TowerStatusResponse = {
+      active_run: null,
+      best_floor: 7,
+      total_clears: 1,
+      endless_best_floor: 9,
+      recent_runs: [],
+      relic_catalog: [],
+      starter_budget: 10,
+      max_starters: 6,
+      total_ribbons: 1,
+      total_ribbon_species: 160,
+      starter_mastery: [
+        {
+          card_id: 'fire_01',
+          name: 'Charmander',
+          dex_id: 4,
+          hero_class: 'fire',
+          rarity: 'Common',
+          cost: 1,
+          owned: true,
+          golden_owned: false,
+          base_points: 2,
+          effective_points: 2,
+          cost_reductions: 0,
+          max_cost_reductions: 1,
+          next_cost_reduction_candy: 10,
+          candy: 45,
+          passive_unlocked: false,
+          passive_unlock_candy: 15,
+          passive: {
+            name: 'Evolution Surge',
+            description: 'Evolutions cost 1 less mana and gain +1/+1.',
+            effect: { kind: 'evolve_bonus', cost_reduction: 1, bonus_attack: 1, bonus_health: 1 },
+          },
+          shiny_awaken_candy: 40,
+          can_awaken_shiny: true,
+          shiny_luck_bonus: 2,
+          tower_ribbon: false,
+          tower_clears: 0,
+        },
+        {
+          card_id: 'fire_14',
+          name: 'Moltres',
+          dex_id: 146,
+          hero_class: 'fire',
+          rarity: 'Legendary',
+          cost: 8,
+          owned: true,
+          golden_owned: true,
+          base_points: 6,
+          effective_points: 6,
+          cost_reductions: 0,
+          max_cost_reductions: 2,
+          next_cost_reduction_candy: 10,
+          candy: 20,
+          passive_unlocked: true,
+          passive_unlock_candy: 25,
+          passive: {
+            name: 'Battle Ferocity',
+            description: 'All your summoned Pokémon gain +1 Attack.',
+            effect: { kind: 'friendly_minion_attack_bonus', amount: 1 },
+          },
+          shiny_awaken_candy: 100,
+          can_awaken_shiny: false,
+          shiny_luck_bonus: 3,
+          tower_ribbon: true,
+          tower_clears: 1,
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <TowerPanel
+        status={metaStatus}
+        isLoading={false}
+        isBusy={false}
+        isConnected={true}
+        onStartRun={onStartRun}
+        onLaunchFloorBattle={vi.fn()}
+        onSubmitDraft={vi.fn()}
+        onRerollDraft={onRerollDraft}
+        onUpgradeMastery={onUpgradeMastery}
+        onContinueEndless={vi.fn()}
+        onAbandonRun={vi.fn()}
+      />,
+    );
+
+    // Select Golden Moltres (6pt, +3 Luck -> B) and Charmander (2pt, unribboned -> +1 Class Pack)
+    fireEvent.click(screen.getByTestId('tower-starter-fire_14'));
+    fireEvent.click(screen.getByTestId('tower-starter-fire_01'));
+    expect(screen.getByTestId('tower-luck-preview').textContent).toContain('B');
+
+    // Trigger all 3 Candy mastery upgrades on focused Charmander
+    fireEvent.click(screen.getByTestId('tower-upgrade-reduce-cost'));
+    expect(onUpgradeMastery).toHaveBeenCalledWith('fire_01', 'reduce_cost');
+    fireEvent.click(screen.getByTestId('tower-upgrade-passive'));
+    expect(onUpgradeMastery).toHaveBeenCalledWith('fire_01', 'unlock_passive');
+    fireEvent.click(screen.getByTestId('tower-upgrade-shiny'));
+    expect(onUpgradeMastery).toHaveBeenCalledWith('fire_01', 'awaken_shiny');
+
+    // Launch run with custom starter team
+    fireEvent.click(screen.getByTestId('tower-start-run-button'));
+    expect(onStartRun).toHaveBeenCalledWith('fire', 'standard', ['fire_14', 'fire_01']);
+
+    // Draft screen: verify Luck Upgrade tier badge and Reroll button
+    rerender(
+      <TowerPanel
+        status={{
+          ...metaStatus,
+          active_run: {
+            id: 501,
+            hero_class: 'fire',
+            status: 'awaiting_draft',
+            floor: 2,
+            highest_floor_cleared: 2,
+            endless_mode: false,
+            deck: ['fire_14', 'fire_01'],
+            shiny_indices: [0],
+            starters: ['fire_14', 'fire_01'],
+            luck_score: 5,
+            luck_tier: 'A',
+            rerolls_remaining: 2,
+            active_starter_passives: [metaStatus.starter_mastery![1].passive],
+            relics: [],
+            pending_draft: {
+              cleared_floor: 2,
+              milestone_victory_reached: false,
+              reroll_count: 0,
+              relic_upgraded_by_luck: true,
+              bonus_reroll_granted: true,
+              card_buckets: [
+                {
+                  title: 'Tempo & Evolution Pack',
+                  cards: ['fire_01', 'fire_02', 'fire_03'],
+                  tier: 'rogue',
+                  upgraded_by_luck: true,
+                  shiny_slot: 0,
+                },
+                {
+                  title: 'Ace & Legendary Pack',
+                  cards: ['fire_14', 'fire_11', 'fire_12'],
+                  tier: 'master',
+                  upgraded_by_luck: true,
+                  shiny_slot: 0,
+                },
+                {
+                  title: 'Wild Synergy Pack',
+                  cards: ['fire_04', 'neutral_25', 'neutral_01'],
+                  tier: 'poke',
+                  upgraded_by_luck: false,
+                },
+              ],
+              relic_choices: [],
+            },
+            wins: 2,
+            reward_gold: 0,
+            reward_dust: 0,
+            next_opponent_name: 'F3 Tower Ace Surge',
+            next_opponent_class: 'electric',
+            next_opponent_hp: 27,
+            next_opponent_theme: 'vermilion-power-plant',
+            created_at: 1700000000,
+            updated_at: 1700000000,
+          },
+        }}
+        isLoading={false}
+        isBusy={false}
+        isConnected={true}
+        onStartRun={onStartRun}
+        onLaunchFloorBattle={vi.fn()}
+        onSubmitDraft={vi.fn()}
+        onRerollDraft={onRerollDraft}
+        onUpgradeMastery={onUpgradeMastery}
+        onContinueEndless={vi.fn()}
+        onAbandonRun={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('tower-reroll-button'));
+    expect(onRerollDraft).toHaveBeenCalledWith(501);
+  });
 });
