@@ -72,7 +72,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
 
   if (isLoading && !status) {
     return (
-      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#f3dcae]">
+      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#dcc299]">
         {t('Preparing Pokemon League roster...')}
       </div>
     );
@@ -93,7 +93,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
                   matchAudio.playUiSelect();
                   setRegion('kanto');
                 }}
-                className="pk-tab !min-h-8 !px-2.5 !py-1 text-[14px]"
+                className="pk-tab"
               >
                 {t('Kanto')}
               </button>
@@ -111,7 +111,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
                   matchAudio.playUiSelect();
                   setRegion('elite_four');
                 }}
-                className="pk-tab !min-h-8 !px-2.5 !py-1 text-[14px] disabled:opacity-45"
+                className="pk-tab disabled:opacity-45"
               >
                 {t('Elite Four')}
               </button>
@@ -162,7 +162,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
               matchAudio.playUiSelect();
               setDifficulty('normal');
             }}
-            className="pk-tab !min-h-8 !px-3 !py-1 text-[15px]"
+            className="pk-tab"
           >
             {t('Normal')}
           </button>
@@ -176,7 +176,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
               matchAudio.playUiSelect();
               setDifficulty('elite');
             }}
-            className="pk-tab !min-h-8 !px-3 !py-1 text-[15px] disabled:opacity-45"
+            className="pk-tab disabled:opacity-45"
           >
             {t('Elite')}
           </button>
@@ -185,9 +185,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
 
       {/* Boss grid: Kanto (8 Gyms + Champion Red) or Indigo Elite Four (4 Masters) */}
       <div
-        className={`pk-scroll grid flex-1 gap-2.5 ${
-          region === 'elite_four' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
-        }`}
+        className={`pk-scroll pk-roster flex-1 ${region === 'elite_four' ? 'pk-roster--four' : ''}`}
       >
         {bosses.map((boss) => {
           const hero = getStarterClassOption(boss.hero_class);
@@ -206,24 +204,14 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
                 matchAudio.playUiSelect();
                 setSelectedBossId(boss.id);
               }}
-              className={`pk-tile relative ${
-                region === 'elite_four'
-                  ? 'h-[155px]'
-                  : boss.is_champion
-                    ? 'sm:col-span-3 !h-[112px]'
-                    : 'h-[126px]'
-              } ${!unlocked ? 'opacity-55 grayscale' : ''}`}
+              className={`pk-tile ${unlocked ? '' : 'opacity-70 grayscale'}`}
               style={hero ? classTone(hero) : undefined}
             >
               {hero && (
                 <img
                   src={getLeagueBossPortrait(boss.id) ?? hero.hero.trainerPortrait}
                   alt={boss.trainer_name}
-                  className={`absolute inset-0 h-full w-full object-cover ${
-                    region !== 'elite_four' && boss.is_champion
-                      ? 'object-[50%_38%]'
-                      : 'object-[50%_15%]'
-                  }`}
+                  className="absolute inset-0 h-full w-full object-cover object-[50%_15%]"
                 />
               )}
               <div className="absolute right-2 top-2 flex items-center gap-1">
@@ -247,7 +235,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
               </div>
               <span className="pk-tile__name">
                 {boss.is_champion
-                  ? `${t('Champion')} · ${t(boss.trainer_name)}`
+                  ? t(boss.trainer_name)
                   : `#${boss.order} ${t(boss.trainer_name)}`}
               </span>
             </button>
@@ -257,7 +245,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
 
       {/* Selected Boss detail card & Challenge action */}
       {selectedBoss && (
-        <div className="pk-paper flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="pk-note flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             {selectedHero && (
               <HeroPortrait
@@ -272,14 +260,14 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
                   {isElite ? `${t('Elite')} ` : ''}
                   {t(selectedBoss.trainer_name)}
                 </h3>
-                <span className="text-[14px] font-bold text-[#7a4b14]">
+                <span className="text-[14px] font-bold text-[#dcc299]">
                   {selectedHero?.displayLabel}
                 </span>
               </div>
-              <p className="mt-0.5 text-[15px] font-semibold leading-snug text-[#4d2c10]">
+              <p className="mt-0.5 text-[15px] font-semibold leading-snug text-[#dcc299]">
                 {serverText(selectedGimmick)}
               </p>
-              <p className="mt-0.5 text-[14px] font-bold text-[#7c4d0f]">
+              <p className="mt-0.5 text-[14px] font-bold text-[#dcc299]">
                 {selectedCleared
                   ? t('Rematch bonus: +{0}G · +{1} Dust', isElite ? 40 : 20, isElite ? 25 : 10)
                   : t(
@@ -319,7 +307,7 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
               </button>
             )}
             {status && status.hall_of_fame_classes.length > 0 && (
-              <span className="text-[13px] font-bold text-[#5b3a1c]">
+              <span className="text-[13px] font-bold text-[#dcc299]">
                 {t('Hall of Fame: {0}/9 classes', status.hall_of_fame_classes.length)}
               </span>
             )}

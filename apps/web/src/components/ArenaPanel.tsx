@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { CardRowList } from './CardRow';
 import { HeroPortrait, classTone } from './HeroPortrait';
 import { STARTER_CLASS_OPTIONS, getStarterClassOption } from '../state/authStore';
-import { getCatalogCard } from '../state/collectionApi';
 import type { ArenaStatusResponse } from '../state/metaApi';
 import { matchAudio } from '../audio/matchAudio';
 import { t } from '../i18n';
@@ -11,6 +11,7 @@ export interface ArenaPanelProps {
   isLoading: boolean;
   isBusy: boolean;
   isConnected: boolean;
+  queueActivity?: string | null;
   onStartRun: (heroClassSlug: string) => void;
   onPickDraft: (runId: number, optionIndex: number) => void;
   onQueueArenaPvp: (runId: number) => void;
@@ -23,6 +24,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
   isLoading,
   isBusy,
   isConnected,
+  queueActivity,
   onStartRun,
   onPickDraft,
   onQueueArenaPvp,
@@ -33,7 +35,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
 
   if (isLoading && !status) {
     return (
-      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#f3dcae]">
+      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#dcc299]">
         {t('Preparing Draft Arena tables...')}
       </div>
     );
@@ -45,14 +47,14 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
   if (!activeRun) {
     return (
       <div data-testid="arena-panel-start" className="flex h-full flex-col gap-3">
-        <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[15px] font-semibold text-[#f3dcae]">
+        <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[15px] font-semibold text-[#dcc299]">
           <span>{t('Equal-Footing 30-Card Draft · Free Entry · Up to 7 Wins or 3 Losses')}</span>
-          <span className="font-[family-name:var(--pk-display)] text-[#f2c14e]">
+          <span className="font-[family-name:var(--pk-display)] text-[#dcc299]">
             {t('Best: {0}W · 7-Win Runs: {1}', status?.best_wins ?? 0, status?.seven_win_runs ?? 0)}
           </span>
         </div>
 
-        <div className="pk-scroll grid flex-1 grid-cols-3 gap-2.5">
+        <div className="pk-scroll pk-roster flex-1">
           {STARTER_CLASS_OPTIONS.map((opt) => (
             <button
               key={opt.slug}
@@ -63,7 +65,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
                 matchAudio.playUiSelect();
                 setSelectedClass(opt.slug);
               }}
-              className="pk-tile h-[126px]"
+              className="pk-tile"
               style={classTone(opt)}
             >
               <img
@@ -76,12 +78,12 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
           ))}
         </div>
 
-        <div className="pk-paper flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="pk-note flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
             <h3 className="font-[family-name:var(--pk-display)] text-[20px]">
               {t('30-Card Draft Arena')}
             </h3>
-            <p className="text-[15px] font-semibold text-[#4d2c10]">
+            <p className="text-[15px] font-semibold text-[#dcc299]">
               {t('Draft 10 bundles (Round 10 Legendary Trio) using zero owned cards. Win 5+ for free Class Packs!')}
             </p>
           </div>
@@ -120,7 +122,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-[15px] font-bold text-[#f3dcae]">
+            <span className="text-[15px] font-bold text-[#dcc299]">
               {t('Deck: {0}/30', activeRun.deck.length)}
             </span>
             <button
@@ -154,7 +156,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
                       ? finalRound
                         ? 'bg-[#e38f1c] text-[#fff8e2] ring-2 ring-[#ffe38a]'
                         : 'bg-[#f2c14e] text-[#2a170a]'
-                      : 'bg-[#3e2918] text-[#a78d6a]'
+                      : 'bg-[#3e2918] text-[#cdb48e]'
                 }`}
               >
                 {i + 1}
@@ -163,13 +165,13 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
           })}
         </div>
 
-        <p className="text-center text-[15px] font-semibold text-[#f3dcae]">
+        <p className="text-center text-[15px] font-semibold text-[#dcc299]">
           {isLegendaryRound
             ? t('Final pick! Each bundle includes a guaranteed Legendary Pokémon.')
             : t('Choose 1 of 3 bundles (+3 cards) to shape your 30-card Arena deck.')}
         </p>
 
-        <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:my-auto lg:grid-cols-3">
           {activeRun.choices.map((opt, idx) => (
             <button
               key={`${opt.title}-${idx}`}
@@ -180,32 +182,17 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
                 matchAudio.playCardFlip();
                 onPickDraft(activeRun.id, idx);
               }}
-              className={`pk-paper flex flex-col justify-between gap-2 px-3.5 py-3 text-left transition-all hover:-translate-y-0.5 hover:ring-4 hover:ring-[#f2c14e] disabled:opacity-50 ${
+              className={`pk-note flex flex-col justify-between gap-2 px-3.5 py-3 text-left transition-all hover:ring-2 hover:ring-[#f2c14e] disabled:opacity-50 ${
                 isLegendaryRound ? 'ring-2 ring-[#e6a938]' : ''
               }`}
             >
               <div>
-                <div className="font-[family-name:var(--pk-display)] text-[18px] text-[#6d3d0c]">
+                <div className="font-[family-name:var(--pk-display)] text-[18px] text-[#fff1cf]">
                   {t(opt.title)}
                 </div>
-                <ul className="mt-2 flex flex-col gap-1.5 text-[14px] font-bold text-[#2a170a]">
-                  {opt.cards.map((cid, cidx) => {
-                    const card = getCatalogCard(cid);
-                    return (
-                      <li
-                        key={`${cid}-${cidx}`}
-                        className="flex items-center justify-between gap-2 border-b border-[#d6b785]/70 pb-1 last:border-b-0"
-                      >
-                        <span className="truncate">{card?.name ?? cid}</span>
-                        <span className="shrink-0 font-[family-name:var(--pk-display)] text-[#2363a6]">
-                          {card?.cost ?? 0}M
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <CardRowList cardIds={opt.cards} detailed className="mt-2" />
               </div>
-              <span className="pk-btn pk-btn--small mt-2 w-full text-center">
+              <span className="pk-btn pk-btn--stone pk-btn--small mt-2 w-full text-center">
                 {t('Pick Bundle')}
               </span>
             </button>
@@ -246,9 +233,9 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
       </div>
 
       {/* Win / Loss tracker */}
-      <div className="pk-paper flex flex-wrap items-center justify-around gap-4 px-4 py-3">
+      <div className="pk-note flex flex-wrap items-center justify-around gap-4 px-4 py-3">
         <div className="flex flex-col items-center gap-1.5">
-          <span className="font-[family-name:var(--pk-display)] text-[16px] text-[#2c6b1c]">
+          <span className="font-[family-name:var(--pk-display)] text-[16px] text-[#a6e08a]">
             {t('Wins ({0}/{1})', activeRun.wins, activeRun.max_wins)}
           </span>
           <div className="flex items-center gap-1.5">
@@ -258,7 +245,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
                 className={`flex h-7 w-7 items-center justify-center rounded-full font-[family-name:var(--pk-display)] text-[13px] shadow-[0_0_0_2px_#1f1005] ${
                   i < activeRun.wins
                     ? 'bg-[#5ab83b] text-[#fff8e2]'
-                    : 'bg-[#e3cfa9] text-[#7c5c34]'
+                    : 'bg-[#2b1a0d] text-[#dcc299]'
                 }`}
               >
                 {i + 1}
@@ -268,7 +255,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
         </div>
 
         <div className="flex flex-col items-center gap-1.5">
-          <span className="font-[family-name:var(--pk-display)] text-[16px] text-[#9c2419]">
+          <span className="font-[family-name:var(--pk-display)] text-[16px] text-[#ff9d8c]">
             {t('Losses ({0}/{1})', activeRun.losses, activeRun.max_losses)}
           </span>
           <div className="flex items-center gap-1.5">
@@ -278,7 +265,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
                 className={`flex h-7 w-7 items-center justify-center rounded-full font-[family-name:var(--pk-display)] text-[14px] shadow-[0_0_0_2px_#1f1005] ${
                   i < activeRun.losses
                     ? 'bg-[#c5301f] text-[#fff8e2]'
-                    : 'bg-[#e3cfa9] text-[#7c5c34]'
+                    : 'bg-[#2b1a0d] text-[#dcc299]'
                 }`}
               >
                 X
@@ -289,7 +276,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
       </div>
 
       {/* Reward payout preview */}
-      <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[14px] font-semibold text-[#f3dcae]">
+      <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[14px] font-semibold text-[#dcc299]">
         <span>
           {t('Current Payout: +{0}G · +{1} Dust', 40 + activeRun.wins * 35, 25 + activeRun.wins * 25)}
           {activeRun.wins >= 5
@@ -298,15 +285,23 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({
         </span>
       </div>
 
+      <div className="pk-socket pk-scroll flex-1 px-4 pb-4 pt-3">
+        <h3 className="pk-title mb-2.5 text-[18px]">{t('Your Drafted Deck')}</h3>
+        <CardRowList cardIds={activeRun.deck} className="sm:grid-cols-2 lg:grid-cols-4" />
+      </div>
+
       {/* Battle launch buttons */}
-      <div className="pk-paper mt-auto flex flex-col items-center justify-between gap-3 px-5 py-4 sm:flex-row">
+      <div className="pk-note max-sm:order-first flex flex-col items-center justify-between gap-3 px-5 py-4 sm:flex-row">
         <div className="text-center sm:text-left">
           <h3 className="font-[family-name:var(--pk-display)] text-[21px]">
             {t('Ready for Arena Battle')}
           </h3>
-          <p className="text-[14px] font-semibold text-[#4d2c10]">
+          <p className="text-[14px] font-semibold text-[#dcc299]">
             {t('Queue against another Arena drafter online, or challenge an Arena AI deck immediately.')}
           </p>
+          {queueActivity && (
+            <p className="text-[14px] font-bold text-[#dcc299]">{t('Arena PvP Activity: {0}', queueActivity)}</p>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap justify-center gap-2.5">

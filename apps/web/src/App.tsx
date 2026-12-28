@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { hallAmbience } from './fx/effects';
 import { FxSurface } from './fx/FxSurface';
 import { FanGameNotice } from './components/FanGameNotice';
-import { HeroPortrait } from './components/HeroPortrait';
 import { PartnerSprite } from './components/PartnerCompanion';
 import {
   OnboardingGuide,
@@ -20,7 +19,6 @@ import { MockupPage } from './pages/MockupPage';
 import { ShopPage } from './pages/ShopPage';
 import {
   dismissUnackedKeyWarning,
-  getStarterClassOption,
   handleSessionExpired,
   hasStoredSessionToken,
   hydrateSession,
@@ -191,9 +189,10 @@ export default function App() {
           </h1>
         </header>
         <main className="pk-stage flex flex-col items-center justify-center px-4 py-3">
-          <section className="pk-wood m-auto flex w-full max-w-[520px] flex-col items-center gap-4 px-8 pb-8 text-center">
-            <h2 className="pk-ribbon -mt-3">{t('Signing you in…')}</h2>
-            <p className="text-[18px] font-semibold text-[#ffe6b4]">
+          <section className="pk-panel m-auto flex w-full max-w-[520px] flex-col items-center gap-4 px-8 pb-8 text-center">
+            <h2 className="pk-heading">{t('Signing you in…')}</h2>
+            <span className="pk-orb" aria-hidden="true" />
+            <p className="text-[18px] font-semibold text-[#dcc299]">
               {t('Checking your Trainer session with the Pokémon Center.')}
             </p>
           </section>
@@ -215,8 +214,8 @@ export default function App() {
           </h1>
         </header>
         <main className="pk-stage flex flex-col items-center justify-center px-4 py-3">
-          <section className="pk-wood m-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-8 pb-8 text-center">
-            <h2 className="pk-ribbon -mt-3">{t('Connection Issue')}</h2>
+          <section className="pk-panel m-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-8 pb-8 text-center">
+            <h2 className="pk-heading">{t('Connection Issue')}</h2>
             {auth.error && (
               <div role="alert" data-testid="auth-error" className="pk-message pk-message--error w-full">
                 {auth.error}
@@ -269,7 +268,6 @@ export default function App() {
   }
 
   const account = auth.account;
-  const starterOption = getStarterClassOption(auth.account.starter_class);
 
   const tabs: Array<{ id: TavernTab; label: string }> = [
     { id: 'hall', label: t('Play') },
@@ -366,7 +364,6 @@ export default function App() {
 
       <div className="pk-bar">
         <div className="flex items-center gap-2.5" data-testid="hall-trainer-badge">
-          {starterOption && <HeroPortrait option={starterOption} className="h-12 w-12 !border-[3px]" />}
           <button
             type="button"
             data-testid="hall-partner-badge"
@@ -376,7 +373,7 @@ export default function App() {
               setRanksInitialTab('cosmetics');
               setActiveTab('ranks');
             }}
-            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#c99a3e] bg-[#261408] shadow-inner transition-transform hover:scale-105"
+            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#2b1a0d] transition-transform hover:scale-105"
           >
             <PartnerSprite
               dexId={resolveAccountPartner(auth.account).dexId}
@@ -402,7 +399,7 @@ export default function App() {
         <nav
           aria-label={t('Pokémon Center navigation')}
           data-testid="tavern-nav"
-          className="pk-socket flex items-center gap-1 p-1 max-sm:order-last"
+          className="pk-bar__nav"
         >
           {tabs.map((tab) => (
             <button
@@ -430,15 +427,15 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-4">
-          <span data-testid="header-gold-badge" className="pk-gold-text inline-flex items-center gap-1.5 text-[21px]">
+        <div className="pk-bar__tools">
+          <span data-testid="header-gold-badge" className="pk-purse">
             <span className="pk-coin" aria-hidden="true" />
             {auth.account.gold} G
           </span>
           <span
             data-testid="header-dust-badge"
             title={t('Pocket Dust (used to craft cards)')}
-            className="inline-flex items-center gap-1.5 font-[family-name:var(--pk-display)] text-[20px] text-[#9edfff] [text-shadow:var(--pk-outline)]"
+            className="pk-purse"
           >
             <span className="pk-dust !h-5 !w-5" aria-hidden="true" />
             {auth.account.dust ?? 0}

@@ -219,9 +219,9 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
           <img src="/ui/logo.webp" alt="" className="pk-logo" />
         </h1>
         {!isIssuingKey && (
-          <div className="flex flex-wrap items-center justify-center gap-3">
+          <div className="flex items-center justify-center gap-3 max-sm:gap-1.5">
             <div
-              className="pk-socket inline-flex p-1"
+              className="pk-socket inline-flex shrink-0 p-1"
               role="tablist"
               aria-label={t('Trainer authentication mode')}
             >
@@ -309,26 +309,26 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
           <section
             key="step-key"
             data-dir="forward"
-            className="pk-step-panel m-auto flex w-full max-w-[940px] flex-col items-center gap-7 md:flex-row"
+            className="pk-step-panel m-auto flex w-full max-w-[940px] flex-col items-center gap-3 md:flex-row md:gap-7"
             data-testid="one-time-key-panel"
             aria-labelledby="issued-key-heading"
           >
             <div className="flex shrink-0 flex-col items-center">
-              <HeroPortrait option={issuedOption} className="h-[230px] w-[230px] !border-[9px]" />
-              <span className="pk-ribbon -mt-7">{auth.account.nickname}</span>
-              <span className="mt-4 text-[17px] font-semibold">
+              <HeroPortrait option={issuedOption} className="mt-4 h-[104px] w-[104px] !border-[5px] md:mt-0 md:h-[230px] md:w-[230px] md:!border-[9px]" />
+              <span className="pk-heading mt-6 sm:mt-10">{auth.account.nickname}</span>
+              <span className="mt-1 text-[15px] font-semibold md:mt-4 md:text-[17px]">
                 {t('ID: {0}', auth.account.public_id)}
               </span>
             </div>
 
-            <div className="pk-paper flex w-full flex-col gap-4 px-7 py-6">
+            <div className="pk-panel flex w-full flex-col gap-3 px-5 py-4 md:gap-4 md:px-7 md:py-6">
               <h2
                 id="issued-key-heading"
-                className="font-[family-name:var(--pk-display)] text-[28px] leading-tight"
+                className="font-[family-name:var(--pk-display)] text-[24px] leading-tight md:text-[28px]"
               >
                 {t('Save Your One-Time Secret Key')}
               </h2>
-              <p className="text-[18px] font-semibold leading-snug">
+              <p className="text-[16px] font-semibold leading-snug md:text-[18px]">
                 {t('This key is your only way back in. It is shown once, and a lost key cannot be reset.')}
               </p>
               <code
@@ -345,7 +345,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
               >
                 {copiedKey ? t('Copied!') : t('Copy Key')}
               </button>
-              <label className="flex cursor-pointer items-center gap-3 text-[18px] font-bold">
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[16px] font-bold md:text-[18px]">
                 <input
                   type="checkbox"
                   data-testid="ack-saved-key-checkbox"
@@ -363,7 +363,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
                 data-testid="continue-after-key"
                 disabled={!hasSavedKey}
                 onClick={handleContinueAfterKey}
-                className="pk-btn mt-1 text-[20px]"
+                className="pk-btn mt-1 text-[20px] max-sm:text-[16px]"
               >
                 {t('Continue to Welcome Packs ({0} Free Packs)', auth.account.welcome_packs_remaining)}
               </button>
@@ -374,9 +374,9 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
             key="step-welcome"
             data-dir={stepDir}
             data-testid="onboarding-welcome"
-            className="pk-step-panel pk-wood m-auto flex w-full max-w-[660px] flex-col items-center gap-5 px-8 pb-8"
+            className="pk-step-panel pk-panel m-auto flex w-full max-w-[660px] flex-col items-center gap-5 px-5 pb-6 sm:px-8 sm:pb-8"
           >
-            <h2 className="pk-ribbon -mt-3">{t('Welcome to Pokestone')}</h2>
+            <h2 className="pk-heading">{t('Welcome to Pokestone')}</h2>
 
             <div className="flex -space-x-4 pt-1" aria-hidden="true">
               {STARTER_CLASS_OPTIONS.slice(0, 5).map((option) => (
@@ -388,7 +388,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
               ))}
             </div>
 
-            <ol className="pk-socket flex w-full flex-col gap-2.5 px-5 py-4 text-[17px] font-semibold text-[#ffe6b4]">
+            <ol className="pk-socket flex w-full flex-col gap-2.5 px-5 py-4 text-[17px] font-semibold text-[#dcc299]">
               <li className="flex items-center gap-3">
                 <span className="pk-step__num shrink-0" aria-hidden="true">1</span>
                 <span>{t('Open 8 free Welcome Packs to collect cards.')}</span>
@@ -427,11 +427,11 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
             key="step-starter"
             data-dir={stepDir}
             data-testid="onboarding-starter"
-            className="pk-step-panel m-auto flex w-full max-w-[1060px] flex-col items-center gap-8 lg:flex-row lg:items-stretch"
+            className="pk-step-panel m-auto flex w-full max-w-[1060px] flex-col items-center gap-3 lg:flex-row lg:gap-8 lg:items-stretch"
           >
-            <div className="pk-wood flex w-full flex-col items-center px-5 pb-5 lg:w-[560px]">
-              <h2 className="pk-ribbon -mt-3">{t('Choose Your Trainer')}</h2>
-              <p className="mt-1.5 text-center text-[15px] font-semibold leading-snug text-[#ffe6b4]">
+            <div className="pk-panel flex w-full flex-col items-center px-5 pb-5 lg:w-[560px]">
+              <h2 className="pk-heading">{t('Choose Your Trainer')}</h2>
+              <p className="mt-1.5 text-center text-[14px] font-semibold leading-snug sm:text-[15px] text-[#dcc299]">
                 {t('Your trainer is your class: it sets your 8 free Welcome Packs’ starting cards and your 2-Mana Hero Power. You can build decks for other trainers later.')}
               </p>
               <div
@@ -450,7 +450,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
                       setSelectedClass(option.slug);
                       clearAuthError();
                     }}
-                    className="pk-tile h-[112px] lg:h-auto lg:min-h-[116px]"
+                    className="pk-tile h-[84px] sm:h-[112px] lg:h-auto lg:min-h-[116px]"
                     style={classTone(option)}
                   >
                     <img
@@ -464,16 +464,16 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
               </div>
             </div>
 
-            <div className="flex w-full flex-1 flex-col items-center justify-center gap-5">
+            <div className="flex w-full flex-1 flex-col items-center justify-center gap-2 sm:gap-5">
               <div className="flex flex-col items-center">
-                <div className="flex items-center justify-center gap-4">
+                <div className="relative flex items-center justify-center gap-4">
                   <div className="flex flex-col items-center">
                     <HeroPortrait
                       option={selectedOption}
-                      className="h-[168px] w-[168px] !border-[8px] sm:h-[196px] sm:w-[196px] sm:!border-[9px]"
+                      className="h-[196px] w-[196px] !border-[9px] max-sm:hidden"
                     />
                     <h3
-                      className="pk-ribbon -mt-7 whitespace-nowrap"
+                      className="pk-heading mt-3 sm:mt-10"
                       data-testid="selected-starter-title"
                     >
                       {t('{0} & {1}', selectedOption.hero.trainerName, selectedOption.hero.pokemonName)}
@@ -484,12 +484,12 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
                     heroClass={selectedOption.heroClass}
                     size="md"
                     tipPlacement="above"
-                    className="-mt-5"
+                    className="sm:absolute sm:left-[calc(50%+96px)] sm:top-[84px]"
                     testId="selected-starter-hero-power-coin"
                   />
                 </div>
                 <p
-                  className="mt-2.5 max-w-[360px] text-center text-[17px] font-semibold text-[#ffe6b4] [text-shadow:0_2px_3px_#000]"
+                  className="mt-2.5 max-w-[360px] text-center text-[17px] max-sm:hidden font-semibold text-[#dcc299] [text-shadow:0_2px_3px_#000]"
                   data-testid="selected-starter-power"
                 >
                   {selectedOption.displayLabel} · {t('Hero Power: {0}', selectedOption.hero.heroPowerName)}
@@ -521,11 +521,11 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
             key="step-nickname"
             data-dir={stepDir}
             onSubmit={handleRegisterSubmit}
-            className="pk-step-panel pk-wood m-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-8 pb-8"
+            className="pk-step-panel pk-panel m-auto flex w-full max-w-[560px] flex-col items-center gap-5 px-5 pb-6 sm:px-8 sm:pb-8"
             data-testid="register-form"
             noValidate
           >
-            <h2 className="pk-ribbon -mt-3">{t('Name Your Trainer')}</h2>
+            <h2 className="pk-heading">{t('Name Your Trainer')}</h2>
 
             <div className="flex flex-col items-center gap-1">
               <HeroPortrait
@@ -534,11 +534,11 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
               />
               <span
                 data-testid="selected-starter-summary"
-                className="pk-title mt-1 text-[20px]"
+                className="pk-title mt-7 text-[20px]"
               >
                 {t('{0} & {1}', selectedOption.hero.trainerName, selectedOption.hero.pokemonName)}
               </span>
-              <span className="text-[16px] font-semibold text-[#f3dcae]">
+              <span className="text-[16px] font-semibold text-[#dcc299]">
                 {selectedOption.displayLabel} · {selectedOption.hero.heroPowerName}
               </span>
             </div>
@@ -580,7 +580,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
                 type="submit"
                 data-testid="register-submit"
                 disabled={auth.isSubmitting}
-                className="pk-btn flex-1 text-[20px]"
+                className="pk-btn min-w-0 flex-1 text-[16px] max-sm:!px-3 sm:text-[20px]"
               >
                 {auth.isSubmitting ? t('Joining…') : t('Start and get 8 free packs')}
               </button>
@@ -590,11 +590,11 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
           <form
             key="tab-login"
             onSubmit={handleLoginSubmit}
-            className="pk-wood m-auto flex w-full max-w-[600px] flex-col items-center gap-5 px-8 pb-8"
+            className="pk-panel m-auto flex w-full max-w-[600px] flex-col items-center gap-5 px-5 pb-6 sm:px-8 sm:pb-8"
             data-testid="login-form"
             noValidate
           >
-            <h2 className="pk-ribbon -mt-3">{t('Welcome Back')}</h2>
+            <h2 className="pk-heading">{t('Welcome Back')}</h2>
             <div className="flex -space-x-5 pt-1" aria-hidden="true">
               {STARTER_CLASS_OPTIONS.slice(0, 5).map((option) => (
                 <HeroPortrait

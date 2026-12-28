@@ -83,11 +83,108 @@ body {
   scrollbar-color: #a8752a transparent;
 }
 
+.pk-hall p {
+  text-wrap: balance;
+}
+
 .pk-wood {
   position: relative;
   border: 5px solid transparent;
   border-image: url('/ui/panel.webp') 150 fill / 46px / 13px;
   filter: drop-shadow(0 16px 16px rgba(0, 0, 0, 0.55));
+}
+
+/* Quiet surfaces of the hall. The gold button or the round Play button is the
+   only bright thing on a screen, so everything around it stays flat. */
+.pk-panel {
+  position: relative;
+  padding-top: 20px;
+  border: 1px solid rgba(220, 194, 153, 0.22);
+  border-radius: 16px;
+  background: rgba(38, 23, 13, 0.93);
+}
+
+.pk-note {
+  color: var(--pk-cream);
+  border-radius: 10px;
+  background: rgba(255, 224, 170, 0.08);
+}
+
+.pk-heading {
+  font-family: var(--pk-display);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--pk-cream);
+}
+
+.pk-panel .pk-title {
+  text-shadow: none;
+}
+
+.pk-panel .pk-socket,
+.pk-hall .pk-mode-rail {
+  background: none;
+  box-shadow: none;
+}
+
+.pk-panel .pk-input {
+  color: var(--pk-cream);
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 1px rgba(220, 194, 153, 0.45);
+}
+
+.pk-panel .pk-input::placeholder {
+  color: #a08a6a;
+}
+
+.pk-panel .pk-input option {
+  color: var(--pk-ink);
+}
+
+.pk-purse {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--pk-display);
+  font-size: 18px;
+  color: var(--pk-cream);
+}
+
+.pk-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pk-list-row__cost {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: var(--pk-display);
+  color: #9cc9ee;
+}
+
+.pk-list-row__count {
+  color: var(--pk-cream-soft);
+}
+
+.pk-list-row:has(.pk-list-row__text) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  margin-bottom: 6px;
+}
+
+.pk-list-row__text {
+  width: 100%;
+  padding-left: 28px;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--pk-cream-soft);
 }
 
 .pk-paper {
@@ -185,6 +282,31 @@ body {
   border-image-slice: 0 74 fill;
 }
 
+/* Secondary actions in the hall step back so the gold one leads. */
+.pk-hall .pk-btn--stone {
+  border: 1px solid rgba(220, 194, 153, 0.4);
+  border-image: none;
+  border-radius: 10px;
+  color: var(--pk-cream);
+  text-shadow: none;
+  filter: none;
+}
+
+.pk-hall .pk-btn--stone:hover:not(:disabled) {
+  background: rgba(255, 224, 170, 0.12);
+  filter: none;
+  transform: none;
+}
+
+.pk-hall .pk-btn--stone:disabled {
+  opacity: 0.5;
+}
+
+.pk-bar .pk-btn--stone {
+  border-color: transparent;
+  color: var(--pk-cream-soft);
+}
+
 .pk-btn--small {
   min-height: 36px;
   padding: 4px 16px 6px;
@@ -235,13 +357,7 @@ body {
   to { transform: rotate(-360deg); }
 }
 
-@keyframes pk-beckon {
-  0%, 100% { box-shadow: 0 0 22px 2px rgba(92, 200, 255, 0.55), 0 12px 14px rgba(0, 0, 0, 0.6); }
-  50% { box-shadow: 0 0 46px 15px rgba(92, 200, 255, 0.85), 0 12px 14px rgba(0, 0, 0, 0.6); }
-}
-
-/* The glass turns inside a still ring. No filter on the button while the ring glows:
-   Safari cuts an animated glow to a square inside a filtered parent. */
+/* The glass turns inside a still ring. */
 .pk-play::before {
   content: '';
   position: absolute;
@@ -260,10 +376,6 @@ body {
   border-radius: 50%;
   background: url('/ui/ring.webp') center / 100% 100%;
   box-shadow: 0 12px 14px rgba(0, 0, 0, 0.6);
-}
-
-.pk-play:not(:disabled)::after {
-  animation: pk-beckon 2.1s ease-in-out infinite;
 }
 
 .pk-play:hover:not(:disabled) {
@@ -309,10 +421,7 @@ body {
 .pk-tab[aria-selected='true'],
 .pk-tab[aria-pressed='true'] {
   color: #fffbe9;
-  text-shadow: var(--pk-outline);
-  border: 0 solid transparent;
-  border-image: url('/ui/btn-gold.webp') 0 80 fill / 0 20px / 3px 5px;
-  filter: brightness(1.2) saturate(1.1);
+  background: rgba(255, 224, 170, 0.16);
 }
 
 .pk-input {
@@ -367,25 +476,13 @@ body {
   filter: brightness(1.14);
 }
 
-.pk-tile::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border: 1px solid transparent;
-  border-image: url('/ui/frame.webp') 100 / 32px / 7px;
-  filter: brightness(1.25);
-}
-
 .pk-tile[aria-pressed='true'] {
   z-index: 1;
-  filter: brightness(1.12);
-  transform: scale(1.04);
-  box-shadow: 0 0 0 5px #ffd35e, 0 0 26px 11px rgba(255, 186, 52, 0.85);
+  box-shadow: 0 0 0 3px var(--pk-gold);
 }
 
 .pk-tile[aria-pressed='false'] {
-  filter: brightness(0.82) saturate(0.85);
+  filter: brightness(0.8) saturate(0.7);
 }
 
 .pk-tile__name {
@@ -400,6 +497,177 @@ body {
   background: linear-gradient(180deg, transparent, rgba(18, 8, 2, 0.88) 55%);
 }
 
+/* Nine trainers stand five over four, so every face stays whole. */
+.pk-roster {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-auto-rows: minmax(128px, 220px);
+  align-content: center;
+  gap: 14px;
+  padding: 14px;
+}
+
+.pk-roster > * {
+  grid-column: span 2;
+}
+
+.pk-roster > :nth-child(6) {
+  grid-column: 2 / span 2;
+}
+
+.pk-roster--four {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: minmax(128px, 320px);
+}
+
+.pk-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 20px;
+  order: 1;
+  font-size: 14px;
+  color: var(--pk-cream-soft);
+}
+
+.pk-status .pk-link,
+.pk-paper .pk-link {
+  color: inherit;
+}
+
+.pk-mode-rail {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.pk-mode-rail > .pk-tab {
+  flex: 1;
+  font-size: 18px;
+}
+
+.pk-chip {
+  min-height: 36px;
+  padding: 4px 10px 5px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3dcae;
+  background: #2b1a0d;
+  box-shadow: 0 0 0 1px #6d4c26;
+  transition: background-color 130ms ease;
+}
+
+.pk-chip:hover:not(:disabled) {
+  background: #3f2715;
+}
+
+.pk-chip--on,
+.pk-chip--on:hover:not(:disabled) {
+  color: var(--pk-cream);
+  background: #4a3119;
+  box-shadow: 0 0 0 2px var(--pk-gold);
+}
+
+.pk-climb {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: 5px;
+}
+
+.pk-climb__floor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  font-family: var(--pk-display);
+  font-size: 17px;
+  color: #cdb48e;
+  background: rgba(255, 224, 170, 0.08);
+}
+
+.pk-climb__floor[data-state='done'] {
+  color: #fff8e2;
+  background: rgba(255, 224, 170, 0.24);
+}
+
+.pk-climb__floor[data-state='current'] {
+  color: var(--pk-cream);
+  background: #4a3119;
+  box-shadow: inset 0 0 0 2px var(--pk-gold);
+}
+
+@media (min-width: 1024px) {
+  .pk-climb {
+    flex-direction: column-reverse;
+    align-items: center;
+    width: 210px;
+    gap: 6px;
+  }
+
+  .pk-climb__floor {
+    flex: 1;
+    width: calc(100% - var(--step, 0) * 14px);
+    max-height: 74px;
+    font-size: 24px;
+  }
+
+  .pk-climb__floor:nth-child(2) { --step: 1; }
+  .pk-climb__floor:nth-child(3) { --step: 2; }
+  .pk-climb__floor:nth-child(4) { --step: 3; }
+  .pk-climb__floor:nth-child(5) { --step: 4; }
+  .pk-climb__floor:nth-child(6) { --step: 5; }
+  .pk-climb__floor:nth-child(n + 7) { --step: 6; }
+}
+
+.pk-orb {
+  position: relative;
+  width: 92px;
+  height: 92px;
+}
+
+.pk-orb::before,
+.pk-orb::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+}
+
+.pk-orb::before {
+  inset: 15%;
+  background: url('/ui/play.webp') center / 146% 146%;
+  animation: pk-swirl 2.4s linear infinite;
+}
+
+.pk-orb::after {
+  inset: 0;
+  background: url('/ui/ring.webp') center / 100% 100%;
+}
+
+.pk-bar__nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+}
+
+.pk-bar__tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .pk-bar {
   z-index: 20;
   display: flex;
@@ -407,9 +675,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px 14px;
-  padding: 19px 24px 8px;
-  background: url('/ui/bar.webp') center top / auto 100% repeat-x;
-  box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.5);
+  padding: 8px 24px;
+  background: #1f1209;
+  border-top: 1px solid rgba(220, 194, 153, 0.22);
 }
 
 .pk-notice {
@@ -623,22 +891,88 @@ body {
   }
 
   .pk-ribbon {
-    font-size: 21px;
-    padding: 5px 30px 9px;
+    font-size: 20px;
+    padding: 5px 24px 9px;
+    white-space: nowrap;
   }
 
   .pk-bar {
-    zoom: 0.8;
-    justify-content: center;
-    padding: 17px 10px 6px;
-  }
-
-  .pk-bar > :first-child {
-    margin-right: auto;
+    padding: 6px 10px;
   }
 
   .pk-tab {
-    padding: 5px 11px 7px;
+    min-height: 44px;
+    padding: 5px 10px 7px;
+  }
+
+  .pk-btn--small,
+  .pk-chip,
+  .pk-link,
+  .pk-status .pk-link {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 639px) {
+  .pk-roster {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 116px;
+    gap: 12px;
+    padding: 8px;
+  }
+
+  .pk-roster--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pk-roster > :nth-child(n) {
+    grid-column: auto;
+  }
+
+  .pk-mode-rail {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .pk-mode-rail > .pk-tab {
+    grid-column: span 4;
+    padding-inline: 4px;
+    font-size: 16px;
+  }
+
+  .pk-mode-rail > :nth-child(-n + 4) {
+    grid-column: span 3;
+  }
+
+  /* Trainer and purse on the first row, places and exit on the second. */
+  .pk-bar__tools {
+    display: contents;
+  }
+
+  .pk-bar__nav {
+    order: 1;
+    flex: 1 1 0;
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .pk-bar {
+    column-gap: 6px;
+  }
+
+  .pk-bar__nav > .pk-tab,
+  .pk-bar .pk-btn--small {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+
+  .pk-bar__nav ~ .pk-bar__tools > :nth-last-child(-n + 2) {
+    order: 2;
+  }
+
+  .pk-status {
+    column-gap: 12px;
+    font-size: 14px;
   }
 }
 
@@ -666,7 +1000,7 @@ body {
 }
 
 .pk-logo {
-  width: min(330px, 72vw);
+  width: min(330px, 52vw);
   filter: brightness(1.12) drop-shadow(0 8px 10px rgba(0, 0, 0, 0.6));
 }
 
@@ -736,8 +1070,7 @@ body {
 
 .pk-step--active {
   color: #fffbe9;
-  background: rgba(242, 193, 78, 0.28);
-  text-shadow: var(--pk-outline);
+  background: rgba(255, 224, 170, 0.16);
 }
 
 .pk-step--upcoming {
@@ -762,8 +1095,8 @@ body {
 }
 
 .pk-step--done .pk-step__num {
-  color: #16300e;
-  background: var(--pk-ready);
+  color: var(--pk-ink);
+  background: var(--pk-cream-soft);
 }
 
 @keyframes pk-step-forward {
@@ -791,7 +1124,7 @@ body {
 
   .pk-step {
     gap: 4px;
-    min-height: 32px;
+    min-height: 40px;
     padding: 3px 7px;
     font-size: 12px;
     white-space: nowrap;

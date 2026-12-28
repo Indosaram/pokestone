@@ -144,8 +144,8 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
 
   return (
     <main data-testid="leaderboard-page" className="pk-stage flex flex-col gap-3 px-4 pb-4 pt-5">
-      <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col pk-wood px-5 pb-5 lg:min-h-0">
-        <h2 className="pk-ribbon -mt-3 self-center">{t('Hall of Fame')}</h2>
+      <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col pk-panel px-5 pb-5 lg:min-h-0">
+        <h2 className="pk-heading self-center">{t('Hall of Fame')}</h2>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div role="tablist" aria-label={t('Leaderboard category')} className="pk-socket flex flex-wrap gap-1 p-1">

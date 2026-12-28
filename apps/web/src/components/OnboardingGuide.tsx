@@ -174,25 +174,25 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
       className="pk-socket pk-guide"
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="pk-title mr-1 text-[16px] text-[#ffdd72]">{t('Starter Guide')}</span>
+        <span className="pk-title mr-1 text-[16px]">{t('Starter Guide')}</span>
         {steps.map((s, idx) => (
           <span
             key={s.id}
             data-testid={`guide-step-${s.id}`}
             data-state={s.done ? 'done' : s.active ? 'active' : 'upcoming'}
-            className={`pk-step !min-h-8 !px-2.5 !py-0.5 !text-[13px] ${
+            className={`pk-step ${
               s.done ? 'pk-step--done !cursor-default' : s.active ? 'pk-step--active' : 'pk-step--upcoming'
             }`}
           >
-            <span className="pk-step__num !h-5 !w-5 !text-[11px]" aria-hidden="true">
+            <span className="pk-step__num" aria-hidden="true">
               {s.done ? <GameIcon name="check" className="h-3 w-3" /> : idx + 1}
             </span>
-            <span>{s.label}</span>
+            <span className={s.active ? '' : 'max-sm:sr-only'}>{s.label}</span>
           </span>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:justify-between">
         {inlineError && (
           <span role="alert" data-testid="guide-error" className="text-[14px] font-semibold text-[#ffb3a4]">
             {inlineError}
@@ -208,7 +208,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
                 matchAudio.playUiSelect();
                 onNavigateToShop();
               }}
-              className="pk-btn pk-btn--small"
+              className="pk-btn pk-btn--stone pk-btn--small"
             >
               {t('Open Welcome Packs ({0})', account.welcome_packs_remaining)}
             </button>
@@ -228,7 +228,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
               data-testid="guide-action-autobuild"
               disabled={isAutoBuilding || !decksLoaded}
               onClick={() => void handleQuickAutoBuild()}
-              className="pk-btn pk-btn--small"
+              className="pk-btn pk-btn--stone pk-btn--small"
             >
               {isAutoBuilding ? t('Building...') : t('Auto-Build First Deck')}
             </button>
@@ -260,7 +260,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
                 onNavigateToPractice();
               }
             }}
-            className="pk-btn pk-btn--small"
+            className="pk-btn pk-btn--stone pk-btn--small"
           >
             {t('Start Practice Match')}
           </button>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { matchAudio } from '../audio/matchAudio';
-import { getAssetsByDexId, moveArtwork, type HeroClass, type PokemonType } from '../assets/manifest';
+import { type HeroClass, type PokemonType } from '../assets/manifest';
+import { CardRowFace } from '../components/CardRow';
 import { CardView } from '../components/CardView';
 import { GameIcon } from '../components/GameIcon';
 import { classTone } from '../components/HeroPortrait';
@@ -884,27 +885,12 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
                 title={t('Click to remove one copy')}
                 className="pk-deck-row shrink-0"
               >
-                {entry.card && (
-                  <img
-                    src={
-                      entry.card.kind === 'Minion'
-                        ? getAssetsByDexId(entry.card.dexId).officialArtworkRegular
-                        : moveArtwork(entry.card.cardId)
-                    }
-                    alt=""
-                    className="absolute right-6 top-1/2 h-[86px] -translate-y-1/2 object-contain [mask-image:linear-gradient(90deg,transparent,#000_55%)]"
-                  />
-                )}
-                <span className="pk-mana-hex relative ml-1 h-[31px] w-[28px] text-[17px]">{entry.card?.cost ?? '?'}</span>
-                <span
-                  className={`pk-title relative min-w-0 flex-1 truncate px-2 text-[16px] ${entry.finish === 'golden' ? '!text-[#ffdd72]' : ''}`}
-                >
-                  {entry.card?.name ?? entry.cardId}
-                </span>
-                {entry.finish === 'golden' && <GameIcon name="star" className="relative mr-1 h-4 w-4 text-[#ffdd72]" />}
-                <span className="pk-gold-text relative flex h-full w-8 shrink-0 items-center justify-center bg-[#1c0f06]/80 text-[17px]">
-                  {entry.count}
-                </span>
+                <CardRowFace
+                  cardId={entry.cardId}
+                  card={entry.card}
+                  count={entry.count}
+                  golden={entry.finish === 'golden'}
+                />
               </button>
             ))
           )}

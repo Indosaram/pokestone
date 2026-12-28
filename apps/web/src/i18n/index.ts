@@ -73,6 +73,7 @@ const SERVER_PATTERNS: Array<[RegExp, string]> = [
   [/^board is full/, '하수인은 7마리까지만 낼 수 있습니다.'],
   [/^invalid target/, '고를 수 없는 대상입니다.'],
   [/^no type effectiveness burst/, '타입 버스트를 모두 썼습니다.'],
+  [/^F(\d+) (Tower \w+|Endless Apex) (\w+)$/, '$1층 $2 $3'],
   [/^illegal action/, '지금은 할 수 없는 행동입니다.'],
   [/^wrong deck size: expected (\d+), got (\d+)$/, '덱은 $1장이어야 합니다 (현재 $2장).'],
   [/^copy limit exceeded/, '같은 카드를 너무 많이 넣었습니다.'],

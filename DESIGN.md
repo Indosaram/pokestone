@@ -8,7 +8,7 @@ Pokestone is a card game on a lounge table in a Pokémon Center. Every screen is
 |---|---|---|
 | Register (4 steps) | Pokémon Center lounge: Welcome → Trainer Select → Nickname → Secret Key | One decision per step |
 | Login | The same lounge, returning-trainer key plaque | Unlock |
-| Play (`hall`) | Deck tray on the left, mode and arena on the right | Round Play button |
+| Play (`hall`) | Mode rail on top, deck tray on the left, launch panel on the right; Tower and Arena take the full width because they bring their own deck | Round Play button |
 | Shop | Packs standing on the counter | Open or buy a pack |
 | Pack opening | Pack and pedestal, then five cards on the table | Flip, tap a card to read it up close, then claim |
 | Collection (`decks`) | An open book with class bookmarks, deck list on the right | Save deck |
@@ -17,11 +17,14 @@ Pokestone is a card game on a lounge table in a Pokémon Center. Every screen is
 
 ## 2. Materials
 
-Four materials, defined once in `apps/web/src/theme.css` and drawn with the painted pieces in `apps/web/public/ui`. Nothing else is used as a surface.
+One bright thing per screen: the gold button or the round Play button. Everything around it stays flat, dark and unlit.
+
+Materials are defined once in `apps/web/src/theme.css` and drawn with the painted pieces in `apps/web/public/ui`. Nothing else is used as a surface.
 
 - **Pokémon Center Lounge** (`.pk-hall`): hand-painted Pokémon Center lounge background (`/scenes/hall.webp`) with crimson arches, glowing healing alcoves, and soft edge vignette so foreground controls hold strong contrast.
-- **Wood** (`.pk-wood`): dark walnut with a forged metal rim. Holds controls and lists.
-- **Paper** (`.pk-paper`): only for things that are paper: card text, book pages, the key scroll.
+- **Panel** (`.pk-panel`): flat dark surface with a hairline edge. Holds controls and lists in the lounge, shop and rankings. `.pk-note` is the slightly lighter area inside it.
+- **Wood** (`.pk-wood`): dark walnut with a forged metal rim. Collection, match and pack opening only.
+- **Paper** (`.pk-paper`): only for things that are paper: card text and book pages.
 - **Metal** (`.pk-metal`): gold rims, sockets, medallions.
 
 ## 3. Colour roles
@@ -46,19 +49,23 @@ Four materials, defined once in `apps/web/src/theme.css` and drawn with the pain
 
 ## 5. Components
 
-- `.pk-btn`: carved gold button. One per screen region. `.pk-btn--stone` is the quiet variant.
+- `.pk-btn`: carved gold button. One per screen. `.pk-btn--stone` is the secondary action; in the lounge it is a hairline outline.
 - `.pk-play`: large round Play medallion.
-- `.pk-ribbon`: screen or section title.
+- `.pk-heading`: plain screen title. `.pk-ribbon` is kept for the match and pack opening.
 - `.pk-bar`: bottom bar with navigation, gold and trainer.
 - `.pk-stepper`: four-step onboarding progress rail inside `.pk-socket`; completed steps allow jumping back.
 - `.pk-guide`: compact non-blocking in-game starter guide strip above `.pk-stage` guiding new trainers through Welcome Packs → Auto-Build Deck → First Practice Match, hidden once completed or skipped.
+- `.pk-mode-rail`: the seven match modes in one row; four over three on a phone.
+- `.pk-roster`: nine trainers, five over four, tall enough to keep every face whole.
+- `.pk-climb`: the Battle Tower floors, stacked as a tower on wide screens.
+- `CardRowList`: read-only deck list in plain text: cost, name, copies; `detailed` adds stats and rules text where the player picks between cards.
 - `CardView`, `MinionToken`, `HeroMedallion`: game pieces, the same art and frame everywhere.
 
-Layout: full-viewport cover (`.pk-hall`, `100dvh`, fixed header + scrolling `.pk-stage` body + fixed footer); the bottom bar is fixed in flow; only lists inside a place scroll. Each onboarding step centers a single bounded focal group inside `.pk-stage`. On a phone held sideways the bar shrinks and a whole pack opening fits above it.
+Layout: full-viewport cover (`.pk-hall`, `100dvh`, fixed header + scrolling `.pk-stage` body + fixed footer); the bottom bar is fixed in flow; only lists inside a place scroll. Each onboarding step centers a single bounded focal group inside `.pk-stage`. On a phone the main action of a screen comes before supporting lists, a room or queue wait moves to the top, and controls are at least 40px tall. On a phone held sideways the bar shrinks and a whole pack opening fits above it.
 
 ## 6. States and motion
 
-- Selected is a gold glow and lift. Disabled is grey stone. Playable is the green glow.
+- A selected tile has a gold outline, a selected tab a pale fill; neither glows. Disabled is grey stone. Playable is the green glow.
 - Focus uses a visible light ring on every control.
 - Motion answers an action, marks something as playable, or is quiet ambience (healing-light motes, arena weather).
 - `prefers-reduced-motion` stops looping motion and shows match updates at once, without effects.

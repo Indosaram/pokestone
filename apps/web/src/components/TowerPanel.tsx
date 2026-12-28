@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { assetManifest } from '../assets/manifest';
+import { CardRowList } from './CardRow';
 import { HeroPortrait, classTone } from './HeroPortrait';
 import { STARTER_CLASS_OPTIONS, getStarterClassOption } from '../state/authStore';
 import { getCatalogCard } from '../state/collectionApi';
 import type { DailyTowerLeaderboardResponse, TowerStatusResponse } from '../state/metaApi';
 import { matchAudio } from '../audio/matchAudio';
-import { t } from '../i18n';
+import { serverText, t } from '../i18n';
 
 export interface TowerPanelProps {
   status: TowerStatusResponse | null;
@@ -46,7 +47,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
 
   if (isLoading && !status) {
     return (
-      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#f3dcae]">
+      <div className="m-auto py-12 text-center text-[19px] font-semibold text-[#dcc299]">
         {t('Opening Battle Tower gates...')}
       </div>
     );
@@ -59,14 +60,17 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
   if (!activeRun) {
     return (
       <div data-testid="tower-panel-start" className="flex h-full flex-col gap-3">
-        <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[15px] font-semibold text-[#f3dcae]">
+        <div className="pk-socket flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[14px] font-semibold text-[#dcc299]">
           <span>{t('Free Roguelike Climb · No cards required · 7 Floors + Endless 8+')}</span>
           <span className="font-[family-name:var(--pk-display)] text-[#f2c14e]">
             {t('Best Floor: F{0} · Clears: {1}', status?.best_floor ?? 0, status?.total_clears ?? 0)}
+            {(status?.endless_best_floor ?? 0) > 0
+              ? ` · ${t('Endless Record: F{0}', status?.endless_best_floor ?? 0)}`
+              : ''}
           </span>
         </div>
 
-        <div className="pk-scroll grid flex-1 grid-cols-3 gap-2.5">
+        <div className="pk-scroll pk-roster flex-1">
           {STARTER_CLASS_OPTIONS.map((opt) => (
             <button
               key={opt.slug}
@@ -77,7 +81,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                 matchAudio.playUiSelect();
                 setSelectedClass(opt.slug);
               }}
-              className="pk-tile h-[126px]"
+              className="pk-tile"
               style={classTone(opt)}
             >
               <img
@@ -90,16 +94,16 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
           ))}
         </div>
 
-        <div className="pk-paper flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="pk-note flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3 max-sm:order-first">
           <div>
             <h3 className="font-[family-name:var(--pk-display)] text-[20px]">
               {t('Battle Tower Expedition')}
             </h3>
-            <p className="text-[14px] font-semibold text-[#4d2c10]">
+            <p className="text-[14px] font-semibold text-[#dcc299]">
               {t('Start with 12 cards. Draft 3-card packs, Held-Item Relics & Campfire Trim/Forge!')}
             </p>
             {status?.daily_key_today && (
-              <p className="mt-0.5 text-[13px] font-bold text-[#7c4d0f]">
+              <p className="mt-0.5 text-[13px] font-bold text-[#dcc299]">
                 {t(
                   'Daily Seed ({0}): Best F{1}',
                   status.daily_key_today,
@@ -150,11 +154,11 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
   if (activeRun.status === 'awaiting_endless_choice') {
     return (
       <div data-testid="tower-endless-choice" className="flex h-full flex-col justify-center gap-4 px-2">
-        <div className="pk-paper flex flex-col items-center gap-3 px-6 py-6 text-center">
-          <h3 className="font-[family-name:var(--pk-display)] text-[30px] text-[#7a4b14]">
+        <div className="pk-note flex flex-col items-center gap-3 px-6 py-6 text-center">
+          <h3 className="font-[family-name:var(--pk-display)] text-[30px] text-[#fff1cf]">
             {t('Tower Floor 7 Conquered!')}
           </h3>
-          <p className="max-w-[500px] text-[17px] font-semibold text-[#3f240e]">
+          <p className="max-w-[500px] text-[17px] font-semibold text-[#dcc299]">
             {t('You defeated the Tower Tycoon! Claim your Victory rewards now, or push into Endless Mode (Floor 8+) for scaling bosses and higher records.')}
           </p>
           <div className="mt-2 flex flex-wrap justify-center gap-3">
@@ -203,7 +207,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
           <span className="pk-title text-[20px]">
             {t('Floor {0} Cleared — Draft Your Rewards', draft.cleared_floor)}
           </span>
-          <span className="text-[15px] font-semibold text-[#f3dcae]">
+          <span className="text-[15px] font-semibold text-[#dcc299]">
             {t('Deck: {0} cards', activeRun.deck.length)}
           </span>
         </div>
@@ -221,26 +225,16 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                   matchAudio.playUiSelect();
                   setPickedBucket(idx);
                 }}
-                className={`pk-paper flex flex-col gap-1.5 px-3 py-2.5 text-left transition-all ${
+                className={`pk-note flex flex-col gap-2 px-3 pb-3 pt-2.5 text-left transition-all ${
                   pickedBucket === idx
-                    ? 'ring-4 ring-[#f2c14e] -translate-y-0.5'
+                    ? 'ring-2 ring-[#f2c14e]'
                     : 'opacity-85 hover:opacity-100'
                 }`}
               >
-                <span className="font-[family-name:var(--pk-display)] text-[17px] text-[#6d3d0c]">
+                <span className="font-[family-name:var(--pk-display)] text-[17px] text-[#fff1cf]">
                   {t(bucket.title)}
                 </span>
-                <ul className="flex flex-col gap-0.5 text-[14px] font-bold text-[#2a170a]">
-                  {bucket.cards.map((cid, cidx) => {
-                    const card = getCatalogCard(cid);
-                    return (
-                      <li key={`${cid}-${cidx}`} className="flex justify-between gap-2">
-                        <span className="truncate">{card?.name ?? cid}</span>
-                        <span className="shrink-0 text-[#2363a6]">{card?.cost ?? 0}M</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <CardRowList cardIds={bucket.cards} />
               </button>
             ))}
           </div>
@@ -262,9 +256,9 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                       matchAudio.playUiSelect();
                       setPickedRelic(idx);
                     }}
-                    className={`pk-paper flex items-start gap-2.5 px-3 py-2.5 text-left transition-all ${
+                    className={`pk-note flex items-start gap-2.5 px-3 py-2.5 text-left transition-all ${
                       pickedRelic === idx
-                        ? 'ring-4 ring-[#7ae054] -translate-y-0.5'
+                        ? 'ring-2 ring-[#f2c14e]'
                         : 'opacity-85 hover:opacity-100'
                     }`}
                   >
@@ -272,10 +266,10 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                       <img src={itemIcon} alt="" className="h-9 w-9 shrink-0 object-contain" />
                     )}
                     <div>
-                      <div className="font-[family-name:var(--pk-display)] text-[16px] text-[#5e3107]">
+                      <div className="font-[family-name:var(--pk-display)] text-[16px] text-[#fff1cf]">
                         {t(relic.name)}
                       </div>
-                      <p className="text-[13px] font-semibold leading-snug text-[#3d210a]">
+                      <p className="text-[13px] font-semibold leading-snug text-[#dcc299]">
                         {t(relic.description)}
                       </p>
                     </div>
@@ -301,7 +295,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                   matchAudio.playUiClick();
                   setCampAction('none');
                 }}
-                className="pk-tab !min-h-7 !px-2.5 !py-0.5 text-[13px]"
+                className="pk-tab"
               >
                 {t('Skip')}
               </button>
@@ -314,7 +308,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                   matchAudio.playUiSelect();
                   setCampAction('trim');
                 }}
-                className="pk-tab !min-h-7 !px-2.5 !py-0.5 text-[13px] disabled:opacity-45"
+                className="pk-tab disabled:opacity-45"
               >
                 {t('Trim 1 Card')}
               </button>
@@ -328,7 +322,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                   const firstNonShiny = activeRun.deck.findIndex((_, i) => !shinySet.has(i));
                   if (firstNonShiny >= 0) setCampCardIndex(firstNonShiny);
                 }}
-                className="pk-tab !min-h-7 !px-2.5 !py-0.5 text-[13px]"
+                className="pk-tab"
               >
                 {t('Shiny Forge (+1/+1)')}
               </button>
@@ -336,7 +330,7 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
           </div>
 
           {campAction !== 'none' && (
-            <div className="flex flex-wrap gap-1.5 max-h-[96px] overflow-y-auto pt-1">
+            <div className="flex flex-wrap gap-1.5 pt-1">
               {activeRun.deck.map((cid, idx) => {
                 const card = getCatalogCard(cid);
                 const isShiny = shinySet.has(idx);
@@ -353,16 +347,17 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                       matchAudio.playUiClick();
                       setCampCardIndex(idx);
                     }}
-                    className={`rounded px-2 py-0.5 text-[13px] font-bold transition-all ${
+                    className={`pk-chip inline-flex items-center ${
                       selected
-                        ? 'bg-[#f2c14e] text-[#2a170a] ring-2 ring-[#fff8e2]'
+                        ? 'pk-chip--on'
                         : isShiny
-                          ? 'bg-[#5c4314] text-[#ffe899]'
-                          : 'bg-[#2b1a0d] text-[#f3dcae] hover:bg-[#3f2715]'
+                          ? '!text-[#ffe899]'
+                          : ''
                     } disabled:opacity-45`}
                   >
                     {isShiny ? '[★] ' : ''}
-                    {card?.name ?? cid} ({card?.cost ?? 0}M)
+                    <span className="mr-1.5 text-[#9cc9f5]">{card?.cost ?? 0}</span>
+                    {card?.name ?? cid}
                   </button>
                 );
               })}
@@ -435,72 +430,74 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
         </button>
       </div>
 
-      {/* Floor progress beads */}
-      <div className="flex items-center justify-center gap-1.5">
-        {[1, 2, 3, 4, 5, 6, 7].map((f) => {
-          const done = activeRun.highest_floor_cleared >= f;
-          const current = activeRun.floor === f;
-          return (
-            <span
-              key={f}
-              className={`flex h-8 w-8 items-center justify-center rounded-full font-[family-name:var(--pk-display)] text-[15px] shadow-[0_0_0_2px_#1f1005] ${
-                done
-                  ? 'bg-[#5ab83b] text-[#fff8e2]'
-                  : current
-                    ? 'bg-[#f2c14e] text-[#2a170a]'
-                    : 'bg-[#3e2918] text-[#a78d6a]'
-              }`}
-            >
-              {f}
-            </span>
-          );
-        })}
-        {activeRun.endless_mode && (
-          <span className="rounded-full bg-[#c5301f] px-3 py-1 font-[family-name:var(--pk-display)] text-[15px] text-[#fff8e2] shadow-[0_0_0_2px_#1f1005]">
-            ∞ F{activeRun.floor}
-          </span>
-        )}
-      </div>
-
-      {/* Active Held-Item Relics */}
-      <div className="pk-socket flex flex-wrap items-center gap-2 px-3 py-2">
-        <span className="text-[14px] font-bold text-[#dcc299]">{t('Held Items')}:</span>
-        {activeRun.relics.length === 0 ? (
-          <span className="text-[14px] text-[#bba07c]">
-            {t('Clear Floor 1 to draft your first Held-Item Relic.')}
-          </span>
-        ) : (
-          activeRun.relics.map((rid, idx) => {
-            const def = relicMap.get(rid);
-            const icon = def ? assetManifest.items[def.item_key]?.iconUrl : undefined;
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+        <ol className="pk-climb" aria-label={t('Tower Floors')}>
+          {[1, 2, 3, 4, 5, 6, 7].map((f) => {
+            const done = activeRun.highest_floor_cleared >= f;
+            const current = activeRun.floor === f;
             return (
-              <span
-                key={`${rid}-${idx}`}
-                title={def ? t(def.description) : rid}
-                className="inline-flex items-center gap-1 rounded bg-[#2b1a0d] px-2 py-0.5 text-[14px] font-semibold text-[#ffe8b3] shadow-[0_0_0_1px_#6d4c26]"
+              <li
+                key={f}
+                aria-current={current ? 'step' : undefined}
+                data-state={done ? 'done' : current ? 'current' : 'ahead'}
+                className="pk-climb__floor"
               >
-                {icon && <img src={icon} alt="" className="h-5 w-5 object-contain" />}
-                {def ? t(def.name) : rid}
-              </span>
+                {f}
+              </li>
             );
-          })
-        )}
+          })}
+          {activeRun.endless_mode && (
+            <li data-state="current" aria-current="step" className="pk-climb__floor">
+              ∞ {activeRun.floor}
+            </li>
+          )}
+        </ol>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          <div className="pk-socket flex flex-wrap items-center gap-2 px-3 py-2">
+            <span className="text-[14px] font-bold text-[#dcc299]">{t('Held Items')}:</span>
+            {activeRun.relics.length === 0 ? (
+              <span className="text-[14px] text-[#dcc299]">
+                {t('Clear Floor 1 to draft your first Held-Item Relic.')}
+              </span>
+            ) : (
+              activeRun.relics.map((rid, idx) => {
+                const def = relicMap.get(rid);
+                const icon = def ? assetManifest.items[def.item_key]?.iconUrl : undefined;
+                return (
+                  <span
+                    key={`${rid}-${idx}`}
+                    title={def ? t(def.description) : rid}
+                    className="inline-flex items-center gap-1 rounded bg-[#2b1a0d] px-2 py-0.5 text-[14px] font-semibold text-[#ffe8b3] shadow-[0_0_0_1px_#6d4c26]"
+                  >
+                    {icon && <img src={icon} alt="" className="h-5 w-5 object-contain" />}
+                    {def ? t(def.name) : rid}
+                  </span>
+                );
+              })
+            )}
+          </div>
+          <div className="pk-socket pk-scroll flex-1 px-4 pb-4 pt-3">
+            <h3 className="pk-title mb-2.5 text-[18px]">{t('Your Run Deck')}</h3>
+            <CardRowList cardIds={activeRun.deck} className="sm:grid-cols-2 lg:grid-cols-3" />
+          </div>
+        </div>
       </div>
 
       {/* Next Opponent Card + Launch */}
-      <div className="pk-paper mt-auto flex flex-col items-center justify-between gap-3 px-5 py-4 sm:flex-row">
+      <div className="pk-note flex flex-col items-center justify-between gap-3 px-5 py-4 max-sm:order-first sm:flex-row">
         <div className="flex items-center gap-3">
           {nextOppHero && (
             <HeroPortrait option={nextOppHero} className="h-16 w-16 shrink-0 !border-[5px]" />
           )}
           <div>
-            <div className="text-[13px] font-bold uppercase tracking-wider text-[#7c4d0f]">
+            <div className="text-[13px] font-bold uppercase tracking-wider text-[#dcc299]">
               {t('Next Challenger')}
             </div>
             <h3 className="font-[family-name:var(--pk-display)] text-[22px] leading-tight">
-              {activeRun.next_opponent_name}
+              {serverText(activeRun.next_opponent_name)}
             </h3>
-            <p className="text-[15px] font-bold text-[#9a2a1c]">
+            <p className="text-[15px] font-bold text-[#ff9d8c]">
               {t('{0} HP · {1}', activeRun.next_opponent_hp, nextOppHero?.displayLabel ?? activeRun.next_opponent_class)}
             </p>
           </div>

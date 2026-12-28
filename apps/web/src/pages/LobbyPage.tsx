@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { assetManifest } from '../assets/manifest';
 import { matchAudio } from '../audio/matchAudio';
 import { ArenaPanel } from '../components/ArenaPanel';
-import { HeroPortrait, HeroPowerPreview, classTone } from '../components/HeroPortrait';
+import { CardRowList } from '../components/CardRow';
+import { HeroPowerPreview, classTone } from '../components/HeroPortrait';
 import { LeaguePanel } from '../components/LeaguePanel';
 import { PartnerResultSpotlight } from '../components/PartnerCompanion';
 import { TowerPanel } from '../components/TowerPanel';
@@ -69,6 +70,10 @@ const ROOM_MUTATOR_OPTIONS: Array<{ id: string; label: string }> = [
   { id: 'choice_band_brawl', label: 'Choice Band +2' },
   { id: 'master_ball_chaos', label: 'Master Ball Chaos' },
 ];
+
+function activityLabel(activity: string): string {
+  return t(activity === 'busy' ? 'Busy' : activity === 'active' ? 'Active' : 'Quiet');
+}
 
 export const LobbyPage: React.FC<LobbyPageProps> = ({
   onNavigateToShop,
@@ -173,6 +178,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   );
 
   const isConnected = matchState.connectionStatus === 'authenticated';
+  // The first presence read runs before this client's socket is counted.
+  useEffect(() => {
+    if (!isConnected || !sessionToken) return;
+    void fetchLobbyPresence(sessionToken, fetchImpl)
+      .then(setPresence)
+      .catch(() => null);
+  }, [isConnected, sessionToken, fetchImpl]);
+
   const isBusyWaiting =
     matchState.lobbyStatus.kind === 'room_waiting' ||
     matchState.lobbyStatus.kind === 'queueing';
@@ -452,15 +465,19 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     { id: 'ai', label: t('Practice') },
   ];
 
+  // Tower and Arena bring their own deck, and nothing launches without one, so the launch panel stays away.
+  const usesOwnDeck = mode !== 'tower' && mode !== 'arena';
+  const showSidePanel = isBusyWaiting || (usesOwnDeck && (isLoadingDecks || validDecks.length > 0));
+
   const unclaimedSeason = rankedStatus?.season_history?.find((s) => !s.reward_claimed) ?? null;
 
   return (
     <main data-testid="lobby-page" className="pk-stage flex flex-col gap-2.5 px-4 pb-4 pt-3">
-      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[16px] font-semibold text-[#ffe6b4] [text-shadow:0_2px_3px_#000]">
+      <div className="pk-status">
         <span data-testid="lobby-connection-status" className="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
-            className={`h-3 w-3 rounded-full shadow-[0_0_0_2px_#1f1005] ${isConnected ? 'bg-[#7ae054]' : 'bg-[#f0a030]'}`}
+            className={`h-2 w-2 rounded-full ${isConnected ? 'bg-[#7ae054]' : 'bg-[#f0a030]'}`}
           />
           {connectionBadge.label}
         </span>
@@ -468,15 +485,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           <span data-testid="lobby-presence-badge">
             {presence.ranked_queue_activity
               ? t(
-                  'Online: {0} · Ranked Queue: {1}',
+                  'Online: {0} · Ranked Activity: {1}',
                   presence.online_trainers,
-                  t(
-                    presence.ranked_queue_activity === 'busy'
-                      ? 'Busy'
-                      : presence.ranked_queue_activity === 'active'
-                        ? 'Active'
-                        : 'Quiet',
-                  ),
+                  activityLabel(presence.ranked_queue_activity),
                 )
               : t(
                   'Online: {0} · Ranked Queue: {1}',
@@ -485,33 +496,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 )}
           </span>
         )}
-        {leagueStatus && (
-          <button
-            type="button"
-            onClick={() => {
-              matchAudio.playUiSelect();
-              setMode('league');
-            }}
-            className="pk-link"
-          >
-            {t('Badges: {0}/8', leagueStatus.normal_badges)}
-          </button>
+        {welcomePacksRemaining > 0 && (
+          <span data-testid="hall-welcome-packs">{t('Welcome Packs: {0}', welcomePacksRemaining)}</span>
         )}
-        {towerStatus && (
-          <button
-            type="button"
-            onClick={() => {
-              matchAudio.playUiSelect();
-              setMode('tower');
-            }}
-            className="pk-link"
-          >
-            {towerStatus.active_run
-              ? t('Tower: F{0}', towerStatus.active_run.floor)
-              : t('Tower Best: F{0}', towerStatus.best_floor)}
-          </button>
-        )}
-        <span data-testid="hall-welcome-packs">{t('Welcome Packs: {0}', welcomePacksRemaining)}</span>
         {!isConnected && sessionToken && matchState.connectionStatus !== 'connecting' && (
           <button
             type="button"
@@ -533,6 +520,25 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           }}
           className="pk-link"
         >{t('Refresh Decks')}</button>
+      </div>
+
+      <div role="tablist" aria-label={t('Match mode selector')} className="pk-socket pk-mode-rail">
+        {modes.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === m.id}
+            data-testid={`lobby-mode-${m.id}`}
+            onClick={() => {
+              if (mode !== m.id) matchAudio.playUiSelect();
+              setMode(m.id);
+            }}
+            className="pk-tab"
+          >
+            {m.label}
+          </button>
+        ))}
       </div>
 
       {metaNotice && (
@@ -601,9 +607,15 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         </div>
       )}
 
-      <div className="mx-auto grid w-full max-w-[1320px] flex-1 grid-cols-1 gap-5 pt-2 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_390px]">
-        <div className="pk-wood flex flex-col items-center px-4 pb-4 lg:min-h-0">
-          <h2 className="pk-ribbon -mt-3 shrink-0">
+      <div className={`mx-auto grid w-full max-w-[1320px] flex-1 grid-cols-1 gap-5 pt-2 lg:min-h-0 ${
+          showSidePanel ? 'lg:grid-cols-[minmax(0,1fr)_390px]' : ''
+        }`}>
+        <div className="pk-panel flex flex-col items-center px-4 pb-4 lg:min-h-0">
+          <h2
+            className={`pk-heading shrink-0 ${
+              usesOwnDeck && !isLoadingDecks && validDecks.length === 0 ? 'sr-only' : ''
+            }`}
+          >
             {mode === 'league'
               ? t('Pokemon League')
               : mode === 'tower'
@@ -648,6 +660,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 isLoading={isLoadingMeta}
                 isBusy={isArenaBusy}
                 isConnected={isConnected}
+                queueActivity={presence?.arena_queue_activity ? activityLabel(presence.arena_queue_activity) : null}
                 onStartRun={(slug) => void handleStartArenaRun(slug)}
                 onPickDraft={(runId, optIdx) => void handlePickArenaDraft(runId, optIdx)}
                 onQueueArenaPvp={handleQueueArenaPvp}
@@ -659,36 +672,36 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             <section
               aria-label={t('Choose a 30-card League deck')}
               data-testid="lobby-deck-selector"
-              className="pk-scroll flex w-full flex-1 flex-col px-4 py-4"
+              className="pk-scroll flex w-full flex-1 flex-col gap-6 px-2 py-4 sm:px-7 sm:py-6"
             >
                 {isLoadingDecks ? (
                   <p className="m-auto text-[19px] font-semibold">{t('Unpacking your deckboxes...')}</p>
                 ) : validDecks.length === 0 ? (
                   <div
                     data-testid="lobby-no-decks-cta"
-                    className="m-auto flex max-w-[560px] flex-col items-center gap-4 text-center sm:flex-row sm:text-left"
+                    className="m-auto flex max-w-[720px] flex-col items-center gap-4 text-center sm:flex-row sm:gap-9 sm:text-left"
                   >
-                    <img src="/scenes/pack.webp" alt="" className="h-[190px] shrink-0 drop-shadow-[0_12px_12px_rgba(0,0,0,0.6)]" />
+                    <img src="/scenes/pack.webp" alt="" className="h-[110px] shrink-0 sm:h-[300px] drop-shadow-[0_12px_12px_rgba(0,0,0,0.6)]" />
                     <div className="flex flex-col items-center gap-3 sm:items-start">
-                      <p className="pk-title text-[25px] leading-tight">{t('No 30-Card Deck Yet')}</p>
-                      <p className="text-[18px] font-semibold leading-snug text-[#f3dcae]">
+                      <p className="pk-title text-[25px] leading-tight sm:text-[34px]">{t('No 30-Card Deck Yet')}</p>
+                      <p className="text-[18px] font-semibold leading-snug text-[#dcc299]">
                         {welcomePacksRemaining > 0
                           ? t('Open your {0} free Welcome Packs, then build your first deck from the cards.', welcomePacksRemaining)
                           : t('Build a 30-card deck in your Collection to start dueling.')}
                       </p>
-                      <button
-                        type="button"
-                        data-testid="lobby-cta-shop"
-                        onClick={() => {
-                          matchAudio.playUiSelect();
-                          onNavigateToShop();
-                        }}
-                        className="pk-btn text-[19px]"
-                      >
-                        {welcomePacksRemaining > 0
-                          ? t('Open Welcome Packs ({0})', welcomePacksRemaining)
-                          : t('Visit the Shop')}
-                      </button>
+                      {welcomePacksRemaining > 0 && (
+                        <button
+                          type="button"
+                          data-testid="lobby-cta-shop"
+                          onClick={() => {
+                            matchAudio.playUiSelect();
+                            onNavigateToShop();
+                          }}
+                          className="pk-btn text-[19px]"
+                        >
+                          {t('Open Welcome Packs ({0})', welcomePacksRemaining)}
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid="lobby-cta-deckbuilder"
@@ -696,12 +709,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                           matchAudio.playUiSelect();
                           onNavigateToDeckBuilder();
                         }}
-                        className="pk-link text-[17px] font-semibold"
+                        className={
+                          welcomePacksRemaining > 0 ? 'pk-link text-[17px] font-semibold' : 'pk-btn text-[19px]'
+                        }
                       >{t('Build a deck in your Collection')}</button>
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                  <div className="grid grid-cols-3 gap-3 sm:gap-5 xl:grid-cols-4">
                     {validDecks.map((deck) => {
                       const option = getStarterClassOption(deck.hero_class);
                       return (
@@ -714,7 +729,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                             matchAudio.playUiSelect();
                             setSelectedDeckId(deck.id);
                           }}
-                          className="pk-tile h-[168px]"
+                          className="pk-tile h-[128px] sm:h-[188px]"
                           style={option ? classTone(option) : undefined}
                         >
                           {option && (
@@ -734,55 +749,38 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                         matchAudio.playUiSelect();
                         onNavigateToDeckBuilder();
                       }}
-                      className="pk-socket h-[168px] cursor-pointer px-3 font-[family-name:var(--pk-display)] text-[18px] text-[#dcc299] hover:text-[#fff8e2]"
+                      className="pk-note h-[128px] sm:h-[188px] cursor-pointer px-3 font-[family-name:var(--pk-display)] text-[18px] text-[#dcc299] hover:text-[#fff8e2]"
                     >{t('+ New Deck')}</button>
+                  </div>
+                )}
+                {selectedDeck && !isLoadingDecks && (
+                  <div data-testid="lobby-deck-preview" className="pk-socket mt-auto px-4 pb-4 pt-3 max-sm:hidden">
+                    <div className="mb-2.5 flex items-center gap-4">
+                      {selectedHero && (
+                        <HeroPowerPreview
+                          heroClass={selectedHero.heroClass}
+                          size="sm"
+                          testId="lobby-hero-power-coin"
+                        />
+                      )}
+                      <h3 className="pk-title min-w-0 truncate text-[22px]">{selectedDeck.name}</h3>
+                    </div>
+                    <CardRowList
+                      cardIds={selectedDeck.cards.map((c) => c.card_id)}
+                      className="grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                    />
                   </div>
                 )}
             </section>
           )}
         </div>
 
-        <section className="pk-wood flex flex-col items-center gap-3 px-5 pb-6 pt-5 lg:min-h-0 lg:overflow-y-auto">
-          <div role="tablist" aria-label={t('Match mode selector')} className="pk-socket flex w-full shrink-0 flex-wrap justify-center gap-1 p-1">
-            {modes.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="tab"
-                aria-selected={mode === m.id}
-                data-testid={`lobby-mode-${m.id}`}
-                onClick={() => {
-                  if (mode !== m.id) matchAudio.playUiSelect();
-                  setMode(m.id);
-                }}
-                className="pk-tab !min-h-8 flex-1 basis-[28%] !px-2 !py-1 text-[14px]"
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex shrink-0 flex-col items-center">
-            {selectedHero ? (
-              <>
-                <div className="flex items-center justify-center gap-3">
-                  <HeroPortrait option={selectedHero} className="h-[112px] w-[112px] !border-[7px]" />
-                  <HeroPowerPreview
-                    heroClass={selectedHero.heroClass}
-                    size="sm"
-                    tipPlacement="below"
-                    testId="lobby-hero-power-coin"
-                  />
-                </div>
-                <span className="pk-title relative mt-5 max-w-[300px] truncate text-[21px]">{selectedDeck?.name}</span>
-              </>
-            ) : (
-              <span className="pk-medallion flex h-[150px] w-[150px] items-center justify-center !border-[7px] [--tone-light:#7a6a58] [--tone:#3f3226]">
-                <span className="pk-title text-[60px] opacity-60">?</span>
-              </span>
-            )}
-          </div>
-
+        {showSidePanel && (
+        <section
+          className={`pk-panel flex flex-col items-center gap-3 px-5 pb-6 pt-5 lg:min-h-0 lg:overflow-y-auto ${
+            isBusyWaiting ? 'max-lg:order-first' : ''
+          }`}
+        >
           {matchState.lobbyStatus.kind === 'room_waiting' ? (
             <div data-testid="lobby-room-waiting" className="my-auto flex flex-col items-center gap-3 text-center">
               <PartnerResultSpotlight
@@ -790,13 +788,13 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 shiny={resolveAccountPartner(auth.account).shiny}
                 mood="curious"
                 caption={t('Ready to battle!')}
-                size={76}
+                size={128}
                 testId="lobby-partner-waiting"
               />
               <p className="text-[18px] font-semibold">{t('Waiting for your friend. Share this code:')}</p>
               <span
                 data-testid="lobby-room-code"
-                className="pk-paper px-6 py-2 font-[family-name:var(--pk-display)] text-[38px] tracking-[0.14em]"
+                className="pk-note px-6 py-2 font-[family-name:var(--pk-display)] text-[38px] tracking-[0.14em]"
               >
                 {matchState.lobbyStatus.roomCode}
               </span>
@@ -846,7 +844,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 shiny={resolveAccountPartner(auth.account).shiny}
                 mood="excited"
                 caption={t('Looking for a rival!')}
-                size={80}
+                size={128}
                 testId="lobby-partner-queueing"
               />
               <p className="pk-title text-[23px] leading-tight">{t('Finding a worthy opponent...')}</p>
@@ -862,7 +860,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               >{t('Cancel')}</button>
             </div>
           ) : mode === 'league' ? (
-            <div className="my-auto flex w-full flex-col gap-3">
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-3">
+              <p className="text-center text-[15px] font-semibold text-[#dcc299]">
+                {t('Pick any Gym Leader on the left to earn Badges & free Class Packs. Collect all 8 to face Champion Red!')}
+              </p>
               <div className="pk-socket flex flex-col gap-2 px-3 py-2.5">
                 <span className="pk-title text-center text-[17px]">{t('Your Challenge Deck')}</span>
                 {validDecks.length === 0 ? (
@@ -894,9 +895,15 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   </select>
                 )}
               </div>
+              {selectedDeck && (
+                <CardRowList
+                  cardIds={selectedDeck.cards.map((c) => c.card_id)}
+                  className="pk-scroll min-h-0 flex-1 content-start p-0.5 max-lg:hidden"
+                />
+              )}
               {leagueStatus && leagueStatus.hall_of_fame.length > 0 && (
-                <div className="pk-paper px-3 py-2.5 text-[14px]">
-                  <h4 className="font-[family-name:var(--pk-display)] text-[17px] text-[#6d3d0c]">
+                <div className="pk-note px-3 py-2.5 text-[14px]">
+                  <h4 className="font-[family-name:var(--pk-display)] text-[17px] text-[#fff1cf]">
                     {t('Hall of Fame')} ({leagueStatus.hall_of_fame.length})
                   </h4>
                   <ul className="mt-1 flex flex-col gap-1 font-semibold">
@@ -906,79 +913,24 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                           {entry.difficulty === 'elite' ? `[${t('Elite')}] ` : ''}
                           {entry.deck_name}
                         </span>
-                        <span className="shrink-0 text-[#7c4d0f]">{entry.turns}T</span>
+                        <span className="shrink-0 text-[#dcc299]">{entry.turns}T</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-              <p className="text-center text-[15px] font-semibold text-[#f3dcae]">
-                {t('Pick any Gym Leader on the left to earn Badges & free Class Packs. Collect all 8 to face Champion Red!')}
-              </p>
-            </div>
-          ) : mode === 'tower' ? (
-            <div className="my-auto flex w-full flex-col gap-3 text-center">
-              <div className="pk-paper flex flex-col gap-1.5 px-4 py-3 text-left text-[15px] font-semibold">
-                <h4 className="font-[family-name:var(--pk-display)] text-[19px] text-[#6d3d0c]">
-                  {t('Tower Records')}
-                </h4>
-                <p>{t('Best Floor: F{0}', towerStatus?.best_floor ?? 0)}</p>
-                <p>{t('7-Floor Clears: {0}', towerStatus?.total_clears ?? 0)}</p>
-                <p>{t('Endless Record: F{0}', towerStatus?.endless_best_floor ?? 0)}</p>
-                {towerStatus?.daily_key_today && (
-                  <p className="text-[#7c4d0f]">
-                    {t(
-                      'Daily Seed ({0}): Best F{1}',
-                      towerStatus.daily_key_today,
-                      towerStatus.daily_best_floor_today ?? 0,
-                    )}
-                  </p>
-                )}
-              </div>
-              <p className="text-[15px] font-semibold text-[#f3dcae]">
-                {t('Infinite free roguelike mode. Draft 3-card bundles, Held-Item Relics & Campfire Trim/Forge!')}
-              </p>
-            </div>
-          ) : mode === 'arena' ? (
-            <div className="my-auto flex w-full flex-col gap-3 text-center">
-              <div className="pk-paper flex flex-col gap-1.5 px-4 py-3 text-left text-[15px] font-semibold">
-                <h4 className="font-[family-name:var(--pk-display)] text-[19px] text-[#6d3d0c]">
-                  {t('Draft Arena Records')}
-                </h4>
-                <p>{t('Best Run: {0} / 7 Wins', arenaStatus?.best_wins ?? 0)}</p>
-                <p>{t('7-Win Trophies: {0}', arenaStatus?.seven_win_runs ?? 0)}</p>
-                {presence && (
-                  <p className="text-[#7c4d0f]">
-                    {presence.arena_queue_activity
-                      ? t(
-                          'Arena PvP Queue: {0}',
-                          t(
-                            presence.arena_queue_activity === 'busy'
-                              ? 'Busy'
-                              : presence.arena_queue_activity === 'active'
-                                ? 'Active'
-                                : 'Quiet',
-                          ),
-                        )
-                      : t('Arena PvP Queue: {0}', presence.arena_queue_size ?? 0)}
-                  </p>
-                )}
-              </div>
-              <p className="text-[15px] font-semibold text-[#f3dcae]">
-                {t('Draft 30 fresh cards on equal footing—zero owned cards required! Reach 5+ wins for free Class Packs.')}
-              </p>
             </div>
           ) : mode === 'ranked' ? (
             <div data-testid="lobby-ranked-panel" className="my-auto flex w-full flex-col items-center gap-3 text-center">
               {unclaimedSeason && (
                 <div
                   data-testid="ranked-season-reward-card"
-                  className="pk-paper flex w-full flex-col items-center gap-1.5 border-2 border-[#d49b24] px-3 py-2.5"
+                  className="pk-note flex w-full flex-col items-center gap-1.5 px-3 py-2.5"
                 >
-                  <div className="font-[family-name:var(--pk-display)] text-[16px] text-[#6d3d0c]">
+                  <div className="font-[family-name:var(--pk-display)] text-[16px] text-[#fff1cf]">
                     {t('Season {0} Ended ({1})', unclaimedSeason.season_id, t(unclaimedSeason.final_tier_name))}
                   </div>
-                  <div className="text-[14px] font-bold text-[#2c6b1c]">
+                  <div className="text-[14px] font-bold text-[#a6e08a]">
                     +{unclaimedSeason.reward_gold}G · +{unclaimedSeason.reward_dust} {t('Dust')}
                   </div>
                   <button
@@ -993,9 +945,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 </div>
               )}
               {rankedStatus && (
-                <div className="pk-paper flex w-full flex-col items-center gap-1.5 px-4 py-3">
+                <div className="pk-note flex w-full flex-col items-center gap-1.5 px-4 py-3">
                   {rankedStatus.season_id && (
-                    <span className="text-[12px] font-bold uppercase tracking-wider text-[#7c4d0f]">
+                    <span className="text-[12px] font-bold uppercase tracking-wider text-[#dcc299]">
                       {t('Season {0}', rankedStatus.season_id)}
                     </span>
                   )}
@@ -1008,11 +960,11 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                       />
                     )}
                     <div className="text-left">
-                      <div className="font-[family-name:var(--pk-display)] text-[21px] leading-none text-[#5e3107]">
+                      <div className="font-[family-name:var(--pk-display)] text-[21px] leading-none text-[#fff1cf]">
                         {t(rankedStatus.tier.name)}
                       </div>
-                      <div className="text-[15px] font-bold text-[#7c4d0f]">
-                        {rankedStatus.rp} RP · {rankedStatus.wins}W / {rankedStatus.losses}L
+                      <div className="text-[15px] font-bold text-[#dcc299]">
+                        {rankedStatus.rp} RP · {t('{0}W - {1}L', rankedStatus.wins, rankedStatus.losses)}
                         {rankedStatus.win_streak >= 2 ? ` · ${t('{0} Streak', rankedStatus.win_streak)}` : ''}
                       </div>
                     </div>
@@ -1048,38 +1000,12 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               >
                 {t('Ranked')}
               </button>
-              <p className="text-[16px] font-semibold text-[#f3dcae]">
+              <p className="text-[16px] font-semibold text-[#dcc299]">
                 {t('Climb Poké → Great → Ultra → Premier → Master Ball for promotion rewards!')}
               </p>
             </div>
           ) : mode === 'room' ? (
             <div className="my-auto flex w-full flex-col items-center gap-3">
-              <div data-testid="lobby-room-mutators" className="pk-socket flex w-full flex-col gap-1.5 px-2.5 py-2">
-                <span className="text-center text-[13px] font-bold text-[#f3dcae]">
-                  {t('Special Rule Mutators (Optional)')}
-                </span>
-                <div className="flex flex-wrap justify-center gap-1">
-                  {ROOM_MUTATOR_OPTIONS.map((mut) => {
-                    const active = selectedMutators.includes(mut.id);
-                    return (
-                      <button
-                        key={mut.id}
-                        type="button"
-                        data-testid={`room-mutator-${mut.id}`}
-                        aria-pressed={active}
-                        onClick={() => toggleRoomMutator(mut.id)}
-                        className={`rounded px-2 py-0.5 text-[12px] font-bold transition-all ${
-                          active
-                            ? 'bg-[#f2c14e] text-[#2a170a] shadow-[0_0_0_1px_#fff8e2]'
-                            : 'bg-[#2b1a0d] text-[#d9bc92] hover:bg-[#3f2715]'
-                        }`}
-                      >
-                        {t(mut.label)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
               <button
                 type="button"
                 data-testid="lobby-create-room-button"
@@ -1105,10 +1031,36 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     type="submit"
                     data-testid="lobby-join-room-button"
                     disabled={!canLaunchMatch || joinCode.trim().length < 4}
-                    className="pk-btn"
+                    className="pk-btn pk-btn--stone"
                   >{t('Join')}</button>
                 </div>
               </form>
+              <div data-testid="lobby-room-mutators" className="pk-socket flex w-full flex-col gap-1.5 px-2.5 py-2">
+                <span className="text-center text-[15px] font-bold text-[#dcc299]">
+                  {t('Special Rule Mutators (Optional)')}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ROOM_MUTATOR_OPTIONS.map((mut) => {
+                    const active = selectedMutators.includes(mut.id);
+                    return (
+                      <button
+                        key={mut.id}
+                        type="button"
+                        data-testid={`room-mutator-${mut.id}`}
+                        aria-pressed={active}
+                        onClick={() => toggleRoomMutator(mut.id)}
+                        className={`pk-chip ${
+                          active
+                            ? 'pk-chip--on'
+                            : ''
+                        }`}
+                      >
+                        {t(mut.label)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           ) : mode === 'quick' ? (
             <div className="my-auto flex flex-col items-center gap-4 text-center">
@@ -1153,6 +1105,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             </div>
           )}
         </section>
+        )}
       </div>
     </main>
   );

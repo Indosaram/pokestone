@@ -118,7 +118,6 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
 
     const championImg = screen.getByTestId('league-boss-champion_red').querySelector('img');
     expect(championImg?.getAttribute('src')).toBe('/ui/trainers/Fire.webp');
-    expect(championImg?.className).toContain('object-[50%_38%]');
 
     fireEvent.click(screen.getByTestId('league-diff-elite'));
     fireEvent.click(screen.getByTestId('league-boss-gym_1_steven'));

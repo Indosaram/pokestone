@@ -76,6 +76,15 @@
   text-shadow: var(--pk-outline);
 }
 
+.pk-hall .pkst-meter {
+  height: 20px;
+  box-shadow: none;
+}
+
+.pk-hall .pkst-meter > span {
+  background: #7d5a2f;
+}
+
 .pk-dust {
   display: inline-block;
   width: 24px;

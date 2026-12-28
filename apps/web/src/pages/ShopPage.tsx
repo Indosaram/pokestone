@@ -553,8 +553,8 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       )}
 
       <div className="mx-auto grid w-full max-w-[1280px] flex-1 grid-cols-1 gap-5 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="pk-wood flex flex-col items-center px-4 pb-6 lg:min-h-0">
-          <h2 className="pk-ribbon -mt-3">{t('Pack Shop')}</h2>
+        <div className="pk-panel flex flex-col items-center px-4 pb-6 lg:min-h-0">
+          <h2 className="pk-heading">{t('Pack Shop')}</h2>
           <div className="pk-scroll grid w-full flex-1 grid-cols-1 items-start gap-6 pt-4 md:grid-cols-3">
             <section data-testid="welcome-packs-banner" className="flex flex-col items-center gap-3 text-center">
               <div className="pkst-shelf">
