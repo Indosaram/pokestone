@@ -2525,7 +2525,7 @@ fn spell_damage_applies_to_damaging_secrets_and_stacks_with_passives() {
     engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
     engine.state.player_mut(opp).mana = 10;
 
-    // Opponent plays a 5/6 minion (neutral_18 Machoke) -> Thunder Wave deals 1 + 2 = 3 damage (6 -> 3) and Freezes it.
+    // Opponent plays a 5/6 minion (neutral_18 Machoke) -> Thunder Wave deals 1 + 2 = 3 damage (6 -> 3) and Paralyzes it.
     let m_idx = add_card_to_hand(&mut engine, opp, "neutral_18");
     engine
         .apply_action(GameAction::PlayCard {
@@ -2539,9 +2539,9 @@ fn spell_damage_applies_to_damaging_secrets_and_stacks_with_passives() {
         .unwrap();
     let played = engine.state.player(opp).board.last().expect("minion alive");
     assert_eq!(played.health, 3, "Thunder Wave must deal 1 + 2 Spell Damage = 3");
-    assert!(played.frozen);
+    assert!(played.is_paralyzed());
 
-    // Opponent summons a 5-HP Charge minion (fire_08 Rapidash) and attacks active's hero.
+    // Opponent summons a 4-HP Charge minion (fire_05 Ponyta has 2 HP, fire_08 Rapidash has 5 HP) and attacks active's hero.
     // Fire Spin deals 2 + 2 = 4 damage to all enemies: kills 3-HP Machoke, drops 5-HP Rapidash to 1, and deals 4 to opp hero (30 -> 26).
     let rapidash = summon_ready_minion(&mut engine, opp, "fire_08");
     let opp_hp_before = engine.state.player(opp).hero.hp;
@@ -2595,7 +2595,7 @@ fn poison_sting_combo_applies_spell_damage_once_as_single_hit() {
         })
         .unwrap();
 
-    // Play Poison Sting (base 2, Combo +2 = 4) + Spell Damage +2 => EXACTLY 6 (NOT 8!).
+    // Play Poison Sting (base 2, Combo +1 = 3) + Spell Damage +2 => EXACTLY 5 (NOT 7!).
     let ps_idx = add_card_to_hand(&mut engine, active, "dark_poison_01");
     engine
         .apply_action(GameAction::PlayCard {
@@ -2609,8 +2609,8 @@ fn poison_sting_combo_applies_spell_damage_once_as_single_hit() {
         .unwrap();
     assert_eq!(
         engine.state.player(opp).hero.hp,
-        opp_hp_before - 6,
-        "Poison Sting Combo + Spell Damage +2 must deal 4 + 2 = 6 (single hit, not 8)"
+        opp_hp_before - 5,
+        "Poison Sting Combo + Spell Damage +2 must deal 3 + 2 = 5 (single hit, not 7)"
     );
 
     // Against a Divine Shield minion, Poison Sting Combo must be absorbed as ONE hit (not pop + kill).
@@ -2635,4 +2635,611 @@ fn poison_sting_combo_applies_spell_damage_once_as_single_hit() {
         .expect("Divine Shield must absorb the entire single combined Combo hit");
     assert!(!survivor.divine_shield);
     assert_eq!(survivor.health, 1);
+}
+
+#[test]
+fn pokemon_burn_reduces_attack_ticks_at_turn_end_respects_fire_immunity_and_cures_on_evolve() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(401, HeroClass::Water, HeroClass::SteelRock, defs);
+
+    // Enemy Graveler (steel_rock_02: 3/6 Rock) and Fire Charmeleon (fire_02: 4/4 Fire).
+    let graveler = summon_ready_minion(&mut engine, opp, "steel_rock_02");
+    let charmeleon = summon_ready_minion(&mut engine, opp, "fire_02");
+
+    // Scald (water_17) deals 4 damage + Burn to Graveler (6 -> 2 HP, Attack 3 -> 1).
+    let scald_idx = add_card_to_hand(&mut engine, active, "water_17");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: scald_idx,
+            target: Some(TargetRef::Minion(graveler)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let g = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == graveler)
+        .unwrap();
+    assert_eq!(g.health, 2);
+    assert_eq!(g.attack, 1, "Burn must reduce 3 Attack by 2 down to 1");
+    assert_eq!(
+        g.status,
+        Some(pokestone_core::PrimaryStatus::Burn { attack_penalty: 2 })
+    );
+
+    // Will-O-Wisp (ghost_06) hits Fire Charmeleon: Fire is immune to Burn!
+    let wow_idx = add_card_to_hand(&mut engine, active, "ghost_06");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: wow_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    // Graveler (2 HP) died to 2 AoE damage; Charmeleon (4 HP -> 2 HP) survived and is immune to Burn.
+    let c = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == charmeleon)
+        .expect("Charmeleon survives 2 damage");
+    assert_eq!(c.health, 2);
+    assert_eq!(c.attack, 4);
+    assert!(c.status.is_none(), "Fire Pokemon must be immune to Burn");
+    assert!(engine.state.event_queue.iter().any(|e| matches!(
+        e,
+        GameEvent::StatusImmune {
+            target,
+            status: pokestone_core::StatusKind::Burn,
+            pokemon_type: PokemonType::Fire,
+        } if *target == TargetRef::Minion(charmeleon)
+    )));
+
+    // Now Burn a friendly Graveler (3/6 -> 1/6), end turn -> takes 1 Burn damage (6 -> 5), then Evolve into Golem (5/7) -> restores full Attack (5 + 1 = 6) and clears Burn!
+    let my_graveler = summon_ready_minion(&mut engine, active, "steel_rock_02");
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        my_graveler,
+        pokestone_core::StatusKind::Burn
+    ));
+    assert_eq!(
+        engine
+            .state
+            .player(active)
+            .board
+            .iter()
+            .find(|m| m.entity_id == my_graveler)
+            .unwrap()
+            .attack,
+        1
+    );
+
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    let after_tick = engine
+        .state
+        .player(active)
+        .board
+        .iter()
+        .find(|m| m.entity_id == my_graveler)
+        .unwrap();
+    assert_eq!(after_tick.health, 5, "Burn deals 1 damage at controller's turn end");
+
+    // Back to active's turn -> Evolve Graveler into Golem (steel_rock_07: 5/7) -> Attack restores Burn penalty!
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    engine.state.player_mut(active).mana = 10;
+    let golem_idx = add_card_to_hand(&mut engine, active, "steel_rock_07");
+    engine
+        .apply_action(GameAction::Evolve {
+            player: active,
+            hand_index: golem_idx,
+            onto: my_graveler,
+            target: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let evolved = engine
+        .state
+        .player(active)
+        .board
+        .iter()
+        .find(|m| m.entity_id == my_graveler)
+        .unwrap();
+    assert!(evolved.status.is_none(), "Evolve must cure Burn");
+    assert_eq!(
+        evolved.attack, 6,
+        "Evolve must restore Burn attack penalty before adding +1 evolve bonus (5 + 1 = 6)"
+    );
+    assert_eq!(evolved.health, 8);
+}
+
+#[test]
+fn pokemon_toxic_escalates_each_turn_and_respects_poison_and_steel_immunity() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(402, HeroClass::DarkPoison, HeroClass::SteelRock, defs);
+
+    let snorlax = summon_ready_minion(&mut engine, opp, "neutral_59"); // 5/8 Normal
+    let muk = summon_ready_minion(&mut engine, opp, "dark_poison_08"); // 5/6 Poison
+    let steelix = summon_ready_minion(&mut engine, opp, "steel_rock_11"); // 5/8 Steel
+
+    // Poison and Steel are immune to Toxic.
+    assert!(!pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        muk,
+        pokestone_core::StatusKind::Toxic
+    ));
+    assert!(!pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        steelix,
+        pokestone_core::StatusKind::Toxic
+    ));
+
+    // Poison Sting on Snorlax (8 -> 6 HP + Toxic).
+    let ps_idx = add_card_to_hand(&mut engine, active, "dark_poison_01");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ps_idx,
+            target: Some(TargetRef::Minion(snorlax)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine
+            .state
+            .player(opp)
+            .board
+            .iter()
+            .find(|m| m.entity_id == snorlax)
+            .unwrap()
+            .status,
+        Some(pokestone_core::PrimaryStatus::Toxic { next_damage: 1 })
+    );
+
+    // Active ends turn -> opp's turn -> opp ends turn -> Toxic ticks for 1 (6 -> 5, next = 2).
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    let s1 = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == snorlax)
+        .unwrap();
+    assert_eq!(s1.health, 5);
+    assert_eq!(
+        s1.status,
+        Some(pokestone_core::PrimaryStatus::Toxic { next_damage: 2 })
+    );
+
+    // Next opp turn end -> Toxic ticks for 2 (5 -> 3, next = 3).
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    let s2 = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == snorlax)
+        .unwrap();
+    assert_eq!(s2.health, 3);
+    assert_eq!(
+        s2.status,
+        Some(pokestone_core::PrimaryStatus::Toxic { next_damage: 3 })
+    );
+
+    // Third opp turn end -> Toxic ticks for 3 (3 -> 0, dies!).
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    assert!(
+        !engine
+            .state
+            .player(opp)
+            .board
+            .iter()
+            .any(|m| m.entity_id == snorlax),
+        "Escalating 1->2->3 Toxic damage must kill 6-HP Snorlax on turn 3"
+    );
+}
+
+#[test]
+fn pokemon_sleep_disables_taunt_attack_and_ongoing_wakes_on_damage_or_two_turns() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(403, HeroClass::Esper, HeroClass::Esper, defs);
+
+    let attacker = summon_ready_minion(&mut engine, active, "neutral_18"); // 5/6
+    let taunt_tank = summon_ready_minion(&mut engine, opp, "grass_10"); // Tangela 3/5 Taunt + EndOfYourTurn +1/+1
+    assert!(pokestone_core::board_has_active_taunt(&engine.state.player(opp).board));
+
+    // Cast Hypnosis (esper_10) on Tangela -> puts it to Sleep and draws a card.
+    let hand_before = engine.state.player(active).hand.len();
+    let hyp_idx = add_card_to_hand(&mut engine, active, "esper_10");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: hyp_idx,
+            target: Some(TargetRef::Minion(taunt_tank)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(active).hand.len(), hand_before + 1);
+    assert!(
+        !pokestone_core::board_has_active_taunt(&engine.state.player(opp).board),
+        "Sleeping Taunt minion must NOT block attacks"
+    );
+
+    // Attacker can now bypass sleeping Taunt and hit enemy hero directly!
+    let opp_hp_before = engine.state.player(opp).hero.hp;
+    engine
+        .apply_action(GameAction::Attack {
+            player: active,
+            attacker: TargetRef::Minion(attacker),
+            defender: TargetRef::Hero(opp),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(opp).hero.hp, opp_hp_before - 5);
+
+    // Opp's turn: sleeping Tangela cannot attack AND its EndOfYourTurn +1/+1 trigger is paused.
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    let attack_err = engine.apply_action(GameAction::Attack {
+        player: opp,
+        attacker: TargetRef::Minion(taunt_tank),
+        defender: TargetRef::Hero(active),
+        apply_type_effectiveness: false,
+    });
+    assert!(matches!(attack_err, Err(EngineError::IllegalAction(_))));
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    let tangela_after_t1 = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == taunt_tank)
+        .unwrap();
+    assert_eq!(tangela_after_t1.attack, 3, "Ongoing EndOfYourTurn buff must pause while asleep");
+    assert_eq!(
+        tangela_after_t1.status,
+        Some(pokestone_core::PrimaryStatus::Sleep { turns_left: 1 })
+    );
+
+    // Active pings sleeping Tangela with Esper Hero Power (1 dmg) -> wakes up immediately!
+    engine.state.player_mut(active).mana = 10;
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: active,
+            target: Some(TargetRef::Minion(taunt_tank)),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let awake_tangela = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == taunt_tank)
+        .unwrap();
+    assert!(!awake_tangela.is_asleep(), "Taking damage must wake a sleeping minion immediately");
+    assert!(pokestone_core::has_active_taunt(awake_tangela));
+
+    // Also test natural 2-turn wake-up without taking damage.
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        taunt_tank,
+        pokestone_core::StatusKind::Sleep
+    ));
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap(); // turns_left: 2 -> 1
+    assert!(engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == taunt_tank)
+        .unwrap()
+        .is_asleep());
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap(); // turns_left: 1 -> 0 -> wakes
+    assert!(!engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == taunt_tank)
+        .unwrap()
+        .is_asleep());
+}
+
+#[test]
+fn pokemon_paralyze_disables_windfury_respects_electric_immunity_and_stalls_deterministically() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+
+    // 1. Electric immunity + Windfury disabling.
+    let (mut engine, active, opp) =
+        setup_sandbox_match(404, HeroClass::Electric, HeroClass::Water, defs.clone());
+    let jolteon = summon_ready_minion(&mut engine, opp, "electric_11"); // Electric
+    let doduo = summon_ready_minion(&mut engine, active, "neutral_20"); // 2/3 Normal Windfury
+    assert_eq!(
+        engine
+            .state
+            .player(active)
+            .board
+            .iter()
+            .find(|m| m.entity_id == doduo)
+            .unwrap()
+            .max_attacks_per_turn(),
+        2
+    );
+    assert!(
+        !pokestone_core::apply_status_to_minion(
+            &mut engine.state,
+            jolteon,
+            pokestone_core::StatusKind::Paralyze
+        ),
+        "Electric Pokemon must be immune to Paralyze"
+    );
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        doduo,
+        pokestone_core::StatusKind::Paralyze
+    ));
+    assert_eq!(
+        engine
+            .state
+            .player(active)
+            .board
+            .iter()
+            .find(|m| m.entity_id == doduo)
+            .unwrap()
+            .max_attacks_per_turn(),
+        1,
+        "Paralyze must disable Windfury extra attack"
+    );
+
+    // 2. Across 40 deterministic seeds, Paralyze both stalls (~25%) and succeeds (~75%),
+    //    preserving Type Burst and enemy HP when stalled.
+    let mut stalled = 0usize;
+    let mut connected = 0usize;
+    for seed in 1_000..1_040 {
+        let (mut eng, act, op) =
+            setup_sandbox_match(seed, HeroClass::Fire, HeroClass::Water, defs.clone());
+        let attacker = summon_ready_minion(&mut eng, act, "neutral_18"); // 5/6
+        let defender = summon_ready_minion(&mut eng, op, "neutral_59"); // 5/8
+        assert!(pokestone_core::apply_status_to_minion(
+            &mut eng.state,
+            attacker,
+            pokestone_core::StatusKind::Paralyze
+        ));
+        let charges_before = eng.state.player(act).hero.type_burst_charges;
+        let def_hp_before = eng.state.player(op).board[0].health;
+        eng.apply_action(GameAction::Attack {
+            player: act,
+            attacker: TargetRef::Minion(attacker),
+            defender: TargetRef::Minion(defender),
+            apply_type_effectiveness: true,
+        })
+        .unwrap();
+        let did_stall = eng.state.event_queue.iter().any(|e| {
+            matches!(
+                e,
+                GameEvent::StatusTriggered {
+                    status: pokestone_core::StatusKind::Paralyze,
+                    attack_prevented: true,
+                    ..
+                }
+            )
+        });
+        if did_stall {
+            stalled += 1;
+            assert_eq!(
+                eng.state.player(act).hero.type_burst_charges, charges_before,
+                "Paralyzed stall must preserve Type Burst charge"
+            );
+            assert_eq!(eng.state.player(op).board[0].health, def_hp_before);
+            assert_eq!(eng.state.player(act).board[0].attacks_this_turn, 1);
+        } else {
+            connected += 1;
+            assert_eq!(eng.state.player(act).hero.type_burst_charges, charges_before - 1);
+            assert!(
+                eng.state
+                    .player(op)
+                    .board
+                    .first()
+                    .is_none_or(|m| m.health < def_hp_before),
+                "Connected attack must damage or defeat the defending minion"
+            );
+        }
+    }
+    assert!(stalled > 0 && connected > 0, "expected both stalls ({stalled}) and hits ({connected})");
+}
+
+#[test]
+fn pokemon_confuse_stacks_with_primary_status_hits_self_and_expires_after_two_turns() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+
+    // 1. Confusion stacks alongside Burn, expires after 2 controller turns, and Sweet Kiss inflicts it + draws 1.
+    let (mut engine, active, opp) =
+        setup_sandbox_match(405, HeroClass::Fairy, HeroClass::Grass, defs.clone());
+    let target = summon_ready_minion(&mut engine, opp, "neutral_59"); // 5/8 Normal
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        target,
+        pokestone_core::StatusKind::Burn
+    ));
+    // Primary status limit: cannot overwrite Burn with Paralyze or Freeze.
+    assert!(!pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        target,
+        pokestone_core::StatusKind::Paralyze
+    ));
+    assert!(!pokestone_core::freeze_target(
+        &mut engine.state,
+        TargetRef::Minion(target)
+    ));
+    // Volatile Confuse CAN stack alongside Burn!
+    let hand_before = engine.state.player(active).hand.len();
+    let sk_idx = add_card_to_hand(&mut engine, active, "fairy_04"); // Sweet Kiss
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: sk_idx,
+            target: Some(TargetRef::Minion(target)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(engine.state.player(active).hand.len(), hand_before + 1);
+    let m = engine.state.player(opp).board.iter().find(|m| m.entity_id == target).unwrap();
+    assert!(m.is_burned());
+    assert_eq!(m.confused_turns, 2);
+
+    // 2 controller turn ends expire Confusion.
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap(); // 2 -> 1
+    assert_eq!(engine.state.player(opp).board[0].confused_turns, 1);
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap(); // 1 -> 0
+    assert_eq!(engine.state.player(opp).board[0].confused_turns, 0);
+
+    // 2. Across 40 deterministic seeds, Confused attacker hits itself for 2 (~33%) or attacks normally (~67%).
+    let mut self_hits = 0usize;
+    let mut normal_hits = 0usize;
+    for seed in 2_000..2_040 {
+        let (mut eng, act, op) =
+            setup_sandbox_match(seed, HeroClass::Fairy, HeroClass::Water, defs.clone());
+        let attacker = summon_ready_minion(&mut eng, act, "neutral_18"); // 5/6
+        assert!(pokestone_core::apply_status_to_minion(
+            &mut eng.state,
+            attacker,
+            pokestone_core::StatusKind::Confuse
+        ));
+        let opp_hp_before = eng.state.player(op).hero.hp;
+        eng.apply_action(GameAction::Attack {
+            player: act,
+            attacker: TargetRef::Minion(attacker),
+            defender: TargetRef::Hero(op),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+        let hurt_self = eng.state.event_queue.iter().any(|e| {
+            matches!(
+                e,
+                GameEvent::StatusTriggered {
+                    status: pokestone_core::StatusKind::Confuse,
+                    damage: 2,
+                    attack_prevented: true,
+                    ..
+                }
+            )
+        });
+        if hurt_self {
+            self_hits += 1;
+            assert_eq!(eng.state.player(act).board[0].health, 4, "Confuse self-hit deals 2 damage");
+            assert_eq!(eng.state.player(op).hero.hp, opp_hp_before);
+        } else {
+            normal_hits += 1;
+            assert_eq!(eng.state.player(op).hero.hp, opp_hp_before - 5);
+        }
+    }
+    assert!(self_hits > 0 && normal_hits > 0);
+}
+
+#[test]
+fn ice_freeze_immunity_flame_fang_weapon_burn_and_darkrai_sleep_order() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(406, HeroClass::Fire, HeroClass::Water, defs);
+
+    // 1. Ice-type minion (Lapras: water_09) is immune to Freeze!
+    let lapras = summon_ready_minion(&mut engine, opp, "water_09"); // 5/6 Ice
+    let ib_idx = add_card_to_hand(&mut engine, active, "esper_03"); // Ice Beam: 3 dmg + Freeze
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ib_idx,
+            target: Some(TargetRef::Minion(lapras)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let l = engine.state.player(opp).board.iter().find(|m| m.entity_id == lapras).unwrap();
+    assert_eq!(l.health, 3, "Ice Beam still deals its 3 damage");
+    assert!(!l.frozen, "Ice Pokemon must be immune to Freeze");
+
+    // 2. Flame Fang (fire_10: 3/3 Weapon with Burn) burns enemy minion on hit!
+    let snorlax = summon_ready_minion(&mut engine, opp, "neutral_59"); // 5/8 Normal
+    let ff_idx = add_card_to_hand(&mut engine, active, "fire_10");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ff_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    engine
+        .apply_action(GameAction::Attack {
+            player: active,
+            attacker: TargetRef::Hero(active),
+            defender: TargetRef::Minion(snorlax),
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let burned_snorlax = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == snorlax)
+        .unwrap();
+    assert_eq!(burned_snorlax.health, 5);
+    assert!(burned_snorlax.is_burned(), "Flame Fang weapon attack must inflict Burn");
+    assert_eq!(burned_snorlax.attack, 3);
+
+    // 3. Darkrai (dark_poison_14) deals 2 AoE damage FIRST, then puts surviving enemies to Sleep (without waking them!).
+    engine.state.player_mut(active).mana = 10;
+    let darkrai_idx = add_card_to_hand(&mut engine, active, "dark_poison_14");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: darkrai_idx,
+            target: None,
+            position: Some(0),
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    // Lapras (3 HP -> 1 HP) was unstatused so Darkrai puts it to Sleep; Snorlax (5 -> 3 HP) already had Burn so Burn stays!
+    let lapras_after = engine.state.player(opp).board.iter().find(|m| m.entity_id == lapras).unwrap();
+    assert_eq!(lapras_after.health, 1);
+    assert!(lapras_after.is_asleep(), "Darkrai Battlecry must deal 2 damage THEN put survivors to Sleep");
+    let snorlax_after = engine.state.player(opp).board.iter().find(|m| m.entity_id == snorlax).unwrap();
+    assert_eq!(snorlax_after.health, 3);
+    assert!(snorlax_after.is_burned(), "Existing Burn must not be overwritten by Sleep");
 }

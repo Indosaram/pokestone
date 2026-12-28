@@ -12,11 +12,12 @@
 
 use crate::cards::CardDatabase;
 use crate::events::GameEvent;
+use crate::keywords::{apply_status_to_minion, is_immune_to_status};
 use crate::mechanics::CardAura;
 use crate::modifiers::{passive_bonus_heal, passive_focus_sash_armor};
 use crate::type_chart::{apply_type_damage_with_inversion, effective_matchup, Effectiveness};
 use crate::types::{
-    EngineError, GameState, Keyword, PlayerId, PokemonType, TargetRef,
+    EngineError, GameState, Keyword, PlayerId, PokemonType, StatusKind, TargetRef,
 };
 
 /// Keyword modifiers attached to a single damage source (minion, weapon, or spell).
@@ -25,6 +26,9 @@ pub struct DamageModifiers {
     pub lifesteal: bool,
     pub poisonous: bool,
     pub freeze: bool,
+    /// Optional Pokemon status inflicted on a surviving minion when `actual_damage >= 1`
+    /// (e.g., `Burn` on Flame Fang weapon attacks).
+    pub on_hit_status: Option<StatusKind>,
     pub breaks_stealth: bool,
     pub source_owner: Option<PlayerId>,
 }
@@ -40,9 +44,27 @@ impl DamageModifiers {
             lifesteal: keywords.contains(&Keyword::Lifesteal),
             poisonous: keywords.contains(&Keyword::Poisonous),
             freeze: keywords.contains(&Keyword::Freeze),
+            on_hit_status: None,
             breaks_stealth,
             source_owner,
         }
+    }
+
+    /// Attaches an on-hit status keyword from a weapon or passive combat source.
+    pub fn with_weapon_status_keywords(mut self, keywords: &[Keyword]) -> Self {
+        for (kw, st) in [
+            (Keyword::Burn, StatusKind::Burn),
+            (Keyword::Toxic, StatusKind::Toxic),
+            (Keyword::Paralyze, StatusKind::Paralyze),
+            (Keyword::Sleep, StatusKind::Sleep),
+            (Keyword::Confuse, StatusKind::Confuse),
+        ] {
+            if keywords.contains(&kw) {
+                self.on_hit_status = Some(st);
+                break;
+            }
+        }
+        self
     }
 }
 
@@ -119,11 +141,12 @@ pub const fn calculate_damage(
     }
 }
 
-/// Returns true if `owner` has a non-silenced board minion with `NegateFriendlyWeakness` aura.
+/// Returns true if `owner` has a non-silenced, awake board minion with `NegateFriendlyWeakness` aura.
 pub fn board_negates_weakness(state: &GameState, owner: PlayerId) -> bool {
     let db = CardDatabase::standard_core();
     state.player(owner).board.iter().any(|m| {
         !m.silenced
+            && !m.is_asleep()
             && m.health > 0
             && db
                 .get(&m.card_id)
@@ -395,6 +418,10 @@ pub fn apply_damage(
         TargetRef::Minion(eid) => {
             let mut found = false;
             let mut hit_owner: Option<PlayerId> = None;
+            let mut woke_from_sleep = false;
+            let mut should_apply_freeze = false;
+            let mut freeze_immune_type: Option<PokemonType> = None;
+            let mut should_apply_on_hit = false;
             for pid in [PlayerId::P1, PlayerId::P2] {
                 if let Some(m) = state
                     .player_mut(pid)
@@ -417,14 +444,28 @@ pub fn apply_damage(
                     m.health -= raw_damage;
                     outcome.actual_damage = raw_damage;
 
+                    // Any actual damage wakes a sleeping minion immediately.
+                    if m.is_asleep() && m.health > 0 {
+                        m.status = None;
+                        woke_from_sleep = true;
+                    }
+
                     if modifiers.poisonous {
                         // Destroy minion during Death Processing Phase regardless of remaining HP.
                         m.health = m.health.min(0);
                         outcome.killed_by_poisonous = true;
                     }
                     if modifiers.freeze {
-                        m.frozen = true;
-                        outcome.target_frozen = true;
+                        if is_immune_to_status(m.pokemon_type, StatusKind::Freeze) {
+                            freeze_immune_type = Some(m.pokemon_type);
+                        } else if m.status.is_none() {
+                            m.frozen = true;
+                            outcome.target_frozen = true;
+                            should_apply_freeze = true;
+                        }
+                    }
+                    if modifiers.on_hit_status.is_some() && m.health > 0 {
+                        should_apply_on_hit = true;
                     }
 
                     state.event_queue.push(GameEvent::DamageDealt {
@@ -438,6 +479,30 @@ pub fn apply_damage(
             }
             if !found {
                 return outcome;
+            }
+            if woke_from_sleep {
+                state.event_queue.push(GameEvent::StatusCleared {
+                    target,
+                    status: StatusKind::Sleep,
+                });
+            }
+            if let Some(ptype) = freeze_immune_type {
+                state.event_queue.push(GameEvent::StatusImmune {
+                    target,
+                    status: StatusKind::Freeze,
+                    pokemon_type: ptype,
+                });
+            }
+            if should_apply_freeze {
+                state.event_queue.push(GameEvent::StatusApplied {
+                    target,
+                    status: StatusKind::Freeze,
+                });
+            }
+            if should_apply_on_hit {
+                if let Some(st) = modifiers.on_hit_status {
+                    let _ = apply_status_to_minion(state, eid, st);
+                }
             }
             if outcome.actual_damage > 0 && effectiveness == Some(Effectiveness::SuperEffective) {
                 if let (Some(def_owner), Some(attacker_owner)) = (

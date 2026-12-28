@@ -176,7 +176,7 @@ export function extractSpellBaseDamage(
     return (options.heroArmor ?? 0) + 3;
   }
   if (card.cardId === 'dark_poison_01') {
-    return options.comboActive ? 4 : 2;
+    return options.comboActive ? 3 : 2;
   }
 
   let sourceText = card.text;

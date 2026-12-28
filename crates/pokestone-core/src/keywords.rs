@@ -6,10 +6,37 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::cards::{CardEffect, SecretTrigger};
+use crate::damage::{apply_damage, DamageModifiers};
+use crate::events::GameEvent;
 use crate::types::{
     CardDef, EngineError, EntityId, GameState, HeroClass, HeroState, Keyword, MinionInstance,
-    PendingDiscover, PlayerId, PlayerState, PokemonType, TargetRef,
+    PendingDiscover, PlayerId, PlayerState, PokemonType, PrimaryStatus, StatusKind, TargetRef,
 };
+
+/// Mainline Pokemon status constants.
+pub const BURN_ATTACK_PENALTY: i32 = 2;
+pub const BURN_TURN_END_DAMAGE: i32 = 1;
+pub const SLEEP_MAX_TURNS: u8 = 2;
+pub const CONFUSE_MAX_TURNS: u8 = 2;
+pub const CONFUSE_SELF_DAMAGE: i32 = 2;
+pub const PARALYZE_STALL_PCT: usize = 25;
+pub const CONFUSE_SELF_HIT_PCT: usize = 33;
+
+/// Returns true if a minion of `pokemon_type` is naturally immune to `status` (mainline Pokemon rules):
+/// - `Fire` is immune to `Burn`
+/// - `Poison` and `Steel` are immune to `Toxic`
+/// - `Electric` is immune to `Paralyze`
+/// - `Ice` is immune to `Freeze`
+/// - `Sleep` and `Confuse` have no elemental type immunity
+pub const fn is_immune_to_status(pokemon_type: PokemonType, status: StatusKind) -> bool {
+    match status {
+        StatusKind::Burn => matches!(pokemon_type, PokemonType::Fire),
+        StatusKind::Toxic => matches!(pokemon_type, PokemonType::Poison | PokemonType::Steel),
+        StatusKind::Paralyze => matches!(pokemon_type, PokemonType::Electric),
+        StatusKind::Freeze => matches!(pokemon_type, PokemonType::Ice),
+        StatusKind::Sleep | StatusKind::Confuse => false,
+    }
+}
 
 /// Authoritative executable behavior for a face-down Secret card.
 ///
@@ -39,10 +66,10 @@ pub enum SecretBehavior {
 
 /// Returns true if `minion` currently enforces Taunt.
 ///
-/// Exact HS semantics: a Taunt minion with active Stealth does NOT block attacks
-/// until its Stealth is broken, and a Silenced minion loses Taunt.
+/// Exact HS + Pokestone semantics: a Taunt minion with active Stealth or Sleep does NOT block
+/// attacks until Stealth/Sleep ends, and a Silenced minion loses Taunt.
 pub fn has_active_taunt(minion: &MinionInstance) -> bool {
-    !minion.silenced && minion.has_keyword(Keyword::Taunt) && !minion.stealth
+    !minion.silenced && !minion.is_asleep() && minion.has_keyword(Keyword::Taunt) && !minion.stealth
 }
 
 /// Returns true if `board` contains at least one minion with active (non-Stealthed) Taunt.
@@ -72,6 +99,11 @@ pub fn can_minion_attack_now(minion: &MinionInstance) -> Result<bool, EngineErro
     if minion.frozen {
         return Err(EngineError::IllegalAction(
             "frozen minion cannot attack".to_string(),
+        ));
+    }
+    if minion.is_asleep() {
+        return Err(EngineError::IllegalAction(
+            "sleeping minion cannot attack".to_string(),
         ));
     }
     if minion.attacks_this_turn >= minion.max_attacks_per_turn() {
@@ -210,26 +242,267 @@ pub fn thaw_frozen_characters_at_turn_end(player_state: &mut PlayerState) {
     }
 }
 
-/// Freezes a target hero or board minion. Returns `true` if the target was found.
+/// Freezes a target hero or board minion. Returns `true` if the target became Frozen.
+///
+/// Minions respect Ice-type immunity and the 1-primary-status-per-minion limit.
 pub fn freeze_target(state: &mut GameState, target: TargetRef) -> bool {
     match target {
         TargetRef::Hero(pid) => {
             state.player_mut(pid).hero.frozen = true;
+            state.event_queue.push(GameEvent::StatusApplied {
+                target,
+                status: StatusKind::Freeze,
+            });
             true
         }
-        TargetRef::Minion(eid) => {
-            for pid in [PlayerId::P1, PlayerId::P2] {
+        TargetRef::Minion(eid) => apply_status_to_minion(state, eid, StatusKind::Freeze),
+    }
+}
+
+/// Inflicts a Pokemon status condition on a living board minion (`health > 0`).
+///
+/// Enforces:
+/// - Mainline elemental type immunities (`StatusImmune` event emitted when blocked by type).
+/// - At most one primary status (`Burn`/`Toxic`/`Paralyze`/`Sleep`/`Freeze`) per minion.
+/// - Volatile `Confuse` may coexist with any primary status and refreshes to 2 turns.
+///
+/// Returns `true` if the status was newly applied or refreshed.
+pub fn apply_status_to_minion(
+    state: &mut GameState,
+    entity_id: EntityId,
+    status: StatusKind,
+) -> bool {
+    let mut applied = false;
+    let mut event: Option<GameEvent> = None;
+
+    for pid in [PlayerId::P1, PlayerId::P2] {
+        if let Some(m) = state
+            .player_mut(pid)
+            .board
+            .iter_mut()
+            .find(|m| m.entity_id == entity_id)
+        {
+            if m.health <= 0 {
+                break;
+            }
+            let ptype = m.pokemon_type;
+            if is_immune_to_status(ptype, status) {
+                event = Some(GameEvent::StatusImmune {
+                    target: TargetRef::Minion(entity_id),
+                    status,
+                    pokemon_type: ptype,
+                });
+                break;
+            }
+
+            match status {
+                StatusKind::Confuse => {
+                    m.confused_turns = CONFUSE_MAX_TURNS;
+                    event = Some(GameEvent::StatusApplied {
+                        target: TargetRef::Minion(entity_id),
+                        status: StatusKind::Confuse,
+                    });
+                    applied = true;
+                }
+                StatusKind::Freeze => {
+                    if m.status.is_none() {
+                        m.frozen = true;
+                        event = Some(GameEvent::StatusApplied {
+                            target: TargetRef::Minion(entity_id),
+                            status: StatusKind::Freeze,
+                        });
+                        applied = true;
+                    }
+                }
+                StatusKind::Burn => {
+                    if !m.has_primary_status() {
+                        let penalty = if m.attack > 1 {
+                            (m.attack - 1).min(BURN_ATTACK_PENALTY)
+                        } else {
+                            0
+                        };
+                        m.attack -= penalty;
+                        m.status = Some(PrimaryStatus::Burn {
+                            attack_penalty: penalty,
+                        });
+                        event = Some(GameEvent::StatusApplied {
+                            target: TargetRef::Minion(entity_id),
+                            status: StatusKind::Burn,
+                        });
+                        applied = true;
+                    }
+                }
+                StatusKind::Toxic => {
+                    if !m.has_primary_status() {
+                        m.status = Some(PrimaryStatus::Toxic { next_damage: 1 });
+                        event = Some(GameEvent::StatusApplied {
+                            target: TargetRef::Minion(entity_id),
+                            status: StatusKind::Toxic,
+                        });
+                        applied = true;
+                    }
+                }
+                StatusKind::Paralyze => {
+                    if !m.has_primary_status() {
+                        m.status = Some(PrimaryStatus::Paralyze);
+                        event = Some(GameEvent::StatusApplied {
+                            target: TargetRef::Minion(entity_id),
+                            status: StatusKind::Paralyze,
+                        });
+                        applied = true;
+                    }
+                }
+                StatusKind::Sleep => {
+                    if !m.has_primary_status() {
+                        m.status = Some(PrimaryStatus::Sleep {
+                            turns_left: SLEEP_MAX_TURNS,
+                        });
+                        event = Some(GameEvent::StatusApplied {
+                            target: TargetRef::Minion(entity_id),
+                            status: StatusKind::Sleep,
+                        });
+                        applied = true;
+                    }
+                }
+            }
+            break;
+        }
+    }
+
+    if let Some(ev) = event {
+        state.event_queue.push(ev);
+    }
+    applied
+}
+
+/// Clears all primary and volatile statuses from a board minion, restoring any Burn attack penalty.
+pub fn clear_all_statuses_on_minion(minion: &mut MinionInstance) {
+    if let Some(PrimaryStatus::Burn { attack_penalty }) = minion.status {
+        minion.attack += attack_penalty;
+    }
+    minion.frozen = false;
+    minion.status = None;
+    minion.confused_turns = 0;
+}
+
+/// Resolves end-of-turn status condition ticks and countdowns for all minions controlled by `player`.
+///
+/// - `Burn`: deals 1 damage.
+/// - `Toxic`: deals `next_damage` (1 -> 2 -> 3...) and increments `next_damage`.
+/// - `Sleep`: decrements `turns_left`; wakes up when it reaches 0.
+/// - `Confuse`: decrements `confused_turns`; clears when it reaches 0.
+pub fn process_status_effects_at_turn_end(state: &mut GameState, player: PlayerId) {
+    let mut minion_ids: Vec<(u64, EntityId)> = state
+        .player(player)
+        .board
+        .iter()
+        .filter(|m| m.health > 0)
+        .map(|m| (m.summon_seq, m.entity_id))
+        .collect();
+    minion_ids.sort_unstable();
+
+    for (_, eid) in minion_ids {
+        let (status_snap, confused_snap) = match state
+            .player(player)
+            .board
+            .iter()
+            .find(|m| m.entity_id == eid && m.health > 0)
+        {
+            Some(m) => (m.status, m.confused_turns),
+            None => continue,
+        };
+
+        match status_snap {
+            Some(PrimaryStatus::Burn { .. }) => {
+                let outcome = apply_damage(
+                    state,
+                    None,
+                    TargetRef::Minion(eid),
+                    BURN_TURN_END_DAMAGE,
+                    None,
+                    DamageModifiers::default(),
+                );
+                state.event_queue.push(GameEvent::StatusTriggered {
+                    target: TargetRef::Minion(eid),
+                    status: StatusKind::Burn,
+                    damage: outcome.actual_damage,
+                    attack_prevented: false,
+                });
+            }
+            Some(PrimaryStatus::Toxic { next_damage }) => {
+                let dmg = i32::from(next_damage.max(1));
+                let outcome = apply_damage(
+                    state,
+                    None,
+                    TargetRef::Minion(eid),
+                    dmg,
+                    None,
+                    DamageModifiers::default(),
+                );
                 if let Some(m) = state
-                    .player_mut(pid)
+                    .player_mut(player)
                     .board
                     .iter_mut()
                     .find(|m| m.entity_id == eid)
                 {
-                    m.frozen = true;
-                    return true;
+                    if let Some(PrimaryStatus::Toxic { next_damage: nd }) = &mut m.status {
+                        *nd = nd.saturating_add(1);
+                    }
+                }
+                state.event_queue.push(GameEvent::StatusTriggered {
+                    target: TargetRef::Minion(eid),
+                    status: StatusKind::Toxic,
+                    damage: outcome.actual_damage,
+                    attack_prevented: false,
+                });
+            }
+            Some(PrimaryStatus::Sleep { turns_left }) => {
+                let remaining = turns_left.saturating_sub(1);
+                let mut woke = false;
+                if let Some(m) = state
+                    .player_mut(player)
+                    .board
+                    .iter_mut()
+                    .find(|m| m.entity_id == eid)
+                {
+                    if remaining == 0 {
+                        m.status = None;
+                        woke = true;
+                    } else {
+                        m.status = Some(PrimaryStatus::Sleep {
+                            turns_left: remaining,
+                        });
+                    }
+                }
+                if woke {
+                    state.event_queue.push(GameEvent::StatusCleared {
+                        target: TargetRef::Minion(eid),
+                        status: StatusKind::Sleep,
+                    });
                 }
             }
-            false
+            Some(PrimaryStatus::Paralyze) | None => {}
+        }
+
+        if confused_snap > 0 {
+            let mut cleared = false;
+            if let Some(m) = state
+                .player_mut(player)
+                .board
+                .iter_mut()
+                .find(|m| m.entity_id == eid && m.health > 0)
+            {
+                m.confused_turns = m.confused_turns.saturating_sub(1);
+                if m.confused_turns == 0 {
+                    cleared = true;
+                }
+            }
+            if cleared {
+                state.event_queue.push(GameEvent::StatusCleared {
+                    target: TargetRef::Minion(eid),
+                    status: StatusKind::Confuse,
+                });
+            }
         }
     }
 }
@@ -267,7 +540,7 @@ pub fn silence_minion(
             m.keywords.clear();
             m.divine_shield = false;
             m.stealth = false;
-            m.frozen = false;
+            clear_all_statuses_on_minion(m);
             m.spell_damage = 0;
             m.type_guard = false;
             m.silenced = true;

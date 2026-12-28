@@ -235,6 +235,49 @@ export function slash(fx: FxEngine, at: FxPoint, angle: number, type: PokemonTyp
   fx.emit({ shape: 'slash', ...at, life: 0.28, size: size * 0.7, endSize: size * 1.25, rot: angle, spin: 2.4, color: el.core, endColor: el.main, fadeIn: 0.02 });
 }
 
+/** Distinct status-condition burst used when Burn / Toxic / Paralyze / Sleep / Confuse / Freeze lands or triggers. */
+export function statusPulse(
+  fx: FxEngine,
+  at: FxPoint,
+  status: 'Burn' | 'Toxic' | 'Paralyze' | 'Sleep' | 'Freeze' | 'Confuse',
+): void {
+  switch (status) {
+    case 'Burn':
+      fx.emit({ shape: 'ring', ...at, life: 0.42, size: 30, endSize: 165, color: '#ff8a2a', endColor: '#c22405' });
+      spray(fx, 10, at, [60, 200], () => ({
+        shape: 'flame', gravity: -240, drag: 1.8, life: rand(0.35, 0.65), size: rand(24, 46), endSize: 6, color: '#ffbe55', endColor: '#d42c0c',
+      }));
+      break;
+    case 'Toxic':
+      fx.emit({ shape: 'ring', ...at, life: 0.48, size: 32, endSize: 170, color: '#c45cff', endColor: '#5a1488' });
+      spray(fx, 12, at, [40, 170], () => ({
+        shape: 'bubble', gravity: -160, drag: 1.5, life: rand(0.4, 0.8), size: rand(12, 28), endSize: 4, color: '#f3c4ff', endColor: '#9f2ce0',
+      }));
+      break;
+    case 'Paralyze':
+      fx.emit({ shape: 'ring', ...at, life: 0.34, size: 28, endSize: 160, color: '#ffe84d', endColor: '#d48a00' });
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * TAU + rand(-0.3, 0.3);
+        fx.emit({ shape: 'bolt', x: at.x + Math.cos(a) * 44, y: at.y + Math.sin(a) * 44, life: 0.24, delay: i * 0.04, size: 120, stretch: 0.45, rot: a, color: '#fff37a', endColor: '#f5b800' });
+      }
+      break;
+    case 'Sleep':
+      fx.emit({ shape: 'ring', ...at, life: 0.55, size: 120, endSize: 34, color: '#a89cff', endColor: '#4c3aa8' });
+      spray(fx, 8, at, [25, 95], () => ({
+        shape: 'glow', gravity: -50, drag: 1.2, life: rand(0.5, 0.9), size: rand(16, 30), endSize: 4, color: '#d8d0ff', endColor: '#5b44b8',
+      }));
+      break;
+    case 'Confuse':
+      swirl(fx, at, 0.45, [48, 22], 3, 1.2, () => ({
+        shape: 'star', life: 0.32, size: 22, endSize: 6, spin: 7, color: '#ffd4f0', endColor: '#e0489e',
+      }));
+      break;
+    case 'Freeze':
+      fx.emit({ shape: 'snow', ...at, life: 0.55, size: 46, endSize: 160, spin: 0.6, color: '#ffffff', endColor: '#8fe4ff' });
+      break;
+  }
+}
+
 /** Throws an element bolt along an arc. It lands after `seconds`. */
 export function projectile(
   fx: FxEngine,

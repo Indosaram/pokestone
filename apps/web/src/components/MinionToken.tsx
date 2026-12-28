@@ -6,10 +6,12 @@ import {
   type PokemonType,
 } from '../assets/manifest';
 import {
+  KEYWORD_META,
   POKEMON_TYPE_META,
   type CardKeyword,
   type TypeDamagePreview,
 } from './typeEffectiveness';
+import type { PrimaryStatus } from '../state/matchClient';
 import { GameIcon, TypeIcon } from './GameIcon';
 import './cards.css';
 import { t } from '../i18n';
@@ -30,6 +32,8 @@ export interface MinionTokenData {
   divineShield?: boolean;
   stealth?: boolean;
   frozen?: boolean;
+  status?: PrimaryStatus | null;
+  confusedTurns?: number;
   windfury?: boolean;
   poisonous?: boolean;
   lifesteal?: boolean;
@@ -53,6 +57,7 @@ export interface EvolvePreviewData {
   bonusHealth: number;
   healsDamage: boolean;
   unfreezes: boolean;
+  curesStatus?: boolean;
   refreshesAttack: boolean;
   grantsRushAndDraw: boolean;
 }
@@ -119,6 +124,13 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   const hasDivineShield = minion.divineShield ?? kwSet.has('DivineShield');
   const hasStealth = minion.stealth ?? kwSet.has('Stealth');
   const hasFrozen = Boolean(minion.frozen);
+  const primaryStatus = minion.status ?? null;
+  const isBurned = primaryStatus?.kind === 'Burn';
+  const isToxic = primaryStatus?.kind === 'Toxic';
+  const isParalyzed = primaryStatus?.kind === 'Paralyze';
+  const isAsleep = primaryStatus?.kind === 'Sleep';
+  const isConfused = (minion.confusedTurns ?? 0) > 0;
+  const activeStatusKind = hasFrozen ? 'Freeze' : (primaryStatus?.kind ?? 'none');
   const hasDeathrattle = Boolean(minion.deathrattle || kwSet.has('Deathrattle'));
   const hasPoisonous = Boolean(minion.poisonous || kwSet.has('Poisonous'));
   const hasLifesteal = Boolean(minion.lifesteal || kwSet.has('Lifesteal'));
@@ -130,10 +142,10 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   const typeMeta = POKEMON_TYPE_META[minion.pokemonType];
 
   const atkColor =
-    minion.baseAttack !== undefined && minion.attack > minion.baseAttack
-      ? '#7ce868'
-      : minion.baseAttack !== undefined && minion.attack < minion.baseAttack
-        ? '#ff6b6b'
+    isBurned || (minion.baseAttack !== undefined && minion.attack < minion.baseAttack)
+      ? '#ff6b6b'
+      : minion.baseAttack !== undefined && minion.attack > minion.baseAttack
+        ? '#7ce868'
         : '#ffffff';
   const hpColor =
     minion.health < minion.maxHealth
@@ -182,11 +194,13 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       data-taunt={hasTaunt ? 'true' : 'false'}
       data-divine-shield={hasDivineShield ? 'true' : 'false'}
       data-type-guard={minion.typeGuard ? 'true' : 'false'}
+      data-status={activeStatusKind}
+      data-confused={isConfused ? 'true' : 'false'}
       data-spell-damage={spellDamage}
       role="button"
       tabIndex={0}
-      aria-label={`${minion.name} (${minion.attack}/${minion.health}, ${typeMeta.label}${hasTaunt ? `, ${t('Taunt')}` : ''}${hasDivineShield ? `, ${t('Divine Shield')}` : ''}${hasSpellDamage ? `, ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
-      title={`${minion.name} · ${minion.attack}/${minion.health} (${typeMeta.label}${hasSpellDamage ? ` · ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
+      aria-label={`${minion.name} (${minion.attack}/${minion.health}, ${typeMeta.label}${hasTaunt && !isAsleep ? `, ${t('Taunt')}` : ''}${hasDivineShield ? `, ${t('Divine Shield')}` : ''}${activeStatusKind !== 'none' ? `, ${KEYWORD_META[activeStatusKind].label}` : ''}${isConfused ? `, ${KEYWORD_META.Confuse.label}` : ''}${hasSpellDamage ? `, ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
+      title={`${minion.name} · ${minion.attack}/${minion.health} (${typeMeta.label}${activeStatusKind !== 'none' ? ` · ${KEYWORD_META[activeStatusKind].label}` : ''}${isConfused ? ` · ${KEYWORD_META.Confuse.label}` : ''}${hasSpellDamage ? ` · ${t('Spell Damage +{0}', spellDamage)}` : ''})`}
       className={[
         'relative flex h-[138px] w-[112px] select-none flex-col items-center justify-center transition-transform duration-150',
         minion.canAttack ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
@@ -256,6 +270,19 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         />
       )}
 
+      {/* Arcane Sapphire-Violet Spell Damage Aura & Orbiting Star Motes */}
+      {hasSpellDamage && (
+        <div
+          data-testid="spell-damage-aura"
+          className="hs-token-spell-aura"
+          aria-hidden="true"
+        >
+          <span className="hs-token-spell-mote hs-token-spell-mote--1" />
+          <span className="hs-token-spell-mote hs-token-spell-mote--2" />
+          <span className="hs-token-spell-mote hs-token-spell-mote--3" />
+        </div>
+      )}
+
       {evolvePreview && targeted && (
         <div
           data-testid="evolve-preview-badge"
@@ -276,28 +303,17 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
             <span>+{evolvePreview.bonusAttack}/+{evolvePreview.bonusHealth}</span>
             {evolvePreview.healsDamage && <span>{t('Full Heal')}</span>}
             {evolvePreview.unfreezes && <span>{t('Unfreeze')}</span>}
+            {evolvePreview.curesStatus && <span>{t('Cures Status')}</span>}
             {evolvePreview.refreshesAttack && <span>{t('Attack Again')}</span>}
             {evolvePreview.grantsRushAndDraw && <span>{t('Rush + Draw')}</span>}
             {!evolvePreview.healsDamage &&
               !evolvePreview.unfreezes &&
+              !evolvePreview.curesStatus &&
               !evolvePreview.refreshesAttack &&
               !evolvePreview.grantsRushAndDraw && (
                 <span>{t('Full HP · Keeps Buffs')}</span>
               )}
           </div>
-        </div>
-      )}
-
-      {/* Arcane Sapphire-Violet Spell Damage Aura & Orbiting Star Motes */}
-      {hasSpellDamage && (
-        <div
-          data-testid="spell-damage-aura"
-          className="hs-token-spell-aura"
-          aria-hidden="true"
-        >
-          <span className="hs-token-spell-mote hs-token-spell-mote--1" />
-          <span className="hs-token-spell-mote hs-token-spell-mote--2" />
-          <span className="hs-token-spell-mote hs-token-spell-mote--3" />
         </div>
       )}
 
@@ -336,7 +352,13 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       )}
 
       {hasTaunt && (
-        <img data-testid="taunt-shield" src="/ui/taunt.webp" alt="" draggable={false} className="hs-token-taunt" />
+        <img
+          data-testid="taunt-shield"
+          src="/ui/taunt.webp"
+          alt=""
+          draggable={false}
+          className={`hs-token-taunt${isAsleep ? ' opacity-35 grayscale' : ''}`}
+        />
       )}
 
       <div
@@ -364,6 +386,11 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         )}
         {hasStealth && <div className="hs-token-mist" />}
         {hasFrozen && <div data-testid="frozen-overlay" className="hs-token-frost" />}
+        {isBurned && <div data-testid="status-overlay-Burn" className="hs-token-burn" />}
+        {isToxic && <div data-testid="status-overlay-Toxic" className="hs-token-toxic" />}
+        {isParalyzed && <div data-testid="status-overlay-Paralyze" className="hs-token-paralyze" />}
+        {isAsleep && <div data-testid="status-overlay-Sleep" className="hs-token-sleep" />}
+        {isConfused && <div data-testid="status-overlay-Confuse" className="hs-token-confuse" />}
       </div>
       <img src="/ui/token.webp" alt="" draggable={false} className="hs-token-frame" data-golden={isGolden ? 'true' : 'false'} />
 
@@ -402,10 +429,34 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
         <TypeIcon type={minion.pokemonType} className="h-3.5 w-3.5" />
       </span>
 
-      {/* Summoning Sickness Zzz indicator (friendly minion that cannot attack yet) */}
-      {!minion.isEnemy && !minion.canAttack && !hasFrozen && (
+      {/* Active Pokemon Status Pills (top-left primary status, top-right volatile Confusion) */}
+      {(isBurned || isToxic || isParalyzed || isAsleep) && (
         <span
-          className="hs-minion-zzz pointer-events-none absolute right-2 top-3 z-25 text-[17px]"
+          data-testid={`status-badge-${primaryStatus!.kind}`}
+          className={`hs-status-pill hs-status-pill--${primaryStatus!.kind.toLowerCase()}`}
+          title={KEYWORD_META[primaryStatus!.kind].description}
+        >
+          {primaryStatus!.kind === 'Toxic'
+            ? `${t('Toxic')} ${primaryStatus!.next_damage}`
+            : primaryStatus!.kind === 'Sleep'
+              ? `${t('Sleep')} ${primaryStatus!.turns_left}`
+              : KEYWORD_META[primaryStatus!.kind].label}
+        </span>
+      )}
+      {isConfused && (
+        <span
+          data-testid="status-badge-Confuse"
+          className="hs-status-pill hs-status-pill--confuse"
+          title={KEYWORD_META.Confuse.description}
+        >
+          {t('Confuse')}
+        </span>
+      )}
+
+      {/* Sleep or Summoning Sickness Zzz indicator */}
+      {(isAsleep || (!minion.isEnemy && !minion.canAttack && !hasFrozen)) && (
+        <span
+          className={`hs-minion-zzz pointer-events-none absolute right-2 top-3 z-25 text-[17px]${isAsleep ? ' text-[#c4b5fd]' : ''}`}
           aria-hidden="true"
         >{t('zZ')}</span>
       )}
@@ -427,7 +478,14 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
           {hasDeathrattle && <span title={t('Deathrattle')}><GameIcon name="skull" className="h-3.5 w-3.5" /></span>}
           {hasPoisonous && <span title={t('Poisonous')}><GameIcon name="vial" className="h-3.5 w-3.5 text-[#8ff06a]" /></span>}
           {hasLifesteal && <span title={t('Lifesteal')}><GameIcon name="heart" className="h-3.5 w-3.5 text-[#ff8fa0]" /></span>}
-          {hasWindfury && <span title={t('Windfury')}><GameIcon name="wind" className="h-3.5 w-3.5 text-[#bfe6ff]" /></span>}
+          {hasWindfury && (
+            <span
+              title={t('Windfury')}
+              className={isParalyzed ? 'opacity-35' : undefined}
+            >
+              <GameIcon name="wind" className="h-3.5 w-3.5 text-[#bfe6ff]" />
+            </span>
+          )}
         </div>
       )}
 

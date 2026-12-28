@@ -22,7 +22,7 @@ pub use cards::{
     validate_deck, AutoBuildError, AutoBuildOptions, AutoDeckResult, AutoDeckSummary,
     CardAssetMeta, CardDatabase, CardEffect, CardEntry, DeckArchetype, DeckEntry, DeckError,
     EffectOutcome, EvolutionPair, HeroClassMeta, HeroPowerDef, HeroPowerEffect, OwnedCollection,
-    SecretTrigger, SynergyTag, DECK_SIZE,
+    SecretTrigger, StatusTargetScope, SynergyTag, DECK_SIZE,
 };
 pub use damage::{
     apply_aoe_damage, apply_damage, apply_healing, board_negates_weakness, calculate_damage,
@@ -36,11 +36,14 @@ pub use engine::{
 };
 pub use events::{EventQueue, GameEvent};
 pub use keywords::{
-    apply_overload, board_has_active_taunt, build_discover_options, can_hero_attack_now,
-    can_minion_attack_now, freeze_target, has_active_taunt, is_combo_active,
-    is_minion_targetable_by, misdirection_candidates, pick_misdirection_target,
+    apply_overload, apply_status_to_minion, board_has_active_taunt, build_discover_options,
+    can_hero_attack_now, can_minion_attack_now, clear_all_statuses_on_minion, freeze_target,
+    has_active_taunt, is_combo_active, is_immune_to_status, is_minion_targetable_by,
+    misdirection_candidates, pick_misdirection_target, process_status_effects_at_turn_end,
     refresh_overload_on_turn_start, silence_minion, thaw_frozen_characters_at_turn_end,
     total_spell_damage, validate_attack_target, validate_choose_one_index, SecretBehavior,
+    BURN_ATTACK_PENALTY, BURN_TURN_END_DAMAGE, CONFUSE_MAX_TURNS, CONFUSE_SELF_DAMAGE,
+    CONFUSE_SELF_HIT_PCT, PARALYZE_STALL_PCT, SLEEP_MAX_TURNS,
 };
 pub use modifiers::{
     passive_bonus_card_draw_turn1, passive_bonus_heal, passive_end_of_turn_hand_discount,
@@ -64,8 +67,9 @@ pub use type_chart::{
 pub use types::{
     CardDef, CardFinish, CardInstance, CardKind, EngineError, EntityId, GameAction, GamePhase,
     GameState, HeroClass, HeroState, Keyword, MinionInstance, PendingDiscover, PlayerId,
-    PlayerState, PokemonType, Rarity, SecretInstance, TargetRef, ValidAction, WeaponState,
-    DEFAULT_HERO_HP, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA,
+    PlayerState, PokemonType, PrimaryStatus, Rarity, SecretInstance, StatusKind, TargetRef,
+    ValidAction, WeaponState, DEFAULT_HERO_HP, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE,
+    MAX_HAND_SIZE, MAX_MANA,
 };
 
 use serde::{Deserialize, Serialize};

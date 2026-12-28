@@ -145,9 +145,9 @@
     "kind": "Spell",
     "cost": 1,
     "keywords": [
-      "Freeze"
+      "Sleep"
     ],
-    "text": "Freeze all enemies."
+    "text": "Put an enemy minion to Sleep. Draw a card."
   },
   {
     "cardId": "esper_11",
@@ -690,8 +690,10 @@
     "rarity": "Rare",
     "kind": "Weapon",
     "cost": 3,
-    "keywords": [],
-    "text": "Equip a 3/3 Flame Fang.",
+    "keywords": [
+      "Burn"
+    ],
+    "text": "Burn. Equip a 3/3 Flame Fang.",
     "attack": 3,
     "health": 3
   },
@@ -1065,9 +1067,10 @@
     "kind": "Secret",
     "cost": 1,
     "keywords": [
-      "Secret"
+      "Secret",
+      "Paralyze"
     ],
-    "text": "Secret: After your opponent plays a minion, deal 1 damage to it and Freeze it."
+    "text": "Secret: After your opponent plays a minion, deal 1 damage to it and Paralyze it."
   },
   {
     "cardId": "electric_18",
@@ -1078,8 +1081,10 @@
     "rarity": "Epic",
     "kind": "Spell",
     "cost": 5,
-    "keywords": [],
-    "text": "Deal 2 damage to all enemy minions and give all friendly minions +1/+1."
+    "keywords": [
+      "Paralyze"
+    ],
+    "text": "Deal 2 damage to all enemy minions, Paralyze a random enemy minion, and give all friendly minions +1/+1."
   },
   {
     "cardId": "fairy_01",
@@ -1137,9 +1142,9 @@
     "kind": "Spell",
     "cost": 1,
     "keywords": [
-      "Silence"
+      "Confuse"
     ],
-    "text": "Silence an enemy minion. Draw a card."
+    "text": "Confuse an enemy minion. Draw a card."
   },
   {
     "cardId": "fairy_05",
@@ -1362,9 +1367,10 @@
     "kind": "Spell",
     "cost": 1,
     "keywords": [
-      "Combo"
+      "Combo",
+      "Toxic"
     ],
-    "text": "Deal 2 damage. Combo: Deal 2 more damage."
+    "text": "Deal 2 damage and inflict Toxic. Combo: Deal 1 more damage."
   },
   {
     "cardId": "dark_poison_02",
@@ -1407,9 +1413,11 @@
     "pokemonType": "Poison",
     "rarity": "Common",
     "kind": "Spell",
-    "cost": 1,
-    "keywords": [],
-    "text": "Deal 1 damage to all enemy minions. Draw a card."
+    "cost": 2,
+    "keywords": [
+      "Toxic"
+    ],
+    "text": "Deal 1 damage to all enemy minions, inflict Toxic on a random enemy minion, and draw a card."
   },
   {
     "cardId": "dark_poison_05",
@@ -1570,9 +1578,10 @@
     "cost": 7,
     "keywords": [
       "Stealth",
-      "Battlecry"
+      "Battlecry",
+      "Sleep"
     ],
-    "text": "Stealth. Battlecry: Deal 3 damage to all enemy minions and Freeze them.",
+    "text": "Stealth. Battlecry: Deal 2 damage to all enemy minions and put them to Sleep.",
     "attack": 5,
     "health": 5
   },
@@ -1899,8 +1908,10 @@
     "rarity": "Rare",
     "kind": "Spell",
     "cost": 3,
-    "keywords": [],
-    "text": "Deal 4 damage to an enemy minion and reduce its Attack by 2."
+    "keywords": [
+      "Burn"
+    ],
+    "text": "Deal 4 damage to an enemy minion and Burn it."
   },
   {
     "cardId": "water_18",
@@ -2004,8 +2015,10 @@
     "rarity": "Common",
     "kind": "Spell",
     "cost": 4,
-    "keywords": [],
-    "text": "Deal 3 damage to all minions."
+    "keywords": [
+      "Burn"
+    ],
+    "text": "Deal 2 damage to all enemy minions and Burn them."
   },
   {
     "cardId": "ghost_07",

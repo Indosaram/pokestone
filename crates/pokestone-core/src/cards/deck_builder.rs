@@ -499,6 +499,12 @@ fn inspect_effect_roles(effect: &CardEffect, is_spell: bool, roles: &mut CardRol
                 roles.aoe = true;
             }
         }
+        CardEffect::InflictStatus { scope, .. } => {
+            roles.sustain_or_taunt = true;
+            if matches!(scope, crate::cards::StatusTargetScope::AllEnemyMinions) {
+                roles.aoe = true;
+            }
+        }
         CardEffect::DestroyTargetMinion
         | CardEffect::DestroyDamagedMinion
         | CardEffect::DestroyMinionWithMinAttack { .. }
@@ -591,7 +597,8 @@ fn is_reactive_spell_effect(effect: &CardEffect) -> bool {
         | CardEffect::GrantAllFriendlyTypeGuard
         | CardEffect::ActivateInverseRoom { .. }
         | CardEffect::DealDamageToMinion { .. }
-        | CardEffect::FreezeEnemies { .. } => true,
+        | CardEffect::FreezeEnemies { .. }
+        | CardEffect::InflictStatus { .. } => true,
         CardEffect::Compound(steps) => steps.iter().any(is_reactive_spell_effect),
         CardEffect::Combo { base, .. } => is_reactive_spell_effect(base),
         CardEffect::ChooseOne { option_a, option_b } => {
@@ -660,6 +667,21 @@ fn score_effect_value(effect: &CardEffect, is_deathrattle: bool) -> f64 {
                 2.4
             } else {
                 1.1
+            }
+        }
+        CardEffect::InflictStatus { status, scope } => {
+            let base = match status {
+                crate::types::StatusKind::Burn => 1.8,
+                crate::types::StatusKind::Toxic => 1.9,
+                crate::types::StatusKind::Paralyze => 1.6,
+                crate::types::StatusKind::Sleep => 1.8,
+                crate::types::StatusKind::Freeze => 1.1,
+                crate::types::StatusKind::Confuse => 1.5,
+            };
+            match scope {
+                crate::cards::StatusTargetScope::AllEnemyMinions => base * 1.9,
+                crate::cards::StatusTargetScope::TargetEnemyMinion => base,
+                crate::cards::StatusTargetScope::RandomEnemyMinion => base * 0.85,
             }
         }
         CardEffect::DestroyTargetMinion => 4.8,

@@ -184,6 +184,8 @@ fn push_board_minion(
         divine_shield,
         stealth,
         frozen: false,
+        status: None,
+        confused_turns: 0,
         silenced: false,
         summoning_sick: false,
         attacks_this_turn: 0,

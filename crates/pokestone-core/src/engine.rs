@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::cards::{CardDatabase, CardEffect, SecretTrigger, TargetRule, WATER_TOTEM_IDS};
+use crate::cards::{
+    execute_inflict_status, CardDatabase, CardEffect, SecretTrigger, TargetRule, WATER_TOTEM_IDS,
+};
 use crate::damage::{
     apply_aoe_damage, apply_damage, apply_healing, board_negates_weakness,
     consume_type_burst_charge, ensure_type_burst_available, resolve_damage_for_target,
@@ -18,9 +20,10 @@ use crate::events::GameEvent;
 use crate::keywords::{
     apply_overload, board_has_active_taunt, build_discover_options, can_hero_attack_now,
     can_minion_attack_now, freeze_target, has_active_taunt, is_combo_active,
-    is_minion_targetable_by, pick_misdirection_target, refresh_overload_on_turn_start,
-    silence_minion, thaw_frozen_characters_at_turn_end, total_spell_damage,
-    validate_attack_target, validate_choose_one_index, SecretBehavior,
+    is_minion_targetable_by, pick_misdirection_target, process_status_effects_at_turn_end,
+    refresh_overload_on_turn_start, silence_minion, thaw_frozen_characters_at_turn_end,
+    total_spell_damage, validate_attack_target, validate_choose_one_index, SecretBehavior,
+    CONFUSE_SELF_DAMAGE, CONFUSE_SELF_HIT_PCT, PARALYZE_STALL_PCT,
 };
 use crate::mechanics::{evolves_from, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
 use crate::modifiers::{
@@ -38,9 +41,9 @@ use crate::modifiers::{
 use crate::type_chart::{effective_matchup, Effectiveness};
 use crate::types::{
     CardDef, CardFinish, CardInstance, CardKind, EngineError, EntityId, GameAction, GamePhase,
-    GameState, HeroClass, Keyword, MinionInstance, PlayerId, PokemonType, Rarity, SecretInstance,
-    TargetRef, ValidAction, WeaponState, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE, MAX_HAND_SIZE,
-    MAX_MANA,
+    GameState, HeroClass, Keyword, MinionInstance, PlayerId, PokemonType, PrimaryStatus, Rarity,
+    SecretInstance, StatusKind, TargetRef, ValidAction, WeaponState, DEFAULT_TYPE_BURST_CHARGES,
+    MAX_BOARD_SIZE, MAX_HAND_SIZE, MAX_MANA,
 };
 
 /// Attack and Health an evolved minion gains.
@@ -933,6 +936,14 @@ impl GameEngine {
             }
         }
 
+        // End-of-turn Pokemon status ticks (Burn, Toxic) and turn countdowns (Sleep, Confuse).
+        process_status_effects_at_turn_end(&mut self.state, player);
+        self.resolve_deaths();
+        self.resolve_reactions();
+        if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+            return Ok(());
+        }
+
         // Hearthstone freeze expiration: frozen characters that could have attacked and did not
         // thaw at the end of their controller's turn.
         thaw_frozen_characters_at_turn_end(self.state.player_mut(player));
@@ -1029,8 +1040,9 @@ impl GameEngine {
             return;
         }
         let board = &self.state.player(owner).board;
-        let Some(minion) =
-            board.iter().find(|m| m.entity_id == entity_id && !m.silenced && m.health > 0)
+        let Some(minion) = board
+            .iter()
+            .find(|m| m.entity_id == entity_id && !m.silenced && !m.is_asleep() && m.health > 0)
         else {
             return;
         };
@@ -1306,6 +1318,8 @@ impl GameEngine {
                     divine_shield,
                     stealth,
                     frozen: false,
+                    status: None,
+                    confused_turns: 0,
                     silenced: false,
                     summoning_sick: true,
                     attacks_this_turn: 0,
@@ -1599,9 +1613,15 @@ impl GameEngine {
                 keywords.push(*keyword);
             }
         }
+        let burn_restore = match before.status {
+            Some(PrimaryStatus::Burn { attack_penalty }) => attack_penalty,
+            _ => 0,
+        };
         MinionInstance {
             entity_id: before.entity_id,
-            attack: (fresh.attack + before.attack - base_attack + EVOLVE_BONUS + extra_attack)
+            attack: (fresh.attack + (before.attack + burn_restore) - base_attack
+                + EVOLVE_BONUS
+                + extra_attack)
                 .max(0),
             health: max_health,
             max_health,
@@ -1609,6 +1629,8 @@ impl GameEngine {
             divine_shield: fresh.divine_shield || before.divine_shield,
             stealth: fresh.stealth || before.stealth,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             summoning_sick: before.summoning_sick,
             attacks_this_turn: 0,
             type_guard: before.type_guard,
@@ -1712,6 +1734,66 @@ impl GameEngine {
 
         // Validate defender (Taunt, Stealth, Rush minion-only).
         validate_attack_target(&self.state, player, rush_only, defender)?;
+
+        // Mainline Pokemon attack-attempt status checks: Paralysis (25% stall) -> Confusion (33% self-hit for 2).
+        // Failed attacks consume the minion's attack for the turn without spending Type Burst or triggering Secrets.
+        if let TargetRef::Minion(eid) = attacker {
+            let (is_paralyzed, is_confused) = self
+                .state
+                .player(player)
+                .board
+                .iter()
+                .find(|m| m.entity_id == eid)
+                .map(|m| (m.is_paralyzed(), m.is_confused()))
+                .unwrap_or((false, false));
+
+            if is_paralyzed && self.state.rng.gen_range_usize(0..100) < PARALYZE_STALL_PCT {
+                if let Some(m) = self
+                    .state
+                    .player_mut(player)
+                    .board
+                    .iter_mut()
+                    .find(|m| m.entity_id == eid)
+                {
+                    m.attacks_this_turn += 1;
+                }
+                self.state.event_queue.push(GameEvent::StatusTriggered {
+                    target: attacker,
+                    status: StatusKind::Paralyze,
+                    damage: 0,
+                    attack_prevented: true,
+                });
+                return Ok(());
+            }
+
+            if is_confused && self.state.rng.gen_range_usize(0..100) < CONFUSE_SELF_HIT_PCT {
+                if let Some(m) = self
+                    .state
+                    .player_mut(player)
+                    .board
+                    .iter_mut()
+                    .find(|m| m.entity_id == eid)
+                {
+                    m.attacks_this_turn += 1;
+                }
+                let self_hit = apply_damage(
+                    &mut self.state,
+                    None,
+                    attacker,
+                    CONFUSE_SELF_DAMAGE,
+                    None,
+                    DamageModifiers::default(),
+                );
+                self.state.event_queue.push(GameEvent::StatusTriggered {
+                    target: attacker,
+                    status: StatusKind::Confuse,
+                    damage: self_hit.actual_damage,
+                    attack_prevented: true,
+                });
+                self.resolve_deaths();
+                return Ok(());
+            }
+        }
 
         // --- All validations passed; resolve combat ---
         let type_burst_charges_remaining = if apply_type_effectiveness {
@@ -1824,7 +1906,12 @@ impl GameEngine {
 
         // Attacker deals damage to effective_defender (Heroes are typeless x1; Minions apply
         // Type Burst, Inverse Room, Solid Rock aura, Resist Berry, Type Guard, Weakness Policy).
-        let atk_mods = DamageModifiers::from_keywords(&atk_keywords, Some(player), true);
+        let atk_mods = if matches!(attacker, TargetRef::Hero(_)) {
+            DamageModifiers::from_keywords(&atk_keywords, Some(player), true)
+                .with_weapon_status_keywords(&atk_keywords)
+        } else {
+            DamageModifiers::from_keywords(&atk_keywords, Some(player), true)
+        };
         self.deal_typed_damage(
             player,
             Some(attacker),
@@ -2182,6 +2269,8 @@ impl GameEngine {
             divine_shield,
             stealth,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: true,
             attacks_this_turn: 0,
@@ -2675,6 +2764,7 @@ impl GameEngine {
                 for minion in &p_state.board {
                     if minion.attack <= 0
                         || minion.frozen
+                        || minion.is_asleep()
                         || minion.attacks_this_turn >= minion.max_attacks_per_turn()
                     {
                         continue;
@@ -3227,6 +3317,9 @@ impl GameEngine {
                     freeze_target(&mut self.state, resolved);
                 }
             }
+            CardEffect::InflictStatus { status, scope } => {
+                let _ = execute_inflict_status(&mut self.state, opponent, *status, *scope, target);
+            }
             CardEffect::DestroyTargetMinion => {
                 let target_eid = match target {
                     Some(TargetRef::Minion(eid)) => Some(eid),
@@ -3511,6 +3604,8 @@ impl GameEngine {
                                 divine_shield: next_d.keywords.contains(&Keyword::DivineShield),
                                 stealth: next_d.keywords.contains(&Keyword::Stealth),
                                 frozen: false,
+                                status: None,
+                                confused_turns: 0,
                                 silenced: false,
                                 summoning_sick: before.summoning_sick,
                                 attacks_this_turn: before.attacks_this_turn,

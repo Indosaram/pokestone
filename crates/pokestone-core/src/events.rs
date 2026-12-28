@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::type_chart::Effectiveness;
-use crate::types::{EntityId, PlayerId, PokemonType, TargetRef};
+use crate::types::{EntityId, PlayerId, PokemonType, StatusKind, TargetRef};
 
 /// Discrete domain events emitted by the deterministic rules engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +103,29 @@ pub enum GameEvent {
     },
     DivineShieldPopped {
         entity_id: EntityId,
+    },
+    /// A Pokemon status condition was inflicted on a character.
+    StatusApplied {
+        target: TargetRef,
+        status: StatusKind,
+    },
+    /// A Pokemon status condition triggered (turn-end Burn/Toxic tick, Paralyze stall, or Confuse self-hit).
+    StatusTriggered {
+        target: TargetRef,
+        status: StatusKind,
+        damage: i32,
+        attack_prevented: bool,
+    },
+    /// A Pokemon status condition expired, woke up on damage, or was cured.
+    StatusCleared {
+        target: TargetRef,
+        status: StatusKind,
+    },
+    /// A minion's elemental type made it immune to an attempted status condition.
+    StatusImmune {
+        target: TargetRef,
+        status: StatusKind,
+        pokemon_type: PokemonType,
     },
     /// `entity_id` stays the same; the card on the board changes.
     MinionEvolved {

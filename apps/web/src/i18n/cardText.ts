@@ -9,6 +9,11 @@ const KEYWORDS: Record<string, string> = {
   Stealth: '은신',
   Lifesteal: '생명력 흡수',
   Poisonous: '독성',
+  Burn: '화상',
+  Toxic: '맹독',
+  Paralyze: '마비',
+  Sleep: '잠듬',
+  Confuse: '혼란',
   Battlecry: '전투의 함성',
   Deathrattle: '죽음의 메아리',
   Combo: '연계',
@@ -44,6 +49,7 @@ const TARGETS: Record<string, string> = {
   it: '그 하수인',
   them: '그 대상들',
   'a random enemy': '무작위 적 하나',
+  'a random enemy minion': '무작위 적 하수인 하나',
 };
 
 const NAMES: Record<string, string> = {
@@ -125,6 +131,10 @@ const VERBS = {
   take: ['받습니다', '받고'],
   heal: ['회복시킵니다', '회복시키고'],
   freeze: ['빙결시킵니다', '빙결시키고'],
+  paralyze: ['마비시킵니다', '마비시키고'],
+  confuse: ['혼란시킵니다', '혼란시키고'],
+  make: ['만듭니다', '만들고'],
+  inflict: ['부여합니다', '부여하고'],
   silence: ['침묵시킵니다', '침묵시키고'],
   destroy: ['처치합니다', '처치하고'],
   summon: ['소환합니다', '소환하고'],
@@ -177,6 +187,12 @@ const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
   [/^give (.+) (\+\d+\/\+\d+)$/i, (m) => [`${TARGETS[m[1]]}에게 ${withObject(m[2])}`, 'give']],
   [/^give (.+) \+(\d+) Attack$/i, (m) => [`${TARGETS[m[1]]}에게 공격력을 +${m[2]}`, 'give']],
   [/^freeze (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'freeze']],
+  [/^burn (.+)$/i, (m) => [`${withObject(TARGETS[m[1]])} 화상 상태로`, 'make']],
+  [/^paralyze (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'paralyze']],
+  [/^confuse (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'confuse']],
+  [/^put (.+) to Sleep$/i, (m) => [`${withObject(TARGETS[m[1]])} 잠듬 상태로`, 'make']],
+  [/^inflict Toxic on (.+)$/i, (m) => [`${TARGETS[m[1]]}에게 맹독을`, 'inflict']],
+  [/^inflict Toxic$/i, () => ['맹독을', 'inflict']],
   [/^silence (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'silence']],
   [/^destroy an enemy minion with (\d+) or more Attack$/i, (m) => [`공격력이 ${m[1]} 이상인 적 하수인 하나를`, 'destroy']],
   [/^destroy (.+)$/i, (m) => [withObject(TARGETS[m[1]]), 'destroy']],
@@ -189,7 +205,7 @@ const CLAUSES: Array<[RegExp, (m: RegExpExecArray) => Clause]> = [
 ];
 
 const JOIN =
-  /, and |, (?=(?:draw|freeze|restore|give|deal|summon|gain|reduce|return|remove|destroy|discover)\b)| and (?=(?:restore|give|draw|deal|summon|gain|freeze|take|reduce|return|remove|destroy|discover|\d+ damage)\b)/i;
+  /, and |, (?=(?:draw|freeze|burn|paralyze|confuse|put|inflict|restore|give|deal|summon|gain|reduce|return|remove|destroy|discover)\b)| and (?=(?:restore|give|draw|deal|summon|gain|freeze|burn|paralyze|confuse|put|inflict|take|reduce|return|remove|destroy|discover|\d+ damage)\b)/i;
 
 function effect(english: string): string {
   for (const [pattern, build] of CONDITIONS) {

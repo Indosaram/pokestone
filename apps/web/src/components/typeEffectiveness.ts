@@ -19,6 +19,11 @@ export type CardKeyword =
   | 'Lifesteal'
   | 'Poisonous'
   | 'Freeze'
+  | 'Burn'
+  | 'Toxic'
+  | 'Paralyze'
+  | 'Sleep'
+  | 'Confuse'
   | 'Silence'
   | 'Discover'
   | 'Overload'
@@ -444,6 +449,31 @@ export const KEYWORD_META: Record<
     label: t('Freeze'),
     description: t('Frozen characters miss their next attack.'),
     symbol: '❄',
+  },
+  Burn: {
+    label: t('Burn'),
+    description: t('Reduces Attack by 2 (min 1) and deals 1 damage at turn end. Fire Pokémon are immune.'),
+    symbol: '🔥',
+  },
+  Toxic: {
+    label: t('Toxic'),
+    description: t('Deals escalating damage (1, 2, 3...) at turn end. Poison and Steel Pokémon are immune.'),
+    symbol: '☠',
+  },
+  Paralyze: {
+    label: t('Paralyze'),
+    description: t('Disables Windfury and gives a 25% chance to fail each attack. Electric Pokémon are immune.'),
+    symbol: '⚡',
+  },
+  Sleep: {
+    label: t('Sleep'),
+    description: t('Cannot attack; Taunt and ongoing abilities pause for up to 2 turns. Wakes immediately on taking damage.'),
+    symbol: '💤',
+  },
+  Confuse: {
+    label: t('Confuse'),
+    description: t('Lasts 2 turns; 33% chance to hit itself for 2 damage when attacking. Can stack with primary statuses.'),
+    symbol: '💫',
   },
   Silence: {
     label: t('Silence'),

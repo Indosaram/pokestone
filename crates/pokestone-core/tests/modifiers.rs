@@ -418,6 +418,8 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
             divine_shield: false,
             stealth: false,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
@@ -477,11 +479,11 @@ fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp
         .expect("use p1 hero power");
     assert_eq!(engine.state.player(PlayerId::P1).battle_stats.hero_powers_used, 1);
 
-    // 5. End turn -> P2 uses Grass hero power (+1 attack, +1 armor), heals via Fairy spell/effect, and attacks P1 hero triggering Fire Spin!
+    // 5. End turn -> P2 uses Grass hero power (+1 attack, +1 armor), heals via Life Dew, and attacks P1 hero triggering Fire Spin!
     engine.apply_action(GameAction::EndTurn { player: PlayerId::P1 }).unwrap();
     engine.state.player_mut(PlayerId::P2).mana = 10;
     engine.state.player_mut(PlayerId::P2).hero.hp = 20;
-    let c_heal = make_card(&mut engine, "fairy_02", PlayerId::P2);
+    let c_heal = make_card(&mut engine, "water_10", PlayerId::P2);
     engine.state.player_mut(PlayerId::P2).hand.insert(0, c_heal);
     engine
         .apply_action(GameAction::PlayCard {

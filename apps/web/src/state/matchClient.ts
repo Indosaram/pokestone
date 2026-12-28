@@ -65,6 +65,14 @@ export interface CardInstance {
   owner: PlayerId;
 }
 
+export type StatusKind = 'Burn' | 'Toxic' | 'Paralyze' | 'Sleep' | 'Freeze' | 'Confuse';
+
+export type PrimaryStatus =
+  | { kind: 'Burn'; attack_penalty: number }
+  | { kind: 'Toxic'; next_damage: number }
+  | { kind: 'Paralyze' }
+  | { kind: 'Sleep'; turns_left: number };
+
 export interface MinionInstance {
   entity_id: number;
   card_id: string;
@@ -79,6 +87,8 @@ export interface MinionInstance {
   divine_shield: boolean;
   stealth: boolean;
   frozen: boolean;
+  status?: PrimaryStatus | null;
+  confused_turns?: number;
   silenced: boolean;
   summoning_sick: boolean;
   attacks_this_turn: number;

@@ -228,6 +228,55 @@ describe('MinionToken, HandArc & TargetingArrow', () => {
     expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-type-guard')).toBe('true');
   });
 
+  it('renders Pokemon status condition overlays and badges (including stacked Confuse)', () => {
+    const { rerender } = render(
+      <MinionToken
+        minion={makeMinion({
+          status: { kind: 'Burn', attack_penalty: 2 },
+          confusedTurns: 2,
+        })}
+      />,
+    );
+    expect(screen.getByTestId('status-overlay-Burn')).toBeTruthy();
+    expect(screen.getByTestId('status-badge-Burn')).toBeTruthy();
+    expect(screen.getByTestId('status-overlay-Confuse')).toBeTruthy();
+    expect(screen.getByTestId('status-badge-Confuse')).toBeTruthy();
+    expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-status')).toBe('Burn');
+    expect(screen.getByTestId('minion-token-minion-1').getAttribute('data-confused')).toBe('true');
+
+    rerender(
+      <MinionToken
+        minion={makeMinion({
+          status: { kind: 'Toxic', next_damage: 3 },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('status-overlay-Toxic')).toBeTruthy();
+    expect(screen.getByTestId('status-badge-Toxic').textContent).toContain('3');
+
+    rerender(
+      <MinionToken
+        minion={makeMinion({
+          status: { kind: 'Paralyze' },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('status-overlay-Paralyze')).toBeTruthy();
+    expect(screen.getByTestId('status-badge-Paralyze')).toBeTruthy();
+
+    rerender(
+      <MinionToken
+        minion={makeMinion({
+          taunt: true,
+          status: { kind: 'Sleep', turns_left: 2 },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('status-overlay-Sleep')).toBeTruthy();
+    expect(screen.getByTestId('status-badge-Sleep').textContent).toContain('2');
+    expect(screen.getByTestId('taunt-shield').className).toContain('opacity-35');
+  });
+
   it('renders fanned HandArc and curved SVG TargetingArrow overlay', () => {
     const entries: HandCardEntry[] = [
       { instanceId: 'h1', card: makeCard({ cardId: 'c1', name: 'Charmander', dexId: 4 }), playable: true },

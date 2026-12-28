@@ -119,6 +119,11 @@ const KNOWN_KEYWORDS = new Set<CardKeyword>([
   'Lifesteal',
   'Poisonous',
   'Freeze',
+  'Burn',
+  'Toxic',
+  'Paralyze',
+  'Sleep',
+  'Confuse',
   'Silence',
   'Discover',
   'Overload',
@@ -297,6 +302,8 @@ function minionToTokenData(
     divineShield: m.divine_shield,
     stealth: m.stealth,
     frozen: m.frozen,
+    status: m.status ?? null,
+    confusedTurns: m.confused_turns ?? 0,
     windfury: keywords.includes('Windfury'),
     poisonous: keywords.includes('Poisonous'),
     lifesteal: keywords.includes('Lifesteal'),
@@ -362,6 +369,8 @@ function minionToCardViewData(m: MinionInstance): CardViewData {
   if (!m.silenced && m.stealth) liveKeywords.add('Stealth');
   if (!m.silenced && m.spell_damage > 0) liveKeywords.add('SpellDamage');
   if (m.frozen) liveKeywords.add('Freeze');
+  if (m.status) liveKeywords.add(m.status.kind);
+  if ((m.confused_turns ?? 0) > 0) liveKeywords.add('Confuse');
 
   return {
     cardId: m.card_id,
@@ -406,6 +415,30 @@ function buildMinionTooltipNotes(m: MinionInstance, isWild: boolean): BattleTool
     if (m.spell_damage > 0) pushKeyword('SpellDamage');
   }
   if (m.frozen) pushKeyword('Freeze');
+  if (m.status) {
+    seen.add(m.status.kind);
+    const detail =
+      m.status.kind === 'Burn'
+        ? t('Burned (-{0} ATK · 1 DMG/turn)', m.status.attack_penalty)
+        : m.status.kind === 'Toxic'
+          ? t('Toxic (Next turn-end DMG: {0})', m.status.next_damage)
+          : m.status.kind === 'Sleep'
+            ? t('Asleep ({0} turns left · Wakes on damage)', m.status.turns_left)
+            : KEYWORD_META.Paralyze.description;
+    notes.push({
+      id: m.status.kind,
+      title: KEYWORD_META[m.status.kind].label,
+      description: detail,
+    });
+  }
+  if ((m.confused_turns ?? 0) > 0) {
+    seen.add('Confuse');
+    notes.push({
+      id: 'Confuse',
+      title: KEYWORD_META.Confuse.label,
+      description: t('Confused ({0} turns left · 33% self-hit 2)', m.confused_turns ?? 0),
+    });
+  }
   if (m.type_guard) {
     notes.push({
       id: 'TypeGuard',
@@ -599,6 +632,62 @@ function formatGameEvent(
       label: t('Spell countered'),
       detail: `${who(p.caster)}: ${resolveCardName(p.card_id)}`,
       tone: 'burst',
+    };
+  }
+
+  if ('StatusApplied' in event) {
+    const p = event.StatusApplied as { target: TargetRef; status: string };
+    return {
+      id: `ev-${index}-status-applied`,
+      icon: 'power',
+      label: t('Status: {0}', t(p.status)),
+      detail: t('Status afflicted: {0}', t(p.status)),
+      tone: 'burst',
+    };
+  }
+
+  if ('StatusTriggered' in event) {
+    const p = event.StatusTriggered as {
+      target: TargetRef;
+      status: string;
+      damage: number;
+      attack_prevented: boolean;
+    };
+    const detail = p.attack_prevented
+      ? p.status === 'Paralyze'
+        ? t('Paralyzed — failed to attack!')
+        : t('Hurt itself in confusion!')
+      : p.status === 'Burn'
+        ? t('Burn damage ({0})', p.damage)
+        : t('Toxic damage ({0})', p.damage);
+    return {
+      id: `ev-${index}-status-trig`,
+      icon: 'impact',
+      label: t('Status: {0}', t(p.status)),
+      detail,
+      tone: 'combat',
+    };
+  }
+
+  if ('StatusCleared' in event) {
+    const p = event.StatusCleared as { target: TargetRef; status: string };
+    return {
+      id: `ev-${index}-status-clear`,
+      icon: 'check',
+      label: t('Status: {0}', t(p.status)),
+      detail: t('Status cleared: {0}', t(p.status)),
+      tone: 'neutral',
+    };
+  }
+
+  if ('StatusImmune' in event) {
+    const p = event.StatusImmune as { target: TargetRef; status: string; pokemon_type: string };
+    return {
+      id: `ev-${index}-status-immune`,
+      icon: 'secret',
+      label: t('IMMUNE TO STATUS!'),
+      detail: t('{0} is immune to {1} ({2})', t('Minion'), t(p.status), t(p.pokemon_type)),
+      tone: 'neutral',
     };
   }
 
@@ -861,18 +950,20 @@ function computeEvolvePreview(
   const baseCat = getCatalogCard(onto.card_id);
   const baseAtk = baseCat?.attack ?? 0;
   const baseHp = baseCat?.health ?? 1;
+  const burnRestore = onto.status?.kind === 'Burn' ? onto.status.attack_penalty : 0;
   const bonusAttack = 1 + mods.extraAttack;
   const bonusHealth = 1 + mods.extraHealth;
   return {
     cost,
     savedMana: Math.max(0, effectiveDirectCost - cost),
     targetName: card.name,
-    resultingAttack: Math.max(0, (card.attack ?? 0) + onto.attack - baseAtk + bonusAttack),
+    resultingAttack: Math.max(0, (card.attack ?? 0) + (onto.attack + burnRestore) - baseAtk + bonusAttack),
     resultingHealth: Math.max(1, (card.health ?? 1) + onto.max_health - baseHp + bonusHealth),
     bonusAttack,
     bonusHealth,
     healsDamage: onto.health < onto.max_health,
     unfreezes: onto.frozen,
+    curesStatus: Boolean(onto.status || (onto.confused_turns ?? 0) > 0),
     refreshesAttack: !onto.summoning_sick && onto.attacks_this_turn > 0,
     grantsRushAndDraw: mods.grantsRushAndDraw,
   };
@@ -1999,6 +2090,41 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         if (needsFallbackAudio && !playedInverseRoom) {
           audio.playInverseRoom();
           playedInverseRoom = true;
+        }
+        continue;
+      }
+      if ('StatusImmune' in ev) {
+        const p = ev.StatusImmune as { status: string; pokemon_type: string };
+        setImpactCallout({
+          id: match.lastUpdatedAt,
+          headline: t('IMMUNE TO STATUS!'),
+          multiplier: '',
+          detail: t('{0} is immune to {1} ({2})', t('Minion'), t(p.status), t(p.pokemon_type)),
+          tone: 'immune',
+        });
+        if (needsFallbackAudio && !playedImmune) {
+          audio.playImmune();
+          playedImmune = true;
+        }
+        continue;
+      }
+      if ('StatusTriggered' in ev) {
+        const p = ev.StatusTriggered as {
+          status: string;
+          damage: number;
+          attack_prevented: boolean;
+        };
+        if (p.attack_prevented) {
+          setImpactCallout({
+            id: match.lastUpdatedAt,
+            headline: p.status === 'Paralyze' ? t('PARALYZED!') : t('CONFUSED!'),
+            multiplier: p.damage > 0 ? `-${p.damage}` : '',
+            detail:
+              p.status === 'Paralyze'
+                ? t('Paralyzed — failed to attack!')
+                : t('Hurt itself in confusion!'),
+            tone: 'resist',
+          });
         }
         continue;
       }

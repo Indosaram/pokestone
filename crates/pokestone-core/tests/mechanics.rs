@@ -450,7 +450,7 @@ fn new_conditional_and_utility_spells_enforce_rules_cleanly() {
 }
 
 #[test]
-fn fire_spin_only_triggers_on_hero_attack_and_thunder_wave_freezes_played_minion() {
+fn fire_spin_only_triggers_on_hero_attack_and_thunder_wave_paralyzes_played_minion() {
     let mut engine = my_turn();
     play(&mut engine, "fire_07", None); // Fire Spin (ExplosiveTrap 2)
     play(&mut engine, "electric_17", None); // Thunder Wave (OnEnemyPlayMinion)
@@ -459,7 +459,7 @@ fn fire_spin_only_triggers_on_hero_attack_and_thunder_wave_freezes_played_minion
     engine.apply_action(GameAction::EndTurn { player: ME }).unwrap();
     engine.state.player_mut(FOE).mana = 10;
 
-    // FOE plays a minion -> Thunder Wave deals 1 damage and Freezes it.
+    // FOE plays a minion -> Thunder Wave deals 1 damage and Paralyzes it.
     let foe_hand_idx = {
         let eid = engine.state.alloc_entity_id();
         let hand = &mut engine.state.player_mut(FOE).hand;
@@ -484,7 +484,7 @@ fn fire_spin_only_triggers_on_hero_attack_and_thunder_wave_freezes_played_minion
         .unwrap();
     let played_minion = &engine.state.player(FOE).board[0];
     assert_eq!(played_minion.health, 5, "Thunder Wave deals 1 damage to played minion");
-    assert!(played_minion.frozen, "Thunder Wave freezes played minion");
+    assert!(played_minion.is_paralyzed(), "Thunder Wave paralyzes played minion");
 
     // FOE summons a Charge minion and trades into ME's minion -> Fire Spin MUST NOT trigger!
     let charger = engine.summon_token(FOE, "fire_05").expect("Ponyta 4/2 Charge");

@@ -13,16 +13,18 @@
 
 use std::collections::HashSet;
 
-use crate::cards::{CardDatabase, CardEffect, SecretTrigger};
+use crate::cards::{CardDatabase, CardEffect, SecretTrigger, StatusTargetScope};
 use crate::damage::{board_negates_weakness, resolve_damage_for_target, target_pokemon_type};
 use crate::engine::{GameEngine, HERO_POWER_COST, THE_COIN_CARD_ID};
-use crate::keywords::{board_has_active_taunt, has_active_taunt, total_spell_damage};
+use crate::keywords::{
+    board_has_active_taunt, has_active_taunt, is_immune_to_status, total_spell_damage,
+};
 use crate::mechanics::TriggerEvent;
 use crate::type_chart::{effective_matchup, Effectiveness};
 use crate::types::{
     CardDef, CardKind, EntityId, GameAction, GamePhase, HeroClass, Keyword, MinionInstance,
-    PlayerId, PokemonType, TargetRef, ValidAction, DEFAULT_TYPE_BURST_CHARGES, MAX_BOARD_SIZE,
-    MAX_HAND_SIZE,
+    PlayerId, PokemonType, StatusKind, TargetRef, ValidAction, DEFAULT_TYPE_BURST_CHARGES,
+    MAX_BOARD_SIZE, MAX_HAND_SIZE,
 };
 
 /// Chooses a deterministic mulligan action for `player_id` strictly from
@@ -118,6 +120,7 @@ fn is_reactive_mulligan_effect(effect: &CardEffect) -> bool {
         | CardEffect::ReduceAttack { .. }
         | CardEffect::EvolveMinion { .. }
         | CardEffect::SilenceTarget
+        | CardEffect::InflictStatus { .. }
         | CardEffect::RestoreHealth { .. }
         | CardEffect::RestoreHeroHealth { .. }
         | CardEffect::RestoreAllFriendly { .. }
@@ -427,6 +430,10 @@ fn choose_discover_action(
                             if low_hp { amount as f64 * 1.5 } else { 0.5 }
                         }
                         CardEffect::DrawCards { count, .. } => count as f64 * 2.5,
+                        CardEffect::InflictStatus { scope, .. } => match scope {
+                            StatusTargetScope::AllEnemyMinions => if opp_wide { 5.0 } else { 2.0 },
+                            _ => if opp.board.is_empty() { 1.5 } else { 3.5 },
+                        },
                         _ => 1.0,
                     };
                 }
@@ -464,7 +471,7 @@ fn collect_ready_attackers(engine: &GameEngine, player_id: PlayerId) -> Vec<Read
     let mut attackers = Vec::new();
 
     for m in &me.board {
-        if m.attack <= 0 || m.frozen {
+        if m.attack <= 0 || m.frozen || m.is_asleep() {
             continue;
         }
         let max_atk = m.max_attacks_per_turn();
@@ -1070,6 +1077,18 @@ fn minion_threat_value(m: &MinionInstance) -> f64 {
         if m.spell_damage > 0 {
             v += m.spell_damage as f64 * 2.2;
         }
+    }
+    if m.is_asleep() {
+        v *= 0.45;
+    } else if m.is_paralyzed() {
+        v *= 0.78;
+    } else if m.is_toxic() {
+        v *= 0.82;
+    } else if m.is_burned() {
+        v *= 0.88;
+    }
+    if m.is_confused() {
+        v *= 0.82;
     }
     v
 }
@@ -2024,6 +2043,63 @@ fn score_card_effect(
                     .map(|m| m.attack.max(1) as f64 * 1.1)
                     .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
                     .unwrap_or(0.0)
+            }
+        }
+        CardEffect::InflictStatus { status, scope } => {
+            if opp.board.is_empty() {
+                return if is_spell { -4.0 } else { 0.0 };
+            }
+            let score_one = |m: &MinionInstance| -> f64 {
+                if is_immune_to_status(m.pokemon_type, *status) {
+                    return -0.5;
+                }
+                if *status != StatusKind::Confuse && m.has_primary_status() {
+                    return 0.0;
+                }
+                if *status == StatusKind::Confuse && m.is_confused() {
+                    return 0.2;
+                }
+                match status {
+                    StatusKind::Burn => {
+                        let atk_drop = if m.attack > 1 { (m.attack - 1).min(2) } else { 0 };
+                        atk_drop as f64 * 1.6 + 1.8
+                    }
+                    StatusKind::Toxic => m.health.max(1) as f64 * 0.65 + 1.5,
+                    StatusKind::Paralyze => {
+                        let wf = if !m.silenced && m.has_keyword(Keyword::Windfury) {
+                            2.5
+                        } else {
+                            0.0
+                        };
+                        m.attack.max(1) as f64 * 0.75 + 1.5 + wf
+                    }
+                    StatusKind::Sleep => {
+                        let taunt_bonus = if has_active_taunt(m) { 3.5 } else { 0.0 };
+                        m.attack.max(1) as f64 * 1.0 + 1.5 + taunt_bonus
+                    }
+                    StatusKind::Confuse => m.attack.max(1) as f64 * 0.8 + 1.6,
+                    StatusKind::Freeze => m.attack.max(1) as f64 * 1.1,
+                }
+            };
+            match scope {
+                StatusTargetScope::TargetEnemyMinion => match target {
+                    Some(TargetRef::Minion(eid)) => opp
+                        .board
+                        .iter()
+                        .find(|m| m.entity_id == eid)
+                        .map_or(0.0, score_one),
+                    Some(TargetRef::Hero(_)) => 0.0,
+                    None => opp
+                        .board
+                        .iter()
+                        .map(score_one)
+                        .fold(0.0_f64, f64::max),
+                },
+                StatusTargetScope::AllEnemyMinions => opp.board.iter().map(score_one).sum(),
+                StatusTargetScope::RandomEnemyMinion => {
+                    let vals: Vec<f64> = opp.board.iter().map(score_one).collect();
+                    vals.iter().sum::<f64>() / vals.len().max(1) as f64
+                }
             }
         }
         CardEffect::DestroyTargetMinion => {

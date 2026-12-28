@@ -566,6 +566,8 @@ pub(crate) fn summon_token_minion(
         divine_shield,
         stealth,
         frozen: false,
+        status: None,
+        confused_turns: 0,
         silenced: false,
         summoning_sick,
         attacks_this_turn: 0,

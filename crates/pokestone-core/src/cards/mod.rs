@@ -15,11 +15,14 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::events::GameEvent;
+use crate::keywords::{
+    apply_status_to_minion, clear_all_statuses_on_minion, freeze_target as apply_freeze_target,
+};
 use crate::mechanics::{evolves_from, CardAura, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
 use crate::types::{
     CardDef, CardFinish, CardInstance, CardKind, EngineError, GameState, HeroClass, Keyword,
-    PendingDiscover, PlayerId, PokemonType, Rarity, SecretInstance, TargetRef, WeaponState,
-    DEFAULT_TYPE_BURST_CHARGES, MAX_HAND_SIZE, MAX_MANA,
+    PendingDiscover, PlayerId, PokemonType, PrimaryStatus, Rarity, SecretInstance, StatusKind,
+    TargetRef, WeaponState, DEFAULT_TYPE_BURST_CHARGES, MAX_HAND_SIZE, MAX_MANA,
 };
 
 pub use deck_builder::{
@@ -111,6 +114,17 @@ pub enum SecretTrigger {
     OnSuperEffectiveDamageTaken,
 }
 
+/// Target scope for [`CardEffect::InflictStatus`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StatusTargetScope {
+    /// Inflict status on the explicitly targeted enemy minion (ignored if targeting a Hero).
+    TargetEnemyMinion,
+    /// Inflict status on all living enemy minions.
+    AllEnemyMinions,
+    /// Inflict status on one random living enemy minion (preferring eligible non-immune targets).
+    RandomEnemyMinion,
+}
+
 /// Executable card effect specification. Every variant is implemented in [`execute_card_effect`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardEffect {
@@ -160,6 +174,11 @@ pub enum CardEffect {
     SilenceTarget,
     /// Freeze a target enemy character, or all enemies when `all_enemies` is true.
     FreezeEnemies { all_enemies: bool },
+    /// Inflict a Pokemon status condition on enemy minion(s).
+    InflictStatus {
+        status: StatusKind,
+        scope: StatusTargetScope,
+    },
     /// Destroy a target enemy minion (or the highest-attack enemy minion).
     DestroyTargetMinion,
     /// Destroy a damaged enemy minion.
@@ -258,6 +277,10 @@ impl CardEffect {
                 TargetRule::EnemyMinion
             }),
             CardEffect::FreezeEnemies { all_enemies: false } => Some(TargetRule::Enemy),
+            CardEffect::InflictStatus {
+                scope: StatusTargetScope::TargetEnemyMinion,
+                ..
+            } => Some(TargetRule::EnemyMinion),
             CardEffect::DestroyTargetMinion
             | CardEffect::SilenceTarget
             | CardEffect::DamageByArmor
@@ -347,6 +370,7 @@ pub struct EffectOutcome {
     pub minions_evolved: usize,
     pub minions_silenced: usize,
     pub targets_frozen: usize,
+    pub statuses_applied: usize,
     pub weapon_equipped: bool,
     pub weapon_buffed: bool,
     pub mana_gained: u8,
@@ -383,6 +407,14 @@ impl CardEntry {
     /// Adds a passive board aura active while this minion is not silenced.
     pub(crate) fn with_aura(mut self, aura: CardAura) -> Self {
         self.aura = Some(aura);
+        self
+    }
+
+    /// Appends an additional keyword to this card's definition if not already present.
+    pub(crate) fn with_keyword(mut self, keyword: Keyword) -> Self {
+        if !self.def.keywords.contains(&keyword) {
+            self.def.keywords.push(keyword);
+        }
         self
     }
 }
@@ -507,8 +539,7 @@ fn execute_effect_inner(
                 false,
             )?;
             outcome.damage_dealt += dmg;
-            if *freeze {
-                freeze_target(state, resolved);
+            if *freeze && apply_freeze_target(state, resolved) {
                 outcome.targets_frozen += 1;
             }
         }
@@ -601,8 +632,7 @@ fn execute_effect_inner(
                     false,
                 )?;
                 outcome.damage_dealt += dmg;
-                if *freeze {
-                    freeze_target(state, TargetRef::Minion(eid));
+                if *freeze && apply_freeze_target(state, TargetRef::Minion(eid)) {
                     outcome.targets_frozen += 1;
                 }
             }
@@ -616,8 +646,7 @@ fn execute_effect_inner(
                     false,
                 )?;
                 outcome.damage_dealt += dmg;
-                if *freeze {
-                    freeze_target(state, TargetRef::Hero(opponent));
+                if *freeze && apply_freeze_target(state, TargetRef::Hero(opponent)) {
                     outcome.targets_frozen += 1;
                 }
             }
@@ -775,7 +804,7 @@ fn execute_effect_inner(
                         m.keywords.clear();
                         m.divine_shield = false;
                         m.stealth = false;
-                        m.frozen = false;
+                        clear_all_statuses_on_minion(m);
                         m.spell_damage = 0;
                         m.silenced = true;
                         outcome.minions_silenced += 1;
@@ -793,11 +822,13 @@ fn execute_effect_inner(
                     .map(|m| m.entity_id)
                     .collect();
                 for eid in ids {
-                    freeze_target(state, TargetRef::Minion(eid));
+                    if apply_freeze_target(state, TargetRef::Minion(eid)) {
+                        outcome.targets_frozen += 1;
+                    }
+                }
+                if apply_freeze_target(state, TargetRef::Hero(opponent)) {
                     outcome.targets_frozen += 1;
                 }
-                freeze_target(state, TargetRef::Hero(opponent));
-                outcome.targets_frozen += 1;
             } else {
                 let resolved = target.unwrap_or_else(|| {
                     state
@@ -807,9 +838,14 @@ fn execute_effect_inner(
                         .map(|m| TargetRef::Minion(m.entity_id))
                         .unwrap_or(TargetRef::Hero(opponent))
                 });
-                freeze_target(state, resolved);
-                outcome.targets_frozen += 1;
+                if apply_freeze_target(state, resolved) {
+                    outcome.targets_frozen += 1;
+                }
             }
+        }
+        CardEffect::InflictStatus { status, scope } => {
+            let applied = execute_inflict_status(state, opponent, *status, *scope, target);
+            outcome.statuses_applied += applied;
         }
         CardEffect::DestroyTargetMinion => {
             let target_eid = match target {
@@ -1081,10 +1117,17 @@ fn execute_effect_inner(
                                 keywords.push(*kw);
                             }
                         }
+                        let burn_restore = match before.status {
+                            Some(PrimaryStatus::Burn { attack_penalty }) => attack_penalty,
+                            _ => 0,
+                        };
                         let new_max_hp =
                             (next.def.health.unwrap_or(1) + before.max_health - base_hp + 1).max(1);
-                        let new_atk =
-                            (next.def.attack.unwrap_or(0) + before.attack - base_atk + 1).max(0);
+                        let new_atk = (next.def.attack.unwrap_or(0)
+                            + (before.attack + burn_restore)
+                            - base_atk
+                            + 1)
+                        .max(0);
                         let m = &mut state.player_mut(player).board[slot];
                         m.card_id = next.def.id.clone();
                         m.pokemon_type = next.def.pokemon_type;
@@ -1098,6 +1141,8 @@ fn execute_effect_inner(
                             next.def.keywords.contains(&Keyword::Stealth) || before.stealth;
                         m.keywords = keywords;
                         m.frozen = false;
+                        m.status = None;
+                        m.confused_turns = 0;
                         m.silenced = false;
                         state.event_queue.push(GameEvent::MinionEvolved {
                             player,
@@ -1379,23 +1424,76 @@ fn execute_effect_inner(
     Ok(())
 }
 
-fn freeze_target(state: &mut GameState, target: TargetRef) {
-    match target {
-        TargetRef::Hero(pid) => {
-            state.player_mut(pid).hero.frozen = true;
-        }
-        TargetRef::Minion(eid) => {
-            for pid in [PlayerId::P1, PlayerId::P2] {
-                if let Some(m) = state
-                    .player_mut(pid)
+/// Inflicts `status` across `scope` on `opponent`'s living minions, returning count applied.
+pub(crate) fn execute_inflict_status(
+    state: &mut GameState,
+    opponent: PlayerId,
+    status: StatusKind,
+    scope: StatusTargetScope,
+    target: Option<TargetRef>,
+) -> usize {
+    match scope {
+        StatusTargetScope::TargetEnemyMinion => {
+            let target_eid = match target {
+                Some(TargetRef::Minion(eid)) => Some(eid),
+                // Explicit Hero target never falls back to a minion.
+                Some(TargetRef::Hero(_)) => None,
+                None => state
+                    .player(opponent)
                     .board
-                    .iter_mut()
-                    .find(|m| m.entity_id == eid)
-                {
-                    m.frozen = true;
-                    break;
+                    .iter()
+                    .find(|m| m.health > 0)
+                    .map(|m| m.entity_id),
+            };
+            if let Some(eid) = target_eid {
+                usize::from(apply_status_to_minion(state, eid, status))
+            } else {
+                0
+            }
+        }
+        StatusTargetScope::AllEnemyMinions => {
+            let ids: Vec<_> = state
+                .player(opponent)
+                .board
+                .iter()
+                .filter(|m| m.health > 0)
+                .map(|m| m.entity_id)
+                .collect();
+            let mut count = 0;
+            for eid in ids {
+                if apply_status_to_minion(state, eid, status) {
+                    count += 1;
                 }
             }
+            count
+        }
+        StatusTargetScope::RandomEnemyMinion => {
+            // Prefer living enemy minions that don't already have a blocking primary status;
+            // fall back to any living enemy minion so type-immunity events still surface.
+            let mut preferred: Vec<_> = state
+                .player(opponent)
+                .board
+                .iter()
+                .filter(|m| {
+                    m.health > 0
+                        && (status == StatusKind::Confuse || !m.has_primary_status())
+                })
+                .map(|m| m.entity_id)
+                .collect();
+            if preferred.is_empty() {
+                preferred = state
+                    .player(opponent)
+                    .board
+                    .iter()
+                    .filter(|m| m.health > 0)
+                    .map(|m| m.entity_id)
+                    .collect();
+            }
+            if preferred.is_empty() {
+                return 0;
+            }
+            let idx = state.rng.gen_range_usize(0..preferred.len());
+            usize::from(apply_status_to_minion(state, preferred[idx], status))
         }
     }
 }

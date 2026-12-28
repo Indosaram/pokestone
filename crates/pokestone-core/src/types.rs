@@ -194,7 +194,7 @@ pub enum CardKind {
     Secret,
 }
 
-/// Full set of Hearthstone-semantics keywords supported by `pokestone-core`.
+/// Full set of Hearthstone + Pokemon status keywords supported by `pokestone-core`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Keyword {
     Taunt,
@@ -208,6 +208,11 @@ pub enum Keyword {
     Lifesteal,
     Poisonous,
     Freeze,
+    Burn,
+    Toxic,
+    Paralyze,
+    Sleep,
+    Confuse,
     Silence,
     Discover,
     Overload,
@@ -215,6 +220,31 @@ pub enum Keyword {
     ChooseOne,
     SpellDamage,
     Secret,
+}
+
+/// Canonical Pokemon status condition identifier used by card effects and game events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StatusKind {
+    Burn,
+    Toxic,
+    Paralyze,
+    Sleep,
+    Freeze,
+    Confuse,
+}
+
+/// Non-volatile primary status condition held by a board minion (at most one alongside Freeze).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum PrimaryStatus {
+    /// Attack reduced by up to 2 (min 1 if attack >= 1); takes 1 damage at controller's turn end.
+    Burn { attack_penalty: i32 },
+    /// Takes escalating damage at controller's turn end (1 -> 2 -> 3...).
+    Toxic { next_damage: u8 },
+    /// Disables Windfury; 25% chance to fail attack when attacking.
+    Paralyze,
+    /// Cannot attack; Taunt and ongoing abilities paused. Wakes on taking damage or after `turns_left` turns.
+    Sleep { turns_left: u8 },
 }
 
 /// Unique runtime identifier for a card instance, minion, weapon, or secret in a match.
@@ -268,6 +298,12 @@ pub struct MinionInstance {
     pub divine_shield: bool,
     pub stealth: bool,
     pub frozen: bool,
+    /// Primary non-volatile Pokemon status condition (Burn / Toxic / Paralyze / Sleep).
+    #[serde(default)]
+    pub status: Option<PrimaryStatus>,
+    /// Remaining controller turns of volatile Confusion (0 = not confused; can coexist with primary status).
+    #[serde(default)]
+    pub confused_turns: u8,
     pub silenced: bool,
     pub summoning_sick: bool,
     pub attacks_this_turn: u8,
@@ -284,9 +320,40 @@ impl MinionInstance {
         self.keywords.contains(&keyword)
     }
 
+    /// Returns true if this minion currently has any primary status condition (including Freeze).
+    pub fn has_primary_status(&self) -> bool {
+        self.frozen || self.status.is_some()
+    }
+
+    /// Returns true if this minion is currently Burned.
+    pub fn is_burned(&self) -> bool {
+        matches!(self.status, Some(PrimaryStatus::Burn { .. }))
+    }
+
+    /// Returns true if this minion is currently badly poisoned (Toxic).
+    pub fn is_toxic(&self) -> bool {
+        matches!(self.status, Some(PrimaryStatus::Toxic { .. }))
+    }
+
+    /// Returns true if this minion is currently Paralyzed.
+    pub fn is_paralyzed(&self) -> bool {
+        matches!(self.status, Some(PrimaryStatus::Paralyze))
+    }
+
+    /// Returns true if this minion is currently Asleep.
+    pub fn is_asleep(&self) -> bool {
+        matches!(self.status, Some(PrimaryStatus::Sleep { .. }))
+    }
+
+    /// Returns true if this minion is currently Confused.
+    pub fn is_confused(&self) -> bool {
+        self.confused_turns > 0
+    }
+
     /// Maximum attacks this minion can perform in a single turn.
+    /// Paralyzed minions lose Windfury extra attacks.
     pub fn max_attacks_per_turn(&self) -> u8 {
-        if self.has_keyword(Keyword::Windfury) {
+        if self.has_keyword(Keyword::Windfury) && !self.silenced && !self.is_paralyzed() {
             2
         } else {
             1
@@ -697,6 +764,8 @@ mod tests {
             divine_shield: false,
             stealth: false,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,

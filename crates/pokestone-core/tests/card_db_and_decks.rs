@@ -504,6 +504,8 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             divine_shield: false,
             stealth: false,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
@@ -527,6 +529,8 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             divine_shield: false,
             stealth: false,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
@@ -550,6 +554,8 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
             divine_shield: false,
             stealth: false,
             frozen: false,
+            status: None,
+            confused_turns: 0,
             silenced: false,
             summoning_sick: false,
             attacks_this_turn: 0,
@@ -587,6 +593,7 @@ fn smoke_harness_executes_every_card_effect_without_panic() {
                 || outcome.minions_evolved > 0
                 || outcome.minions_silenced > 0
                 || outcome.targets_frozen > 0
+                || outcome.statuses_applied > 0
                 || outcome.weapon_equipped
                 || outcome.weapon_buffed
                 || outcome.mana_gained > 0

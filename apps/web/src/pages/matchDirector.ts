@@ -18,6 +18,7 @@ import {
   spellPowerLink,
   spellPowerPulse,
   spellPowerSummon,
+  statusPulse,
   summon,
   superEffective,
   type FxPoint,
@@ -439,6 +440,64 @@ export class TableDirector implements MatchDirector {
 
     const inverseRoom = pick<{ player: PlayerId; turns: number }>(events, 'InverseRoomActivated');
     if (inverseRoom.length > 0) audio?.playInverseRoom();
+
+    const statusLabel = (st: string): string => {
+      switch (st) {
+        case 'Burn':
+          return t('BURNED!');
+        case 'Toxic':
+          return t('TOXIC!');
+        case 'Paralyze':
+          return t('PARALYZED!');
+        case 'Sleep':
+          return t('ASLEEP!');
+        case 'Confuse':
+          return t('CONFUSED!');
+        default:
+          return t(st);
+      }
+    };
+
+    for (const s of pick<{ target: TargetRef; status: 'Burn' | 'Toxic' | 'Paralyze' | 'Sleep' | 'Freeze' | 'Confuse' }>(events, 'StatusApplied')) {
+      const at = this.whereIs(s.target);
+      if (!at) continue;
+      if (fx) statusPulse(fx, at, s.status);
+      if (s.status !== 'Freeze') {
+        this.number({ x: at.x, y: at.y - 34 }, statusLabel(s.status), 'damage');
+      }
+      rest = Math.max(rest, 360);
+    }
+
+    for (const s of pick<{ target: TargetRef; status: 'Burn' | 'Toxic' | 'Paralyze' | 'Sleep' | 'Freeze' | 'Confuse'; damage: number; attack_prevented: boolean }>(events, 'StatusTriggered')) {
+      const at = this.whereIs(s.target);
+      if (!at) continue;
+      if (fx) statusPulse(fx, at, s.status);
+      if (s.attack_prevented) {
+        this.flinch(s.target);
+        this.number({ x: at.x, y: at.y - 36 }, statusLabel(s.status), 'damage');
+        rest = Math.max(rest, 480);
+      } else {
+        rest = Math.max(rest, 360);
+      }
+    }
+
+    for (const s of pick<{ target: TargetRef; status: 'Burn' | 'Toxic' | 'Paralyze' | 'Sleep' | 'Freeze' | 'Confuse' }>(events, 'StatusCleared')) {
+      const at = this.whereIs(s.target);
+      if (!at) continue;
+      if (s.status === 'Sleep') {
+        this.number({ x: at.x, y: at.y - 34 }, t('WOKE UP!'), 'heal');
+      } else if (s.status === 'Confuse') {
+        this.number({ x: at.x, y: at.y - 34 }, t('SNAPPED OUT!'), 'heal');
+      }
+    }
+
+    for (const s of pick<{ target: TargetRef; status: string; pokemon_type: string }>(events, 'StatusImmune')) {
+      const at = this.whereIs(s.target);
+      if (!at) continue;
+      audio?.playImmune();
+      this.number({ x: at.x, y: at.y - 34 }, t('IMMUNE!'), 'heal');
+      rest = Math.max(rest, 360);
+    }
 
     const burst = pick<{ effectiveness: string }>(events, 'TypeBurstActivated')[0];
     const guardTriggered = pick<{ effectiveness: string; burst_canceled?: boolean }>(events, 'TypeGuardTriggered')[0];

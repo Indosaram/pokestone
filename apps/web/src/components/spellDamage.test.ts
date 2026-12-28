@@ -76,19 +76,19 @@ describe('spellDamage — aggregation, EN/KO text boosting, and preview parsing'
       '대상에게 피해를 *8* 주고 모든 적 하수인에게 피해를 *5* 줍니다. 과부하: (2).',
     );
 
-    // Poison Sting: boosts base 2 -> *4*, leaves "2 more" untouched so total with Combo is 4 + 2 = 6
+    // Poison Sting: boosts base 2 -> *4*, leaves "1 more" untouched so total with Combo is 4 + 1 = 5
     const psEn = applySpellDamageToText(
-      'Deal 2 damage. Combo: Deal 2 more damage.',
+      'Deal 2 damage and inflict Toxic. Combo: Deal 1 more damage.',
       2,
       'Spell',
     );
     const psKo = applySpellDamageToText(
-      cardTextToKorean('Deal 2 damage. Combo: Deal 2 more damage.'),
+      cardTextToKorean('Deal 2 damage and inflict Toxic. Combo: Deal 1 more damage.'),
       2,
       'Spell',
     );
-    expect(psEn.text).toBe('Deal *4* damage. Combo: Deal 2 more damage.');
-    expect(psKo.text).toBe('피해를 *4* 줍니다. 연계: 피해를 2 더 줍니다.');
+    expect(psEn.text).toBe('Deal *4* damage and inflict Toxic. Combo: Deal 1 more damage.');
+    expect(psKo.text).toBe('피해를 *4* 주고 맹독을 부여합니다. 연계: 피해를 1 더 줍니다.');
 
     // Damaging secrets: Fire Spin & Thunder Wave
     const fsEn = applySpellDamageToText(
@@ -196,7 +196,7 @@ describe('spellDamage — aggregation, EN/KO text boosting, and preview parsing'
         {
           cardId: 'dark_poison_01',
           kind: 'Spell',
-          text: cardTextToKorean('Deal 2 damage. Combo: Deal 2 more damage.'),
+          text: cardTextToKorean('Deal 2 damage and inflict Toxic. Combo: Deal 1 more damage.'),
         },
         { comboActive: false },
       ),
@@ -207,11 +207,11 @@ describe('spellDamage — aggregation, EN/KO text boosting, and preview parsing'
         {
           cardId: 'dark_poison_01',
           kind: 'Spell',
-          text: cardTextToKorean('Deal 2 damage. Combo: Deal 2 more damage.'),
+          text: cardTextToKorean('Deal 2 damage and inflict Toxic. Combo: Deal 1 more damage.'),
         },
         { comboActive: true },
       ),
-    ).toBe(4);
+    ).toBe(3);
 
     expect(
       extractSpellBaseDamage(
