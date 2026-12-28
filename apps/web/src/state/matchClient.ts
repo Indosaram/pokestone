@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react';
 import type { HeroClass, PokemonType } from '../assets/manifest';
-import type { BoardThemeId } from '../boards/boardThemes';
 import { getApiBase, syncAccountEconomy, type AccountSummary } from './authStore';
 import type { QuestSummary } from './collectionApi';
 import type { LeagueDifficulty, PendingTowerDraft, RankTierInfo } from './metaApi';
@@ -9,7 +8,6 @@ import { serverText } from '../i18n';
 export type PlayerId = 'P1' | 'P2';
 export type MatchMode = 'ai' | 'pvp' | 'league' | 'tower' | 'ranked' | 'arena';
 export type MatchEndReason = 'normal' | 'concede' | 'afk_auto_concede' | 'disconnect_forfeit';
-export type BoardThemeSelection = BoardThemeId | 'random';
 
 export interface PassiveEffect {
   kind: string;
@@ -253,16 +251,15 @@ export type MatchMetaOutcome =
 export type ClientMessage =
   | { type: 'auth'; session_token: string }
   | { type: 'reconnect'; match_id?: string | null }
-  | { type: 'create_room'; deck_id: number; board_theme?: string | null; mutators?: string[] }
+  | { type: 'create_room'; deck_id: number; mutators?: string[] }
   | { type: 'join_room'; room_code: string; deck_id: number }
   | { type: 'cancel_room'; room_code: string }
-  | { type: 'queue_quick_match'; deck_id: number; board_theme?: string | null }
-  | { type: 'queue_ranked_match'; deck_id: number; board_theme?: string | null }
+  | { type: 'queue_quick_match'; deck_id: number }
+  | { type: 'queue_ranked_match'; deck_id: number }
   | { type: 'cancel_queue' }
   | {
       type: 'start_ai_match';
       deck_id: number;
-      board_theme?: string | null;
       ai_class?: string | null;
     }
   | {
@@ -783,15 +780,10 @@ export class MatchClient {
     }
   }
 
-  createRoom(
-    deckId: number,
-    boardTheme: BoardThemeSelection | null = 'random',
-    mutators: string[] = [],
-  ): boolean {
+  createRoom(deckId: number, mutators: string[] = []): boolean {
     return this.sendOrQueue({
       type: 'create_room',
       deck_id: deckId,
-      board_theme: boardTheme ?? 'random',
       ...(mutators.length > 0 ? { mutators } : {}),
     });
   }
@@ -818,11 +810,10 @@ export class MatchClient {
     });
   }
 
-  queueQuickMatch(deckId: number, boardTheme: BoardThemeSelection | null = 'random'): boolean {
+  queueQuickMatch(deckId: number): boolean {
     return this.sendOrQueue({
       type: 'queue_quick_match',
       deck_id: deckId,
-      board_theme: boardTheme ?? 'random',
     });
   }
 
@@ -830,26 +821,17 @@ export class MatchClient {
     return this.sendOrQueue({ type: 'cancel_queue' });
   }
 
-  queueRankedMatch(
-    deckId: number,
-    boardTheme: BoardThemeSelection | null = 'random',
-  ): boolean {
+  queueRankedMatch(deckId: number): boolean {
     return this.sendOrQueue({
       type: 'queue_ranked_match',
       deck_id: deckId,
-      board_theme: boardTheme ?? 'random',
     });
   }
 
-  startAiMatch(
-    deckId: number,
-    boardTheme: BoardThemeSelection | null = 'random',
-    aiClass?: string | null,
-  ): boolean {
+  startAiMatch(deckId: number, aiClass?: string | null): boolean {
     return this.sendOrQueue({
       type: 'start_ai_match',
       deck_id: deckId,
-      board_theme: boardTheme ?? 'random',
       ...(aiClass ? { ai_class: aiClass } : {}),
     });
   }

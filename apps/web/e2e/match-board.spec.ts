@@ -116,8 +116,7 @@ test('Todo 19: Live AI Match Board — Mulligan, Multi-Turn Plays, Hero Power + 
   // 1. Register Fire trainer, open welcome packs & auto-build legal 30-card starter deck
   await registerAndBuildStarterDeck(page, targetUrl, 'fire', 'MatchBoardRed');
 
-  // 2. Select Cinnabar Volcano Caldera & launch Play vs. AI against a Grass trainer
-  await page.getByTestId('board-theme-cinnabar-volcano-caldera').click();
+  // 2. Launch Play vs. AI against a Grass trainer (server assigns a random arena)
   await page.getByTestId('lobby-mode-ai').click();
   await page.getByTestId('lobby-ai-class-select').selectOption('grass');
   await page.getByTestId('lobby-start-ai-button').click();

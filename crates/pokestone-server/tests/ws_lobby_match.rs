@@ -9,8 +9,8 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
-use pokestone_core::{GameAction, GamePhase, PlayerId};
-use pokestone_server::auth::RegisterResponse;
+use pokestone_core::{all_hero_classes, GameAction, GamePhase, PlayerId};
+use pokestone_server::auth::{RateLimitConfig, RegisterResponse};
 use pokestone_server::db::Db;
 use pokestone_server::decks::DeckResponse;
 use pokestone_server::economy::MatchMode;
@@ -34,6 +34,10 @@ struct TestServer {
 async fn spawn_test_server(match_config: MatchConfig) -> TestServer {
     let db = Db::open_in_memory().expect("in-memory sqlite db");
     let config = AppConfig {
+        rate_limit: RateLimitConfig {
+            register_max: 100,
+            ..RateLimitConfig::default()
+        },
         match_config,
         ..AppConfig::default()
     };
@@ -167,6 +171,12 @@ async fn ws_connect_and_auth(addr: SocketAddr, session_token: &str) -> WsClient 
     }
 }
 
+fn is_valid_official_board_theme(theme: &str) -> bool {
+    all_hero_classes()
+        .iter()
+        .any(|c| c.board_theme_id == theme)
+}
+
 #[tokio::test]
 async fn room_code_create_join_starts_match_and_progresses_turns() {
     let srv = spawn_test_server(MatchConfig::default()).await;
@@ -176,7 +186,7 @@ async fn room_code_create_join_starts_match_and_progresses_turns() {
     let mut ws1 = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
     let mut ws2 = ws_connect_and_auth(srv.addr, &p2_reg.session_token).await;
 
-    // P1 creates a room with a custom board theme.
+    // P1 creates a room; any client-supplied board_theme must be ignored in favor of a random official arena.
     ws_send_json(
         &mut ws1,
         json!({
@@ -187,7 +197,7 @@ async fn room_code_create_join_starts_match_and_progresses_turns() {
     )
     .await;
 
-    let room_code = match ws_recv_msg(&mut ws1).await {
+    let (room_code, room_theme) = match ws_recv_msg(&mut ws1).await {
         ServerMessage::RoomCreated {
             room_code,
             board_theme,
@@ -197,8 +207,12 @@ async fn room_code_create_join_starts_match_and_progresses_turns() {
             assert!(room_code
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()));
-            assert_eq!(board_theme, "cinnabar_volcano");
-            room_code
+            assert!(
+                is_valid_official_board_theme(&board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            assert_ne!(board_theme, "cinnabar_volcano");
+            (room_code, board_theme)
         }
         other => panic!("expected RoomCreated, got {other:?}"),
     };
@@ -268,8 +282,8 @@ async fn room_code_create_join_starts_match_and_progresses_turns() {
     assert_eq!(match_id_1, match_id_2);
     assert_eq!(pid_1, PlayerId::P1);
     assert_eq!(pid_2, PlayerId::P2);
-    assert_eq!(theme_1, "cinnabar_volcano");
-    assert_eq!(theme_2, "cinnabar_volcano");
+    assert_eq!(theme_1, room_theme);
+    assert_eq!(theme_2, room_theme);
 
     // Both players submit mulligan.
     ws_send_json(
@@ -399,7 +413,7 @@ async fn quick_match_fifo_pairs_two_clients_and_supports_cancel_queue() {
     )
     .await;
 
-    let (m1, pid1) = match ws_recv_msg(&mut ws1).await {
+    let (m1, pid1, theme_1) = match ws_recv_msg(&mut ws1).await {
         ServerMessage::MatchStarted {
             match_id,
             mode,
@@ -408,13 +422,17 @@ async fn quick_match_fifo_pairs_two_clients_and_supports_cancel_queue() {
             ..
         } => {
             assert_eq!(mode, MatchMode::Pvp);
-            assert_eq!(board_theme, "indigo_plateau");
-            (match_id, your_player_id)
+            assert!(
+                is_valid_official_board_theme(&board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            assert_ne!(board_theme, "indigo_plateau");
+            (match_id, your_player_id, board_theme)
         }
         other => panic!("expected MatchStarted for P1, got {other:?}"),
     };
 
-    let (m2, pid2) = match ws_recv_msg(&mut ws2).await {
+    let (m2, pid2, theme_2) = match ws_recv_msg(&mut ws2).await {
         ServerMessage::MatchStarted {
             match_id,
             mode,
@@ -423,8 +441,11 @@ async fn quick_match_fifo_pairs_two_clients_and_supports_cancel_queue() {
             ..
         } => {
             assert_eq!(mode, MatchMode::Pvp);
-            assert_eq!(board_theme, "indigo_plateau");
-            (match_id, your_player_id)
+            assert!(
+                is_valid_official_board_theme(&board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            (match_id, your_player_id, board_theme)
         }
         other => panic!("expected MatchStarted for P2, got {other:?}"),
     };
@@ -432,6 +453,7 @@ async fn quick_match_fifo_pairs_two_clients_and_supports_cancel_queue() {
     assert_eq!(m1, m2);
     assert_eq!(pid1, PlayerId::P1);
     assert_eq!(pid2, PlayerId::P2);
+    assert_eq!(theme_1, theme_2);
 }
 
 #[tokio::test]
@@ -1016,4 +1038,77 @@ async fn starting_another_match_concedes_the_previous_one() {
             other => panic!("expected the first match to end, got {other:?}"),
         }
     }
+}
+
+#[tokio::test]
+async fn ranked_match_ignores_client_board_theme_and_assigns_shared_valid_random_theme() {
+    let srv = spawn_test_server(MatchConfig::default()).await;
+    let (p1_reg, p1_deck) = create_player_with_starter_deck(&srv.app, "Cynthia", "esper").await;
+    let (p2_reg, p2_deck) = create_player_with_starter_deck(&srv.app, "Steven", "steel_rock").await;
+
+    let mut ws1 = ws_connect_and_auth(srv.addr, &p1_reg.session_token).await;
+    let mut ws2 = ws_connect_and_auth(srv.addr, &p2_reg.session_token).await;
+
+    ws_send_json(
+        &mut ws1,
+        json!({
+            "type": "queue_ranked_match",
+            "deck_id": p1_deck.id,
+            "board_theme": "custom_override_attempt"
+        }),
+    )
+    .await;
+    match ws_recv_msg(&mut ws1).await {
+        ServerMessage::QueueJoined { position } => assert_eq!(position, 1),
+        other => panic!("expected QueueJoined, got {other:?}"),
+    }
+
+    ws_send_json(
+        &mut ws2,
+        json!({
+            "type": "queue_ranked_match",
+            "deck_id": p2_deck.id,
+            "board_theme": "another_override_attempt"
+        }),
+    )
+    .await;
+
+    let (m1, theme_1) = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::MatchStarted {
+            match_id,
+            mode,
+            board_theme,
+            ..
+        } => {
+            assert_eq!(mode, MatchMode::Ranked);
+            assert!(
+                is_valid_official_board_theme(&board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            assert_ne!(board_theme, "custom_override_attempt");
+            assert_ne!(board_theme, "another_override_attempt");
+            (match_id, board_theme)
+        }
+        other => panic!("expected MatchStarted for P1, got {other:?}"),
+    };
+
+    let (m2, theme_2) = match ws_recv_msg(&mut ws2).await {
+        ServerMessage::MatchStarted {
+            match_id,
+            mode,
+            board_theme,
+            ..
+        } => {
+            assert_eq!(mode, MatchMode::Ranked);
+            assert!(
+                is_valid_official_board_theme(&board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            (match_id, board_theme)
+        }
+        other => panic!("expected MatchStarted for P2, got {other:?}"),
+    };
+
+    assert_eq!(m1, m2);
+    assert_eq!(theme_1, theme_2);
 }

@@ -360,8 +360,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       ]);
       expect(keyA).not.toBe(keyB);
 
-      // 2. Client A selects Cinnabar Volcano Caldera and creates a 6-char Room Code
-      await pageA.getByTestId('board-theme-cinnabar-volcano-caldera').click();
+      // 2. Client A creates a 6-char Room Code (server assigns a random arena)
       await pageA.getByTestId('lobby-create-room-button').click();
       await expect(pageA.getByTestId('lobby-room-waiting')).toBeVisible({ timeout: 10_000 });
       const roomCode = ((await pageA.getByTestId('lobby-room-code').textContent()) ?? '').trim();

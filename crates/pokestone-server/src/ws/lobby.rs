@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use pokestone_core::{
-    CardDatabase, CardFinish, DeckEntry, GameAction, HeroClass, MatchModifiers, PassiveEffect,
-    DECK_SIZE,
+    hero_class_meta, CardDatabase, CardFinish, DeckEntry, GameAction, HeroClass, MatchModifiers,
+    PassiveEffect, DECK_SIZE,
 };
 use rand::{rngs::OsRng, Rng, RngCore};
 use tokio::sync::mpsc;
@@ -93,7 +93,6 @@ struct QueuedPlayer {
     nickname: String,
     deck: ValidatedDeck,
     tx: mpsc::UnboundedSender<ServerMessage>,
-    board_theme: String,
     ranked_rp: i64,
     queued_at: Instant,
     arena_run_id: Option<i64>,
@@ -229,15 +228,13 @@ impl Lobby {
         true
     }
 
-    /// Handles `create_room { deck_id, board_theme, mutators }`.
-    #[allow(clippy::too_many_arguments)]
+    /// Handles `create_room { deck_id, mutators }`.
     pub async fn create_room(
         &self,
         state: &AppState,
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        board_theme: Option<String>,
         mutators: Vec<String>,
         tx: &mpsc::UnboundedSender<ServerMessage>,
     ) {
@@ -249,7 +246,7 @@ impl Lobby {
             }
         };
 
-        let theme = normalize_board_theme(board_theme);
+        let theme = random_board_theme();
         let clean_mutators = sanitize_room_mutators(mutators);
         let room_code = {
             let mut inner = self.lock_inner();
@@ -411,14 +408,13 @@ impl Lobby {
         }
     }
 
-    /// Handles `queue_quick_match { deck_id, board_theme }` using FIFO pairing.
+    /// Handles `queue_quick_match { deck_id }` using FIFO pairing.
     pub async fn queue_quick_match(
         &self,
         state: &AppState,
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        board_theme: Option<String>,
         tx: &mpsc::UnboundedSender<ServerMessage>,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
@@ -428,8 +424,6 @@ impl Lobby {
                 return;
             }
         };
-
-        let theme = normalize_board_theme(board_theme);
 
         let paired_opponent = {
             let mut inner = self.lock_inner();
@@ -458,7 +452,6 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck,
                     tx: tx.clone(),
-                    board_theme: theme,
                     ranked_rp: account.ranked_rp,
                     queued_at: Instant::now(),
                     arena_run_id: None,
@@ -470,11 +463,7 @@ impl Lobby {
         };
 
         if let Some(opp) = paired_opponent {
-            let chosen_theme = if opp.board_theme != "random" {
-                opp.board_theme
-            } else {
-                theme
-            };
+            let chosen_theme = random_board_theme();
             let p1 = MatchSeat::Human(HumanSeat {
                 conn_id: opp.conn_id,
                 account_id: opp.account_id,
@@ -516,7 +505,7 @@ impl Lobby {
         let _ = tx.send(ServerMessage::QueueCanceled);
     }
 
-    /// Handles `queue_ranked_match { deck_id, board_theme }` using RP-range expanding matchmaking:
+    /// Handles `queue_ranked_match { deck_id }` using RP-range expanding matchmaking:
     /// prefers opponents within ±150 RP (0–15s), expanding to ±350 RP (15–30s) and any RP (30s+).
     pub async fn queue_ranked_match(
         &self,
@@ -524,7 +513,6 @@ impl Lobby {
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        board_theme: Option<String>,
         tx: &mpsc::UnboundedSender<ServerMessage>,
     ) {
         let deck = match load_and_validate_deck(&state.db, account.id, deck_id).await {
@@ -534,7 +522,6 @@ impl Lobby {
                 return;
             }
         };
-        let theme = normalize_board_theme(board_theme);
         let my_rp = account.ranked_rp;
         let now = Instant::now();
 
@@ -592,7 +579,6 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck: deck.clone(),
                     tx: tx.clone(),
-                    board_theme: theme.clone(),
                     ranked_rp: my_rp,
                     queued_at: now,
                     arena_run_id: None,
@@ -604,11 +590,7 @@ impl Lobby {
         };
 
         if let Some(opp) = paired_opponent {
-            let chosen_theme = if opp.board_theme != "random" {
-                opp.board_theme
-            } else {
-                theme
-            };
+            let chosen_theme = random_board_theme();
             let p1 = MatchSeat::Human(HumanSeat {
                 conn_id: opp.conn_id,
                 account_id: opp.account_id,
@@ -878,7 +860,7 @@ impl Lobby {
         if let Err(err) = self.launch_match_with_meta(
             state,
             MatchMode::Arena,
-            "random".to_string(),
+            random_board_theme(),
             p1,
             p2,
             MatchModifiers::default(),
@@ -962,7 +944,6 @@ impl Lobby {
                     nickname: account.nickname.clone(),
                     deck: deck.clone(),
                     tx: tx.clone(),
-                    board_theme: "random".to_string(),
                     ranked_rp: account.ranked_rp,
                     queued_at: Instant::now(),
                     arena_run_id: Some(run.id),
@@ -991,7 +972,7 @@ impl Lobby {
             if let Err(err) = self.launch_match_with_meta(
                 state,
                 MatchMode::Arena,
-                "random".to_string(),
+                random_board_theme(),
                 p1,
                 p2,
                 MatchModifiers::default(),
@@ -1006,15 +987,13 @@ impl Lobby {
         }
     }
 
-    /// Handles `start_ai_match { deck_id, board_theme, ai_class }`.
-    #[allow(clippy::too_many_arguments)]
+    /// Handles `start_ai_match { deck_id, ai_class }`.
     pub async fn start_ai_match(
         &self,
         state: &AppState,
         conn_id: u64,
         account: &AccountSummary,
         deck_id: i64,
-        board_theme: Option<String>,
         ai_class_raw: Option<String>,
         tx: &mpsc::UnboundedSender<ServerMessage>,
     ) {
@@ -1041,7 +1020,7 @@ impl Lobby {
         };
 
         let ai_deck = build_legal_ai_deck(ai_class);
-        let theme = normalize_board_theme(board_theme);
+        let theme = random_board_theme();
 
         let p1 = MatchSeat::Human(HumanSeat {
             conn_id,
@@ -1125,6 +1104,11 @@ impl Lobby {
     ) -> Result<String, String> {
         let match_id = generate_match_id();
         let seed = OsRng.next_u64();
+        let board_theme = if board_theme.trim().is_empty() || board_theme == "random" {
+            random_board_theme()
+        } else {
+            board_theme
+        };
 
         let p1_acct = p1.human().map(|h| h.account_id);
         let p2_acct = p2.human().map(|h| h.account_id);
@@ -1183,18 +1167,9 @@ fn generate_match_id() -> String {
     format!("m_{}", hex::encode(bytes))
 }
 
-fn normalize_board_theme(raw: Option<String>) -> String {
-    match raw {
-        Some(s) => {
-            let trimmed = s.trim();
-            if trimmed.is_empty() || trimmed.len() > 32 || trimmed.chars().any(|c| c.is_control()) {
-                "random".to_string()
-            } else {
-                trimmed.to_ascii_lowercase()
-            }
-        }
-        None => "random".to_string(),
-    }
+fn random_board_theme() -> String {
+    let idx = OsRng.gen_range(0..HeroClass::ALL.len());
+    hero_class_meta(HeroClass::ALL[idx]).board_theme_id
 }
 
 fn default_ai_opponent_class(player_class: HeroClass) -> HeroClass {

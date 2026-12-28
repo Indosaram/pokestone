@@ -12,7 +12,9 @@ import {
   computeManaCurve,
   type CollectionResponse,
   type DeckResponse,
+  type OpenBulkPacksResponse,
   type OpenPackResponse,
+  type PulledCard,
 } from '../state/collectionApi';
 import { DeckBuilderPage } from './DeckBuilderPage';
 import { ShopPage } from './ShopPage';
@@ -230,6 +232,174 @@ describe('ShopPage & DeckBuilderPage', () => {
 
     const errBanner = await screen.findByTestId('shop-error');
     expect(errBanner.textContent).toContain('At least 100 coins');
+  });
+
+  it('ShopPage opens all 8 Welcome Packs in one bulk call and supports Standard & Class bulk steppers', async () => {
+    await seedAuthenticatedUser({ gold: 600, welcome_packs_remaining: 8, pity_counter: 2 });
+
+    const initialCollection: CollectionResponse = {
+      cards: [],
+      gold: 600,
+      dust: 20,
+      welcome_packs_remaining: 8,
+      pity_counter: 2,
+      starter_class: 'fire',
+      class_pack_tickets: { fire: 2 },
+      quests: [],
+    };
+
+    const makeCards = (count: number): PulledCard[] =>
+      Array.from({ length: count * 5 }, (_, idx) => ({
+        card_id: idx === 0 ? 'fire_14' : idx % 5 === 1 ? 'fire_07' : 'fire_01',
+        name: idx === 0 ? 'Charizard' : idx % 5 === 1 ? 'Ninetales' : 'Charmander',
+        rarity: idx === 0 ? 'Legendary' : idx % 5 === 1 ? 'Rare' : 'Common',
+        finish: idx === 0 ? 'Golden' : 'Normal',
+        class: 'Fire',
+        is_duplicate_refund: idx >= 10,
+        refunded_gold: idx >= 10 ? 5 : 0,
+      }));
+
+    const welcomeBulkResp: OpenBulkPacksResponse = {
+      pack_type: 'welcome',
+      packs_opened: 8,
+      idempotency_key: 'bulk-w-1',
+      idempotent_replay: false,
+      cards: makeCards(8),
+      gold_spent: 0,
+      gold_refunded: 150,
+      gold_balance: 750,
+      dust_earned: 380,
+      dust_balance: 400,
+      welcome_packs_remaining: 0,
+      pity_counter: 0,
+      class_pack_tickets: { fire: 2 },
+    };
+
+    const afterWelcomeCollection: CollectionResponse = {
+      ...initialCollection,
+      gold: 750,
+      dust: 400,
+      welcome_packs_remaining: 0,
+      pity_counter: 0,
+    };
+
+    const stdBulkResp: OpenBulkPacksResponse = {
+      pack_type: 'standard',
+      packs_opened: 7,
+      idempotency_key: 'bulk-s-1',
+      idempotent_replay: false,
+      cards: makeCards(7),
+      gold_spent: 700,
+      gold_refunded: 0,
+      gold_balance: 50,
+      dust_earned: 70,
+      dust_balance: 470,
+      welcome_packs_remaining: 0,
+      pity_counter: 7,
+      class_pack_tickets: { fire: 2 },
+    };
+
+    const afterStdCollection: CollectionResponse = {
+      ...afterWelcomeCollection,
+      gold: 50,
+      dust: 470,
+      pity_counter: 7,
+    };
+
+    const classBulkResp: OpenBulkPacksResponse = {
+      pack_type: 'class',
+      packs_opened: 2,
+      idempotency_key: 'bulk-c-1',
+      idempotent_replay: false,
+      cards: makeCards(2),
+      gold_spent: 0,
+      gold_refunded: 0,
+      gold_balance: 50,
+      dust_earned: 20,
+      dust_balance: 490,
+      welcome_packs_remaining: 0,
+      pity_counter: 9,
+      target_class: 'fire',
+      free_class_packs_used: 2,
+      class_pack_tickets: {},
+    };
+
+    const afterClassCollection: CollectionResponse = {
+      ...afterStdCollection,
+      dust: 490,
+      pity_counter: 9,
+      class_pack_tickets: {},
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(mockJson(200, initialCollection))
+      .mockResolvedValueOnce(mockJson(200, welcomeBulkResp))
+      .mockResolvedValueOnce(mockJson(200, afterWelcomeCollection))
+      .mockResolvedValueOnce(mockJson(200, stdBulkResp))
+      .mockResolvedValueOnce(mockJson(200, afterStdCollection))
+      .mockResolvedValueOnce(mockJson(200, classBulkResp))
+      .mockResolvedValueOnce(mockJson(200, afterClassCollection));
+
+    render(<ShopPage fetchImpl={fetchMock as unknown as typeof fetch} burstDurationMs={0} />);
+
+    // 1. Open all 8 Welcome Packs in one bulk action
+    const openAllWelcomeBtn = await screen.findByTestId('open-all-welcome-packs-button');
+    expect(openAllWelcomeBtn.textContent).toContain('8');
+    fireEvent.click(openAllWelcomeBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mass-pack-count-badge').textContent).toBe('×8');
+    });
+
+    const welcomePost = fetchMock.mock.calls.find((c) => c[0] === '/api/gacha/open-bulk');
+    expect(welcomePost).toBeTruthy();
+    const welcomeBody = JSON.parse(String((welcomePost?.[1] as RequestInit)?.body ?? '{}')) as {
+      pack_type: string;
+      count: number;
+      idempotency_key: string;
+    };
+    expect(welcomeBody.pack_type).toBe('welcome');
+    expect(welcomeBody.count).toBe(8);
+    expect(welcomeBody.idempotency_key.length).toBeGreaterThan(8);
+
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+    expect(screen.getByTestId('mass-pack-results')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('pack-done-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('welcome-packs-remaining').textContent).toContain('0 / 8');
+    });
+    expect(screen.getByTestId('pack-claimed-notice').textContent).toContain('8');
+
+    // 2. Standard pack stepper -> click Max (750G -> 7 packs) and bulk open
+    fireEvent.click(screen.getByTestId('standard-bulk-max'));
+    expect(screen.getByTestId('standard-bulk-count').textContent).toContain('7');
+    fireEvent.click(screen.getByTestId('bulk-standard-pack-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mass-pack-count-badge').textContent).toBe('×7');
+    });
+    fireEvent.click(screen.getByTestId('sealed-pack'));
+    fireEvent.click(screen.getByTestId('pack-done-button'));
+
+    // 3. Class pack defaults to 2 free tickets (0G) and opens both free tickets at once
+    await waitFor(() => {
+      expect(screen.getByTestId('class-bulk-count').textContent).toContain('2');
+    });
+    fireEvent.click(screen.getByTestId('bulk-class-pack-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mass-pack-count-badge').textContent).toBe('×2');
+    });
+    const classPost = fetchMock.mock.calls.filter((c) => c[0] === '/api/gacha/open-bulk')[2];
+    const classBody = JSON.parse(String((classPost?.[1] as RequestInit)?.body ?? '{}')) as {
+      pack_type: string;
+      count: number;
+      hero_class: string;
+    };
+    expect(classBody.pack_type).toBe('class');
+    expect(classBody.count).toBe(2);
+    expect(classBody.hero_class).toBe('fire');
   });
 
   it('enforces strict ownership, finish, and rarity copy caps in canAddCardToDeck & mana curve', () => {

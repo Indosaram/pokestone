@@ -157,4 +157,73 @@ describe('PackOpener', () => {
     expect(screen.getByTestId('pack-cards-grid')).toBeTruthy();
     expect(screen.getByTestId('pack-reveal-counter').textContent).toBe('0 / 5');
   });
+
+  it('opens a Hearthstone-style stacked pack bundle in mass mode with highlights, grouping, filters, and immediate claim', () => {
+    const onDone = vi.fn();
+    const massCards: CardViewData[] = [
+      ...CUSTOM_PACK.map((c, idx) => ({ ...c, cardId: `${c.cardId}_slot_${idx}` })),
+      ...CUSTOM_PACK.map((c, idx) => ({ ...c, cardId: `${c.cardId}_slot_${idx + 5}` })),
+    ];
+    const pulledMeta = massCards.map((_, idx) => ({
+      card_id: CUSTOM_PACK[idx % CUSTOM_PACK.length].cardId,
+      is_duplicate_refund: idx === 5,
+      refunded_gold: idx === 5 ? 5 : 0,
+    }));
+
+    render(
+      <PackOpener
+        cards={massCards}
+        packCount={2}
+        pulledMeta={pulledMeta}
+        goldRefunded={5}
+        dustEarned={30}
+        burstDurationMs={0}
+        onDone={onDone}
+      />,
+    );
+
+    expect(screen.getByTestId('mass-pack-stack')).toBeTruthy();
+    expect(screen.getByTestId('mass-pack-count-badge').textContent).toBe('×2');
+
+    const doneBtn = screen.getByTestId('pack-done-button') as HTMLButtonElement;
+    expect(doneBtn.disabled).toBe(true);
+
+    // Drop the pack stack onto the altar
+    fireEvent.drop(screen.getByTestId('pack-pedestal'));
+
+    // Summary, highlights, and grouped full grid appear immediately
+    expect(screen.getByTestId('mass-pack-results')).toBeTruthy();
+    expect(screen.getByTestId('mass-summary-Legendary').textContent).toContain('2');
+    expect(screen.getByTestId('mass-summary-golden').textContent).toContain('4');
+    expect(screen.getByTestId('mass-summary-refund').textContent).toContain('+5 G');
+    expect(screen.getByTestId('mass-summary-dust').textContent).toContain('+30');
+
+    // First highlight is the Golden Legendary Mewtwo
+    const topHighlight = screen.getByTestId('mass-highlight-0');
+    expect(topHighlight.getAttribute('data-rarity')).toBe('Legendary');
+    expect(topHighlight.getAttribute('data-finish')).toBe('golden');
+
+    // Identical pulls are grouped with count=2
+    const groupedCommon = screen.getByTestId('mass-card-test_c1-normal');
+    expect(groupedCommon.getAttribute('data-count')).toBe('2');
+    expect(groupedCommon.textContent).toContain('+5G');
+
+    // Rarity filter narrows grid to Legendaries only
+    fireEvent.click(screen.getByTestId('mass-filter-Legendary'));
+    expect(screen.queryByTestId('mass-card-test_c1-normal')).toBeNull();
+    expect(screen.getByTestId('mass-card-test_l1-golden')).toBeTruthy();
+
+    // Clicking a mass card opens inspect overlay and Escape closes it
+    fireEvent.click(screen.getByTestId('mass-card-test_l1-golden').querySelector('button')!);
+    const inspect = screen.getByTestId('pack-card-inspect');
+    expect(inspect).toBeTruthy();
+    fireEvent.keyDown(inspect, { key: 'Escape' });
+    expect(screen.queryByTestId('pack-card-inspect')).toBeNull();
+
+    // Done unlocks immediately without flipping 10 individual cards
+    expect(doneBtn.disabled).toBe(false);
+    fireEvent.click(doneBtn);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(massCards);
+  });
 });

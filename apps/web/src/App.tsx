@@ -213,7 +213,7 @@ export default function App() {
           onDeckCreated={handleGuideDeckCreated}
           onStartPracticeMatch={(deckId) => {
             matchClient.clearError();
-            matchClient.startAiMatch(deckId, 'random', null);
+            matchClient.startAiMatch(deckId, null);
           }}
           onDismiss={handleDismissGuide}
         />

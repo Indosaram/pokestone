@@ -69,5 +69,7 @@
   "+10 Max HP and his first card each turn costs 1 less.": "최대 체력 +10, 매 턴 첫 카드 마나 비용 -1.",
   "+18 Max HP, first card costs 1 less, and starts with a Golden Legendary.": "최대 체력 +18, 첫 카드 비용 -1, 시작 시 황금 전설 보유.",
   "Permanent Inverse Room (flipped matchups), +12 Max HP, and +2 Type Bursts.": "상시 리버스 룸(상성 반전), 최대 체력 +12, 타입 버스트 +2회.",
-  "Permanent Inverse Room, +20 Max HP, first card costs 1 less, and +2 Type Bursts.": "상시 리버스 룸, 최대 체력 +20, 첫 카드 비용 -1, 타입 버스트 +2회."
+  "Permanent Inverse Room, +20 Max HP, first card costs 1 less, and +2 Type Bursts.": "상시 리버스 룸, 최대 체력 +20, 첫 카드 비용 -1, 타입 버스트 +2회.",
+  "Pack count must be between 1 and 40.": "한 번에 열 수 있는 팩은 1~40개입니다.",
+  "Not enough starter welcome packs remaining for this account.": "남은 환영 팩이 부족합니다."
 }

@@ -70,6 +70,7 @@ fn cfg() -> AppConfig {
             register_max: 500,
             login_max: 500,
             window_secs: 60,
+            ..RateLimitConfig::default()
         },
         session_ttl_secs: 3600,
         ..AppConfig::default()

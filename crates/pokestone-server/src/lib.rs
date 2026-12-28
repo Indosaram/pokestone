@@ -43,7 +43,9 @@ use crate::decks::{
     update_deck_handler,
 };
 use crate::economy::{economy_status_handler, reroll_quest_handler};
-use crate::gacha::{craft_card_handler, open_pack_handler, open_welcome_pack_handler};
+use crate::gacha::{
+    craft_card_handler, open_bulk_packs_handler, open_pack_handler, open_welcome_pack_handler,
+};
 use crate::league::{league_hall_of_fame_handler, league_status_handler};
 use crate::ranked::{
     claim_season_reward_handler, leaderboard_handler, lobby_presence_handler, ranked_status_handler,
@@ -67,7 +69,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             rate_limit: RateLimitConfig::default(),
-            session_ttl_secs: 60 * 60 * 24, // 24 hours
+            session_ttl_secs: 60 * 60 * 24 * 30, // 30 days
             match_config: MatchConfig::default(),
             static_dir: None,
         }
@@ -115,6 +117,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/me", get(me_handler))
         .route("/api/gacha/open", post(open_pack_handler))
+        .route("/api/gacha/open-bulk", post(open_bulk_packs_handler))
         .route("/api/gacha/open-welcome", post(open_welcome_pack_handler))
         .route("/api/economy/status", get(economy_status_handler))
         .route("/api/economy/quests/reroll", post(reroll_quest_handler))

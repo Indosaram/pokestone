@@ -11,12 +11,26 @@ import { t } from '../i18n';
 
 export type PackStage = 'sealed' | 'bursting' | 'revealing';
 
+export interface PulledCardMeta {
+  card_id: string;
+  is_duplicate_refund: boolean;
+  refunded_gold: number;
+}
+
 export interface PackOpenerProps {
   /**
-   * Optional externally supplied 5-card pack (for production ShopPage in Todo 17).
+   * Optional externally supplied cards (5 for a single pack, or `packCount * 5` for mass opening).
    * When omitted, PackOpener generates a local demo 5-card pack without mutating any DB.
    */
   cards?: CardViewData[];
+  /** Number of packs bundled into this opening (> 1 activates Hearthstone-style mass pack opening). */
+  packCount?: number;
+  /** Optional per-card server metadata parallel to `cards` (used for grouping & duplicate refund badges). */
+  pulledMeta?: ReadonlyArray<PulledCardMeta>;
+  /** Total duplicate auto-refund gold across this opening (shown in mass summary). */
+  goldRefunded?: number;
+  /** Total Pocket Dust earned across this opening (shown in mass summary). */
+  dustEarned?: number;
   packTitle?: string;
   packArtUrl?: string;
   demoMode?: boolean;
@@ -203,8 +217,47 @@ const RARITY_GLOW: Record<Rarity, { light: string; badge: string }> = {
   Legendary: { light: '#ffc233', badge: '#b8690a' },
 };
 
+const RARITY_RANK: Record<Rarity, number> = {
+  Legendary: 4,
+  Epic: 3,
+  Rare: 2,
+  Common: 1,
+};
+
+const RARITY_ORDER: readonly Rarity[] = ['Legendary', 'Epic', 'Rare', 'Common'];
+
+type MassCardFilter = 'all' | Rarity | 'golden';
+
+interface GroupedMassCard {
+  key: string;
+  baseCardId: string;
+  card: CardViewData;
+  count: number;
+  keptCount: number;
+  refundedCount: number;
+  refundedGold: number;
+}
+
+function highlightExcitementScore(card: CardViewData): number {
+  const isGolden = card.finish === 'golden';
+  switch (card.rarity) {
+    case 'Legendary':
+      return isGolden ? 80 : 70;
+    case 'Epic':
+      return isGolden ? 60 : 50;
+    case 'Rare':
+      return isGolden ? 40 : 25;
+    case 'Common':
+      return isGolden ? 30 : 10;
+  }
+}
+
 export const PackOpener: React.FC<PackOpenerProps> = ({
   cards,
+  packCount = 1,
+  pulledMeta,
+  goldRefunded,
+  dustEarned = 0,
   packTitle = t('Core Set Booster Pack'),
   packArtUrl = '/scenes/pack.webp',
   demoMode = false,
@@ -218,19 +271,131 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   const [packCycle, setPackCycle] = useState(0);
   const [stage, setStage] = useState<PackStage>('sealed');
   const [revealedIndices, setRevealedIndices] = useState<number[]>([]);
+  const [massFilter, setMassFilter] = useState<MassCardFilter>('all');
   const [isDraggingPack, setIsDraggingPack] = useState(false);
   const [isOverPedestal, setIsOverPedestal] = useState(false);
   const [inspected, setInspected] = useState<CardViewData | null>(null);
   const burstTimerRef = useRef<number | null>(null);
+  const revealFanfareTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const fxRef = useRef<FxEngine | null>(null);
 
+  const isMassOpen = packCount > 1;
+
   const activeCards = useMemo<CardViewData[]>(() => {
     if (cards && cards.length > 0) {
-      return cards.slice(0, 5);
+      return isMassOpen ? cards : cards.slice(0, 5);
     }
     return generateDemoPack(packCycle);
-  }, [cards, packCycle]);
+  }, [cards, isMassOpen, packCycle]);
+
+  const massSummary = useMemo(() => {
+    const byRarity: Record<Rarity, number> = {
+      Legendary: 0,
+      Epic: 0,
+      Rare: 0,
+      Common: 0,
+    };
+    let goldenCount = 0;
+    let derivedRefundGold = 0;
+    let bestRarity: Rarity = 'Common';
+    let bestGolden = false;
+    const groupedMap = new Map<string, GroupedMassCard>();
+
+    for (let idx = 0; idx < activeCards.length; idx += 1) {
+      const card = activeCards[idx];
+      byRarity[card.rarity] += 1;
+      const isGolden = card.finish === 'golden';
+      if (isGolden) goldenCount += 1;
+
+      if (
+        RARITY_RANK[card.rarity] > RARITY_RANK[bestRarity] ||
+        (card.rarity === bestRarity && isGolden && !bestGolden)
+      ) {
+        bestRarity = card.rarity;
+        bestGolden = isGolden;
+      }
+
+      const meta = pulledMeta?.[idx];
+      const baseCardId = meta?.card_id ?? card.cardId.replace(/_slot_\d+$/, '');
+      const isRefund = meta?.is_duplicate_refund ?? false;
+      const refundGold = meta?.refunded_gold ?? 0;
+      derivedRefundGold += refundGold;
+
+      const key = `${baseCardId}::${card.finish}`;
+      const existing = groupedMap.get(key);
+      if (existing) {
+        existing.count += 1;
+        if (isRefund) {
+          existing.refundedCount += 1;
+          existing.refundedGold += refundGold;
+        } else {
+          existing.keptCount += 1;
+        }
+      } else {
+        groupedMap.set(key, {
+          key,
+          baseCardId,
+          card,
+          count: 1,
+          keptCount: isRefund ? 0 : 1,
+          refundedCount: isRefund ? 1 : 0,
+          refundedGold: refundGold,
+        });
+      }
+    }
+
+    const groupedCards = Array.from(groupedMap.values()).sort((a, b) => {
+      const rarityDiff = RARITY_RANK[b.card.rarity] - RARITY_RANK[a.card.rarity];
+      if (rarityDiff !== 0) return rarityDiff;
+      const goldenDiff = (b.card.finish === 'golden' ? 1 : 0) - (a.card.finish === 'golden' ? 1 : 0);
+      if (goldenDiff !== 0) return goldenDiff;
+      if (b.card.cost !== a.card.cost) return b.card.cost - a.card.cost;
+      return a.card.name.localeCompare(b.card.name);
+    });
+
+    const highlightPool = [...groupedCards].sort((a, b) => {
+      const scoreDiff = highlightExcitementScore(b.card) - highlightExcitementScore(a.card);
+      if (scoreDiff !== 0) return scoreDiff;
+      return b.card.cost - a.card.cost;
+    });
+
+    const premiumHighlights = highlightPool.filter(
+      (entry) => highlightExcitementScore(entry.card) >= 30,
+    );
+    const highlights = (
+      premiumHighlights.length >= 5
+        ? premiumHighlights.slice(0, 5)
+        : [
+            ...premiumHighlights,
+            ...highlightPool
+              .filter(
+                (entry) =>
+                  highlightExcitementScore(entry.card) >= 25 &&
+                  !premiumHighlights.includes(entry),
+              )
+              .slice(0, 5 - premiumHighlights.length),
+          ]
+    ).slice(0, 5);
+
+    return {
+      byRarity,
+      goldenCount,
+      totalRefundGold: goldRefunded ?? derivedRefundGold,
+      bestRarity,
+      bestGolden,
+      groupedCards,
+      highlights: highlights.length > 0 ? highlights : highlightPool.slice(0, 5),
+    };
+  }, [activeCards, pulledMeta, goldRefunded]);
+
+  const filteredMassCards = useMemo(() => {
+    if (massFilter === 'all') return massSummary.groupedCards;
+    if (massFilter === 'golden') {
+      return massSummary.groupedCards.filter((entry) => entry.card.finish === 'golden');
+    }
+    return massSummary.groupedCards.filter((entry) => entry.card.rarity === massFilter);
+  }, [massFilter, massSummary.groupedCards]);
 
   // The shop may be scrolled down to the buy button when the opening replaces it.
   useEffect(() => {
@@ -242,6 +407,9 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       if (burstTimerRef.current !== null) {
         window.clearTimeout(burstTimerRef.current);
       }
+      if (revealFanfareTimerRef.current !== null) {
+        window.clearTimeout(revealFanfareTimerRef.current);
+      }
     };
   }, []);
 
@@ -250,6 +418,8 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     if (cards && cards.length > 0) {
       setStage('sealed');
       setRevealedIndices([]);
+      setMassFilter('all');
+      setInspected(null);
     }
   }, [cards]);
 
@@ -258,6 +428,25 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     if (!root || !el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2 - root.left, y: r.top + r.height / 2 - root.top };
+  };
+
+  const playMassBurstCelebration = (altar: FxPoint | null) => {
+    if (!isMassOpen) return;
+    if (altar && fxRef.current) {
+      if (massSummary.bestRarity === 'Legendary' || massSummary.bestGolden) {
+        cardReveal(fxRef.current, altar, massSummary.bestRarity, massSummary.bestGolden);
+      }
+    }
+    if (massSummary.bestRarity !== 'Common' || massSummary.bestGolden) {
+      if (burstDurationMs <= 0) {
+        audio.playPackReveal(massSummary.bestRarity, massSummary.bestGolden);
+      } else {
+        revealFanfareTimerRef.current = window.setTimeout(() => {
+          audio.playPackReveal(massSummary.bestRarity, massSummary.bestGolden);
+          revealFanfareTimerRef.current = null;
+        }, 160);
+      }
+    }
   };
 
   const triggerOpenPack = () => {
@@ -270,8 +459,13 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     if (burstTimerRef.current !== null) {
       window.clearTimeout(burstTimerRef.current);
     }
+    if (revealFanfareTimerRef.current !== null) {
+      window.clearTimeout(revealFanfareTimerRef.current);
+      revealFanfareTimerRef.current = null;
+    }
     if (burstDurationMs <= 0) {
       audio.playPackBurst();
+      playMassBurstCelebration(altar);
       setStage('revealing');
       return;
     }
@@ -281,6 +475,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       setStage('revealing');
       burstTimerRef.current = null;
       if (altar && fxRef.current) packBurst(fxRef.current, altar);
+      playMassBurstCelebration(altar);
       rootRef.current?.animate(
         [12, -10, 8, -5, 3, 0].map((x, i) => ({ transform: `translate(${x}px, ${i % 2 ? x / 2 : -x / 2}px)` })),
         { duration: 380 },
@@ -305,7 +500,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   const allRevealed =
     stage === 'revealing' &&
     activeCards.length > 0 &&
-    revealedIndices.length === activeCards.length;
+    (isMassOpen || revealedIndices.length === activeCards.length);
 
   const handleDoneClick = () => {
     if (!allRevealed) return;
@@ -319,6 +514,10 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       window.clearTimeout(burstTimerRef.current);
       burstTimerRef.current = null;
     }
+    if (revealFanfareTimerRef.current !== null) {
+      window.clearTimeout(revealFanfareTimerRef.current);
+      revealFanfareTimerRef.current = null;
+    }
     setRevealedIndices([]);
     setStage('sealed');
     if (onOpenAnother) {
@@ -328,20 +527,28 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     }
   };
 
+  const stackBackLayers = isMassOpen ? Math.min(3, packCount - 1) : 0;
+
   return (
     <section
       ref={rootRef}
       data-testid="pack-opener"
       data-stage={stage}
-      data-revealed-count={revealedIndices.length}
+      data-mass={isMassOpen ? 'true' : 'false'}
+      data-pack-count={packCount}
+      data-revealed-count={isMassOpen ? (stage === 'revealing' ? activeCards.length : 0) : revealedIndices.length}
       className={['pk-pack-chamber relative flex w-full flex-col items-center overflow-hidden px-4 py-5', className]
         .filter(Boolean)
         .join(' ')}
     >
       <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-center gap-x-12 gap-y-2">
-        <h2 className="pk-ribbon">{packTitle}</h2>
+        <h2 className="pk-ribbon">
+          {isMassOpen ? `${packTitle} ×${packCount}` : packTitle}
+        </h2>
         <span data-testid="pack-reveal-counter" className="pk-gold-text text-[22px]">
-          {revealedIndices.length} / {activeCards.length}
+          {isMassOpen
+            ? t('{0} Packs · {1} Cards', packCount, activeCards.length)
+            : `${revealedIndices.length} / ${activeCards.length}`}
         </span>
         {demoMode && (
           <span data-testid="pack-demo-badge" className="text-[17px] font-semibold text-[#ffe6b4]">{t('Demo pack')}</span>
@@ -371,10 +578,38 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 setIsOverPedestal(false);
               }}
               onClick={triggerOpenPack}
-              aria-label={t('Open sealed Pokestone booster pack')}
+              aria-label={
+                isMassOpen
+                  ? t('Open {0} sealed Pokestone booster packs', packCount)
+                  : t('Open sealed Pokestone booster pack')
+              }
               className={`pk-sealed-pack relative z-10 cursor-grab active:cursor-grabbing ${isDraggingPack ? 'opacity-60' : ''}`}
             >
-              <img src={packArtUrl} alt="" draggable={false} className="h-[min(43vh,400px)]" />
+              {isMassOpen ? (
+                <span className="pk-pack-stack" data-testid="mass-pack-stack">
+                  {Array.from({ length: stackBackLayers }, (_, idx) => (
+                    <img
+                      key={idx}
+                      src={packArtUrl}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className={`pk-pack-stack__layer pk-pack-stack__layer--${stackBackLayers - idx} h-[min(43vh,400px)]`}
+                    />
+                  ))}
+                  <img
+                    src={packArtUrl}
+                    alt=""
+                    draggable={false}
+                    className="pk-pack-stack__front h-[min(43vh,400px)]"
+                  />
+                  <span data-testid="mass-pack-count-badge" className="pk-pack-stack__count">
+                    ×{packCount}
+                  </span>
+                </span>
+              ) : (
+                <img src={packArtUrl} alt="" draggable={false} className="h-[min(43vh,400px)]" />
+              )}
             </button>
 
             <div
@@ -402,13 +637,19 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
               className="pk-altar"
             >
               <span className="pk-title relative text-[25px] leading-tight">
-                {stage === 'bursting' ? '' : isOverPedestal ? t('Release!') : t('Drop the pack here')}
+                {stage === 'bursting'
+                  ? ''
+                  : isOverPedestal
+                    ? t('Release!')
+                    : isMassOpen
+                      ? t('Drop {0} packs here', packCount)
+                      : t('Drop the pack here')}
               </span>
             </div>
           </div>
         )}
 
-        {stage === 'revealing' && (
+        {stage === 'revealing' && !isMassOpen && (
           <div
             data-testid="pack-cards-grid"
             className="grid w-full max-w-[1120px] grid-cols-3 place-items-center gap-x-2 gap-y-5 lg:grid-cols-5"
@@ -502,6 +743,235 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
             })}
           </div>
         )}
+
+        {stage === 'revealing' && isMassOpen && (
+          <div
+            data-testid="mass-pack-results"
+            className="flex w-full max-w-[1180px] flex-col gap-5"
+          >
+            <div
+              data-testid="mass-pack-summary"
+              className="pk-socket mx-auto flex w-full flex-wrap items-center justify-center gap-x-6 gap-y-2 px-5 py-3 text-[16px] font-semibold"
+            >
+              {RARITY_ORDER.map((rarity) => {
+                const count = massSummary.byRarity[rarity];
+                if (count <= 0) return null;
+                return (
+                  <span
+                    key={rarity}
+                    data-testid={`mass-summary-${rarity}`}
+                    className="inline-flex items-center gap-2 tabular-nums"
+                  >
+                    <span
+                      className="pk-rarity-gem"
+                      style={{ backgroundColor: RARITY_GLOW[rarity].light }}
+                      aria-hidden="true"
+                    />
+                    <span>{t(rarity)}</span>
+                    <strong className="font-[family-name:var(--pk-display)] text-[19px] text-[#fff6df]">
+                      {count}
+                    </strong>
+                  </span>
+                );
+              })}
+              {massSummary.goldenCount > 0 && (
+                <span
+                  data-testid="mass-summary-golden"
+                  className="inline-flex items-center gap-1.5 text-[#ffdd72] tabular-nums"
+                >
+                  <GameIcon name="power" className="h-4 w-4" />
+                  <span>{t('Golden')}</span>
+                  <strong className="font-[family-name:var(--pk-display)] text-[19px]">
+                    {massSummary.goldenCount}
+                  </strong>
+                </span>
+              )}
+              {massSummary.totalRefundGold > 0 && (
+                <span
+                  data-testid="mass-summary-refund"
+                  className="inline-flex items-center gap-1.5 text-[#ffdd72] tabular-nums"
+                >
+                  <span className="pk-coin !h-5 !w-5" aria-hidden="true" />
+                  <strong className="font-[family-name:var(--pk-display)] text-[18px]">
+                    +{massSummary.totalRefundGold} G
+                  </strong>
+                </span>
+              )}
+              {dustEarned > 0 && (
+                <span
+                  data-testid="mass-summary-dust"
+                  className="inline-flex items-center gap-1.5 text-[#9fd8ff] tabular-nums"
+                >
+                  <span className="pk-dust !h-5 !w-5" aria-hidden="true" />
+                  <strong className="font-[family-name:var(--pk-display)] text-[18px]">
+                    +{dustEarned} {t('Dust')}
+                  </strong>
+                </span>
+              )}
+            </div>
+
+            <section data-testid="mass-pack-highlights" className="flex flex-col items-center gap-3">
+              <h3 className="pk-title text-[22px] leading-none">{t('Highlights')}</h3>
+              <div className="flex flex-wrap items-start justify-center gap-5">
+                {massSummary.highlights.map((entry, idx) => {
+                  const glow = RARITY_GLOW[entry.card.rarity];
+                  const isGolden = entry.card.finish === 'golden';
+                  const showSparkle =
+                    isGolden ||
+                    entry.card.rarity === 'Legendary' ||
+                    entry.card.rarity === 'Epic';
+                  return (
+                    <div
+                      key={entry.key}
+                      data-testid={`mass-highlight-${idx}`}
+                      data-rarity={entry.card.rarity}
+                      data-finish={entry.card.finish}
+                      className="pk-pack-slot relative flex flex-col items-center gap-2.5"
+                      style={{ '--slot': idx } as React.CSSProperties}
+                    >
+                      <div
+                        className="pk-rarity-pillar absolute -inset-x-4 -bottom-1 -top-6"
+                        style={{
+                          background: `radial-gradient(ellipse, ${glow.light} 28%, transparent 70%)`,
+                        }}
+                        aria-hidden="true"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playCardFlip();
+                          setInspected(entry.card);
+                        }}
+                        className="pk-mass-card-btn relative z-10 cursor-zoom-in"
+                        aria-label={entry.card.name}
+                      >
+                        <CardView card={entry.card} size="sm" hoverable={false} />
+                        {entry.count > 1 && (
+                          <span className="pk-mass-qty-tag">×{entry.count}</span>
+                        )}
+                      </button>
+                      {showSparkle && (
+                        <div
+                          className="pointer-events-none absolute inset-0 z-20"
+                          style={{ color: glow.light }}
+                          aria-hidden="true"
+                        >
+                          <GameIcon name="power" className="pk-sparkle-star absolute -right-2 -top-2 h-7 w-7" />
+                          <GameIcon
+                            name="power"
+                            className="pk-sparkle-star absolute -left-2 bottom-10 h-5 w-5 [animation-delay:0.7s]"
+                          />
+                        </div>
+                      )}
+                      <span
+                        className="pk-title relative z-10 rounded-lg px-3 py-0.5 text-[15px] shadow-[0_0_0_2px_#1f1005]"
+                        style={{ backgroundColor: glow.badge }}
+                      >
+                        {isGolden ? t('Shiny {0}', t(entry.card.rarity)) : t(entry.card.rarity)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section
+              data-testid="mass-pack-all-cards"
+              className="pk-socket flex flex-col gap-3 px-4 py-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="pk-title text-[20px] leading-none">
+                  {t('All Cards ({0})', activeCards.length)}
+                </h3>
+                <div
+                  role="group"
+                  aria-label={t('Filter pulled cards')}
+                  className="flex flex-wrap items-center gap-1"
+                >
+                  <button
+                    type="button"
+                    data-testid="mass-filter-all"
+                    aria-pressed={massFilter === 'all'}
+                    onClick={() => {
+                      audio.playUiSelect();
+                      setMassFilter('all');
+                    }}
+                    className="pk-tab !min-h-[34px] !px-3 !py-1 !text-[14px]"
+                  >
+                    {t('All')} ({activeCards.length})
+                  </button>
+                  {RARITY_ORDER.map((rarity) => {
+                    const count = massSummary.byRarity[rarity];
+                    if (count <= 0) return null;
+                    return (
+                      <button
+                        key={rarity}
+                        type="button"
+                        data-testid={`mass-filter-${rarity}`}
+                        aria-pressed={massFilter === rarity}
+                        onClick={() => {
+                          audio.playUiSelect();
+                          setMassFilter(rarity);
+                        }}
+                        className="pk-tab !min-h-[34px] !px-3 !py-1 !text-[14px]"
+                      >
+                        {t(rarity)} ({count})
+                      </button>
+                    );
+                  })}
+                  {massSummary.goldenCount > 0 && (
+                    <button
+                      type="button"
+                      data-testid="mass-filter-golden"
+                      aria-pressed={massFilter === 'golden'}
+                      onClick={() => {
+                        audio.playUiSelect();
+                        setMassFilter('golden');
+                      }}
+                      className="pk-tab !min-h-[34px] !px-3 !py-1 !text-[14px]"
+                    >
+                      {t('Golden ({0})', massSummary.goldenCount)}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div
+                data-testid="mass-pack-cards-grid"
+                className="pk-scroll grid max-h-[360px] grid-cols-2 place-items-center gap-x-3 gap-y-4 overflow-y-auto py-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+              >
+                {filteredMassCards.map((entry) => (
+                  <div
+                    key={entry.key}
+                    data-testid={`mass-card-${entry.baseCardId}-${entry.card.finish}`}
+                    data-rarity={entry.card.rarity}
+                    data-finish={entry.card.finish}
+                    data-count={entry.count}
+                    className="flex flex-col items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playCardFlip();
+                        setInspected(entry.card);
+                      }}
+                      className="pk-mass-card-btn relative cursor-zoom-in"
+                      aria-label={entry.card.name}
+                    >
+                      <CardView card={entry.card} size="sm" hoverable={false} />
+                      {entry.count > 1 && (
+                        <span className="pk-mass-qty-tag">×{entry.count}</span>
+                      )}
+                      {entry.refundedGold > 0 && (
+                        <span className="pk-mass-refund-tag">+{entry.refundedGold}G</span>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
       </div>
 
       <FxSurface
@@ -535,7 +1005,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       )}
 
       <footer className="relative z-20 flex min-h-[54px] w-full items-center justify-center gap-4">
-        {stage === 'revealing' && !allRevealed && (
+        {stage === 'revealing' && !isMassOpen && !allRevealed && (
           <>
             <span className="pk-title absolute whitespace-nowrap text-[21px] max-sm:hidden">
               {t('Turn over every card')}

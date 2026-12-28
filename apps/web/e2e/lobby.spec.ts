@@ -117,22 +117,17 @@ test('Todo 18: Two-context Room Code PvP lobby flow, invalid room code toast, 9-
     ]);
     logs.push('Opened welcome packs & auto-built server-validated 30-card starter decks for both trainers.');
 
-    // 3. Verify 9-Board Theme Picker + Random (10 badges total) and select Cinnabar Volcano Caldera
-    const themeBadgesA = pageA.locator('[data-testid^="board-theme-"]');
-    await expect(themeBadgesA).toHaveCount(10);
-    await pageA.getByTestId('board-theme-cinnabar-volcano-caldera').click();
-    await expect(pageA.getByTestId('board-theme-cinnabar-volcano-caldera')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    logs.push('Verified all 9 Pokemon battlefield themes + Random option in LobbyPage.');
+    // 3. Verify manual board theme picker is absent (arenas are assigned randomly by the server)
+    await expect(pageA.getByTestId('lobby-board-picker')).toHaveCount(0);
+    await expect(pageA.locator('[data-testid^="board-theme-"]')).toHaveCount(0);
+    logs.push('Verified manual board theme picker is removed in LobbyPage.');
 
     // 4. Context A creates a Room Code
     await pageA.getByTestId('lobby-create-room-button').click();
     await expect(pageA.getByTestId('lobby-room-waiting')).toBeVisible();
     const roomCode = ((await pageA.getByTestId('lobby-room-code').textContent()) ?? '').trim();
     expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
-    logs.push(`Context A created private Room Code: ${roomCode} (board: cinnabar-volcano-caldera).`);
+    logs.push(`Context A created private Room Code: ${roomCode} (random server arena).`);
 
     // Capture 16:9 warm Hearthstone LobbyPage screenshot with active Room Code plaque
     await pageA.screenshot({ path: SCREENSHOT_PATH, fullPage: false });

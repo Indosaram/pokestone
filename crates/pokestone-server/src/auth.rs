@@ -47,6 +47,7 @@ const SESSION_HASH_DOMAIN: &[u8] = b"pokestone:session:v1:";
 #[derive(Debug, Clone, Copy)]
 pub struct RateLimitConfig {
     pub register_max: usize,
+    pub register_window_secs: u64,
     pub login_max: usize,
     pub window_secs: u64,
 }
@@ -54,7 +55,8 @@ pub struct RateLimitConfig {
 impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
-            register_max: 10,
+            register_max: 1,
+            register_window_secs: 30 * 60,
             login_max: 20,
             window_secs: 60,
         }
@@ -74,27 +76,97 @@ impl SlidingWindowRateLimiter {
 
     /// Returns `true` if the request is allowed and records the hit; `false` if rate-limited.
     pub fn check_and_record(&self, key: &str, max_requests: usize, window: Duration) -> bool {
+        self.try_acquire(key, max_requests, window).is_ok()
+    }
+
+    /// Checks whether `key` is currently allowed without recording a hit.
+    /// Returns `Err(retry_after)` with the remaining cooldown duration if rate-limited.
+    pub fn check(&self, key: &str, max_requests: usize, window: Duration) -> Result<(), Duration> {
+        self.check_at(key, max_requests, window, Instant::now())
+    }
+
+    /// Attempts to record a hit for `key`.
+    /// Returns `Ok(())` if allowed, or `Err(retry_after)` if rate-limited.
+    pub fn try_acquire(
+        &self,
+        key: &str,
+        max_requests: usize,
+        window: Duration,
+    ) -> Result<(), Duration> {
+        self.try_acquire_at(key, max_requests, window, Instant::now())
+    }
+
+    fn check_at(
+        &self,
+        key: &str,
+        max_requests: usize,
+        window: Duration,
+        now: Instant,
+    ) -> Result<(), Duration> {
         if max_requests == 0 {
-            return false;
+            return Err(window);
         }
-        let now = Instant::now();
+        let mut buckets = match self.buckets.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let should_remove = {
+            let Some(queue) = buckets.get_mut(key) else {
+                return Ok(());
+            };
+            while let Some(&oldest) = queue.front() {
+                if now.saturating_duration_since(oldest) >= window {
+                    queue.pop_front();
+                } else {
+                    break;
+                }
+            }
+            if queue.len() >= max_requests {
+                let retry_after = queue
+                    .front()
+                    .map(|&oldest| window.saturating_sub(now.saturating_duration_since(oldest)))
+                    .unwrap_or(window);
+                return Err(retry_after);
+            }
+            queue.is_empty()
+        };
+        if should_remove {
+            buckets.remove(key);
+        }
+        Ok(())
+    }
+
+    fn try_acquire_at(
+        &self,
+        key: &str,
+        max_requests: usize,
+        window: Duration,
+        now: Instant,
+    ) -> Result<(), Duration> {
+        if max_requests == 0 {
+            return Err(window);
+        }
         let mut buckets = match self.buckets.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
         let queue = buckets.entry(key.to_string()).or_default();
         while let Some(&oldest) = queue.front() {
-            if now.duration_since(oldest) >= window {
+            if now.saturating_duration_since(oldest) >= window {
                 queue.pop_front();
             } else {
                 break;
             }
         }
         if queue.len() >= max_requests {
-            return false;
+            let retry_after = queue
+                .front()
+                .map(|&oldest| window.saturating_sub(now.saturating_duration_since(oldest)))
+                .unwrap_or(window);
+            return Err(retry_after);
         }
         queue.push_back(now);
-        true
+        Ok(())
     }
 }
 
@@ -188,6 +260,8 @@ impl fmt::Debug for LoginResponse {
 struct ErrorBody {
     error: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after_secs: Option<u64>,
 }
 
 /// HTTP error type for auth endpoints.
@@ -195,6 +269,26 @@ pub struct AuthError {
     status: StatusCode,
     code: &'static str,
     message: String,
+    retry_after_secs: Option<u64>,
+}
+
+fn retry_after_secs(retry_after: Duration) -> u64 {
+    let secs = retry_after.as_secs();
+    if retry_after.subsec_nanos() > 0 {
+        secs.saturating_add(1)
+    } else {
+        secs.max(1)
+    }
+}
+
+fn format_register_cooldown_message(secs_total: u64) -> String {
+    let mins = secs_total / 60;
+    let secs = secs_total % 60;
+    match (mins, secs) {
+        (m, 0) if m > 0 => format!("You can start as a new trainer again in {m}m."),
+        (m, s) if m > 0 => format!("You can start as a new trainer again in {m}m {s}s."),
+        (_, s) => format!("You can start as a new trainer again in {s}s."),
+    }
 }
 
 impl AuthError {
@@ -203,6 +297,7 @@ impl AuthError {
             status: StatusCode::BAD_REQUEST,
             code,
             message: message.into(),
+            retry_after_secs: None,
         }
     }
 
@@ -211,6 +306,7 @@ impl AuthError {
             status: StatusCode::UNAUTHORIZED,
             code: "unauthorized",
             message: message.into(),
+            retry_after_secs: None,
         }
     }
 
@@ -219,6 +315,17 @@ impl AuthError {
             status: StatusCode::TOO_MANY_REQUESTS,
             code: "rate_limited",
             message: "Too many authentication requests; please try again later.".to_string(),
+            retry_after_secs: None,
+        }
+    }
+
+    fn register_rate_limited(retry_after: Duration) -> Self {
+        let secs = retry_after_secs(retry_after);
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "rate_limited",
+            message: format_register_cooldown_message(secs),
+            retry_after_secs: Some(secs),
         }
     }
 
@@ -227,20 +334,28 @@ impl AuthError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             code: "internal_error",
             message: "Internal server error.".to_string(),
+            retry_after_secs: None,
         }
     }
 }
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
-        (
+        let mut resp = (
             self.status,
             Json(ErrorBody {
                 error: self.code,
                 message: self.message,
+                retry_after_secs: self.retry_after_secs,
             }),
         )
-            .into_response()
+            .into_response();
+        if let Some(secs) = self.retry_after_secs {
+            if let Ok(val) = header::HeaderValue::from_str(&secs.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+        }
+        resp
     }
 }
 
@@ -368,13 +483,14 @@ pub async fn register_handler(
     Json(payload): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<RegisterResponse>), AuthError> {
     let client_ip = extract_client_ip(&headers);
-    let window = Duration::from_secs(state.config.rate_limit.window_secs);
-    if !state.rate_limiter.check_and_record(
-        &format!("register:{client_ip}"),
-        state.config.rate_limit.register_max,
-        window,
-    ) {
-        return Err(AuthError::too_many_requests());
+    let rate_key = format!("register:{client_ip}");
+    let window = Duration::from_secs(state.config.rate_limit.register_window_secs);
+    if let Err(retry_after) =
+        state
+            .rate_limiter
+            .check(&rate_key, state.config.rate_limit.register_max, window)
+    {
+        return Err(AuthError::register_rate_limited(retry_after));
     }
 
     let nickname = validate_nickname(&payload.nickname).ok_or_else(|| {
@@ -390,6 +506,14 @@ pub async fn register_handler(
             "Starter class must be one of the 9 playable Pokemon classes.",
         )
     })?;
+
+    if let Err(retry_after) = state.rate_limiter.try_acquire(
+        &rate_key,
+        state.config.rate_limit.register_max,
+        window,
+    ) {
+        return Err(AuthError::register_rate_limited(retry_after));
+    }
 
     let mut public_id_bytes = [0u8; 6];
     let mut secret_bytes = [0u8; 32];
@@ -655,4 +779,47 @@ pub async fn me_handler(
 ) -> Result<Json<AccountSummary>, AuthError> {
     let account = authenticate_bearer(&state, &headers).await?;
     Ok(Json(account))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_limiter_blocks_within_30m_window_and_allows_after_expiry() {
+        let limiter = SlidingWindowRateLimiter::new();
+        let window = Duration::from_secs(30 * 60);
+        let t0 = Instant::now();
+
+        assert!(limiter.try_acquire_at("register:1.2.3.4", 1, window, t0).is_ok());
+
+        let err = limiter
+            .check_at("register:1.2.3.4", 1, window, t0 + Duration::from_secs(125))
+            .expect_err("should be limited within 30m window");
+        assert_eq!(retry_after_secs(err), 30 * 60 - 125);
+        assert_eq!(
+            format_register_cooldown_message(retry_after_secs(err)),
+            "You can start as a new trainer again in 27m 55s."
+        );
+
+        assert!(limiter
+            .try_acquire_at("register:1.2.3.4", 1, window, t0 + Duration::from_secs(30 * 60))
+            .is_ok());
+    }
+
+    #[test]
+    fn cooldown_message_formats_minutes_and_seconds() {
+        assert_eq!(
+            format_register_cooldown_message(1800),
+            "You can start as a new trainer again in 30m."
+        );
+        assert_eq!(
+            format_register_cooldown_message(61),
+            "You can start as a new trainer again in 1m 1s."
+        );
+        assert_eq!(
+            format_register_cooldown_message(45),
+            "You can start as a new trainer again in 45s."
+        );
+    }
 }

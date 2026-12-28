@@ -18,9 +18,11 @@ use pokestone_server::{
         DAILY_QUEST_REWARD_GOLD, PVP_LOSS_GOLD, PVP_WIN_GOLD,
     },
     gacha::{
-        build_legal_starter_deck, duplicate_refund_gold, load_owned_collection,
-        open_pack_for_account, starter_class_to_hero_class, GachaError, OpenPackResponse, PackType,
-        CARDS_PER_PACK, LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD, WELCOME_PACKS_INITIAL,
+        build_legal_starter_deck, duplicate_refund_gold, grant_class_pack_ticket,
+        load_owned_collection, open_pack_for_account, starter_class_to_hero_class, GachaError,
+        OpenBulkPacksResponse, OpenPackResponse, PackType, BASE_PACK_DUST, CARDS_PER_PACK,
+        CLASS_PACK_COST_GOLD, LEGENDARY_PITY_THRESHOLD, MAX_BULK_OPEN_PACKS, PACK_COST_GOLD,
+        WELCOME_PACKS_INITIAL,
     },
     AppConfig,
 };
@@ -99,6 +101,7 @@ fn relaxed_config() -> AppConfig {
             register_max: 5000,
             login_max: 5000,
             window_secs: 60,
+            ..RateLimitConfig::default()
         },
         session_ttl_secs: 3600,
         ..AppConfig::default()
@@ -740,4 +743,218 @@ async fn pity_legendary_is_the_one_legendary_the_account_is_missing() {
         .expect("pity Legendary");
     assert_eq!(&first_legendary.card_id, missing);
     assert!(!first_legendary.is_duplicate_refund);
+}
+
+/// (h) Bulk pack opening (`POST /api/gacha/open-bulk`):
+/// - Opening all 8 Welcome Packs in one atomic call yields 40 cards, guarantees a legal 30-card deck,
+///   replays idempotently with zero second debit, and rejects counts outside 1..=40 or above remaining.
+/// - Opening Standard Packs in bulk enforces atomic upfront gold debit, advances & resets the 40-pack
+///   pity timer across the batch, and rejects insufficient gold with zero debit.
+/// - Opening Class Packs in bulk consumes free class-pack tickets first and charges 120G only for
+///   the remainder.
+#[tokio::test]
+async fn bulk_pack_opening_welcome_standard_and_class_is_atomic_and_idempotent() {
+    let db = Db::open_in_memory().expect("open in-memory db");
+    let app = build_app_with_config(db.clone(), relaxed_config());
+
+    let reg = register_account(&app, "BulkMaster", "fire").await;
+    let account_id = reg.account.id;
+    let token = reg.session_token.clone();
+
+    // Reject invalid counts (0 and > MAX_BULK_OPEN_PACKS).
+    for invalid_count in [0_usize, MAX_BULK_OPEN_PACKS + 1] {
+        let resp = app
+            .clone()
+            .oneshot(post_json(
+                "/api/gacha/open-bulk",
+                json!({
+                    "pack_type": "welcome",
+                    "count": invalid_count,
+                    "idempotency_key": format!("invalid-count-{invalid_count}")
+                }),
+                Some(&token),
+            ))
+            .await
+            .expect("invalid count request");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let err: Value = read_json(resp).await;
+        assert_eq!(err["error"], "invalid_pack_count");
+    }
+
+    // Requesting 9 welcome packs when only 8 remain fails with zero debit.
+    let too_many = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "welcome",
+                "count": 9,
+                "idempotency_key": "welcome-too-many"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("welcome too many");
+    assert_eq!(too_many.status(), StatusCode::BAD_REQUEST);
+    let err: Value = read_json(too_many).await;
+    assert_eq!(err["error"], "insufficient_welcome_packs");
+
+    // Open all 8 Welcome Packs in one atomic bulk call.
+    let w_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "welcome",
+                "count": WELCOME_PACKS_INITIAL,
+                "idempotency_key": "bulk-welcome-all-8"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("bulk open 8 welcome packs");
+    assert_eq!(w_resp.status(), StatusCode::OK);
+    let w_bulk: OpenBulkPacksResponse = read_json(w_resp).await;
+    assert_eq!(w_bulk.pack_type, PackType::Welcome);
+    assert_eq!(w_bulk.packs_opened, WELCOME_PACKS_INITIAL as usize);
+    assert_eq!(w_bulk.cards.len(), (WELCOME_PACKS_INITIAL as usize) * CARDS_PER_PACK);
+    assert!(!w_bulk.idempotent_replay);
+    assert_eq!(w_bulk.gold_spent, 0);
+    assert_eq!(w_bulk.welcome_packs_remaining, 0);
+    assert!(w_bulk.dust_earned >= WELCOME_PACKS_INITIAL * BASE_PACK_DUST);
+
+    // Every 5-card chunk inside the batch must still contain at least one Rare+.
+    for chunk in w_bulk.cards.chunks_exact(CARDS_PER_PACK) {
+        assert!(chunk.iter().any(|c| c.rarity != Rarity::Common));
+    }
+
+    // Account MUST be able to build a legal 30-card Fire deck after bulk opening all 8 welcome packs.
+    let hero_class = starter_class_to_hero_class("fire").expect("fire class");
+    let owned = db
+        .call(move |conn| load_owned_collection(conn, account_id))
+        .await
+        .expect("load owned collection");
+    let deck = build_legal_starter_deck(hero_class, &owned)
+        .expect("legal 30-card starter deck after bulk welcome open");
+    assert_eq!(deck.len(), DECK_SIZE);
+    validate_deck(hero_class, &deck, &owned).expect("validate_deck after bulk welcome open");
+
+    // Idempotent replay with same key returns exact same 40 cards without second debit.
+    let w_replay_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "welcome",
+                "count": WELCOME_PACKS_INITIAL,
+                "idempotency_key": "bulk-welcome-all-8"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("replay bulk welcome");
+    assert_eq!(w_replay_resp.status(), StatusCode::OK);
+    let w_replay: OpenBulkPacksResponse = read_json(w_replay_resp).await;
+    assert!(w_replay.idempotent_replay);
+    assert_eq!(w_replay.packs_opened, w_bulk.packs_opened);
+    assert_eq!(w_replay.cards, w_bulk.cards);
+    assert_eq!(w_replay.gold_refunded, w_bulk.gold_refunded);
+    assert_eq!(w_replay.dust_earned, w_bulk.dust_earned);
+
+    // Standard bulk open with pity_counter = 36 and count = 5 MUST hit Legendary pity inside batch.
+    db.call(move |conn| {
+        conn.execute(
+            "UPDATE accounts SET gold = 500, pity_counter = 36 WHERE id = ?1;",
+            db_params![account_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .expect("seed 500 gold and pity 36");
+
+    // Trying to buy 6 packs with 500G fails atomically.
+    let low_gold = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "standard",
+                "count": 6,
+                "idempotency_key": "std-bulk-too-expensive"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("standard bulk insufficient gold");
+    assert_eq!(low_gold.status(), StatusCode::BAD_REQUEST);
+    let low_err: Value = read_json(low_gold).await;
+    assert_eq!(low_err["error"], "insufficient_gold");
+
+    // Buying 5 packs succeeds, guarantees >= 1 Legendary (pity threshold 40 crossed), and debits 500G.
+    let std_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "standard",
+                "count": 5,
+                "idempotency_key": "std-bulk-5"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("standard bulk 5");
+    assert_eq!(std_resp.status(), StatusCode::OK);
+    let std_bulk: OpenBulkPacksResponse = read_json(std_resp).await;
+    assert_eq!(std_bulk.packs_opened, 5);
+    assert_eq!(std_bulk.cards.len(), 25);
+    assert_eq!(std_bulk.gold_spent, 5 * PACK_COST_GOLD);
+    assert_eq!(std_bulk.gold_balance, std_bulk.gold_refunded);
+    assert!(
+        std_bulk.cards.iter().any(|c| c.rarity == Rarity::Legendary),
+        "5-pack batch starting at pity 36 must trigger the 40-pack Legendary pity"
+    );
+    assert!(std_bulk.pity_counter < 5);
+
+    // Class bulk open mixing 2 free tickets + 3 paid packs (3 * 120 = 360G).
+    db.call(move |conn| {
+        conn.execute(
+            "UPDATE accounts SET gold = 400 WHERE id = ?1;",
+            db_params![account_id],
+        )?;
+        grant_class_pack_ticket(conn, account_id, "water", 2, 1700000000)?;
+        Ok(())
+    })
+    .await
+    .expect("seed 400 gold and 2 water class pack tickets");
+
+    let cls_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/gacha/open-bulk",
+            json!({
+                "pack_type": "class",
+                "count": 5,
+                "hero_class": "water",
+                "idempotency_key": "class-bulk-mixed-5"
+            }),
+            Some(&token),
+        ))
+        .await
+        .expect("class bulk mixed 5");
+    assert_eq!(cls_resp.status(), StatusCode::OK);
+    let cls_bulk: OpenBulkPacksResponse = read_json(cls_resp).await;
+    assert_eq!(cls_bulk.pack_type, PackType::Class);
+    assert_eq!(cls_bulk.packs_opened, 5);
+    assert_eq!(cls_bulk.cards.len(), 25);
+    assert_eq!(cls_bulk.free_class_packs_used, 2);
+    assert_eq!(cls_bulk.gold_spent, 3 * CLASS_PACK_COST_GOLD);
+    assert_eq!(cls_bulk.gold_balance, 400 - 3 * CLASS_PACK_COST_GOLD + cls_bulk.gold_refunded);
+    assert_eq!(cls_bulk.target_class.as_deref(), Some("water"));
+    assert_eq!(cls_bulk.class_pack_tickets.get("water").copied().unwrap_or(0), 0);
+
+    let water_class = starter_class_to_hero_class("water").expect("water class");
+    for card in &cls_bulk.cards {
+        assert!(card.class.is_none() || card.class == Some(water_class));
+    }
 }

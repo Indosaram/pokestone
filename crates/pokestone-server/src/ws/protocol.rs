@@ -84,8 +84,6 @@ pub enum ClientMessage {
     CreateRoom {
         deck_id: i64,
         #[serde(default)]
-        board_theme: Option<String>,
-        #[serde(default)]
         mutators: Vec<String>,
     },
     /// Join an existing Room Code PvP lobby.
@@ -93,24 +91,14 @@ pub enum ClientMessage {
     /// Cancel a waiting room created by this client.
     CancelRoom { room_code: String },
     /// Enter the FIFO Quick Match PvP queue.
-    QueueQuickMatch {
-        deck_id: i64,
-        #[serde(default)]
-        board_theme: Option<String>,
-    },
+    QueueQuickMatch { deck_id: i64 },
     /// Enter the Ranked PvP ladder queue (awards/deducts Elo RP & Poké Ball tiers).
-    QueueRankedMatch {
-        deck_id: i64,
-        #[serde(default)]
-        board_theme: Option<String>,
-    },
+    QueueRankedMatch { deck_id: i64 },
     /// Leave any active PvP matchmaking queue (Quick or Ranked).
     CancelQueue,
     /// Start an authoritative server-hosted match against `pokestone_core::ai`.
     StartAiMatch {
         deck_id: i64,
-        #[serde(default)]
-        board_theme: Option<String>,
         #[serde(default)]
         ai_class: Option<String>,
     },

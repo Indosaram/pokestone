@@ -31,6 +31,7 @@ fn relaxed_config() -> AppConfig {
             register_max: 5000,
             login_max: 5000,
             window_secs: 60,
+            ..RateLimitConfig::default()
         },
         session_ttl_secs: 3600,
         ..AppConfig::default()

@@ -57,14 +57,18 @@ async fn read_json<T: serde::de::DeserializeOwned>(resp: axum::response::Respons
     serde_json::from_slice(&bytes).expect("parse response JSON")
 }
 
-fn post_json(uri: &str, body: Value) -> Request<Body> {
+fn post_json_with_ip(uri: &str, ip: &str, body: Value) -> Request<Body> {
     Request::builder()
         .method(Method::POST)
         .uri(uri)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("x-forwarded-for", "198.51.100.10")
+        .header("x-forwarded-for", ip)
         .body(Body::from(body.to_string()))
         .expect("build POST request")
+}
+
+fn post_json(uri: &str, body: Value) -> Request<Body> {
+    post_json_with_ip(uri, "198.51.100.10", body)
 }
 
 #[tokio::test]
@@ -118,8 +122,9 @@ async fn register_returns_unique_secret_key_and_db_contains_zero_plaintext_secre
 
     let resp2 = app
         .clone()
-        .oneshot(post_json(
+        .oneshot(post_json_with_ip(
             "/api/auth/register",
+            "198.51.100.11",
             json!({ "nickname": "Misty", "starter_class": "water" }),
         ))
         .await
@@ -203,6 +208,7 @@ async fn register_validates_nickname_and_all_nine_starter_classes() {
                 register_max: 50,
                 login_max: 50,
                 window_secs: 60,
+                ..RateLimitConfig::default()
             },
             ..AppConfig::default()
         },
@@ -269,6 +275,7 @@ async fn login_succeeds_with_valid_key_and_rejects_one_bit_mutated_or_malformed_
                 register_max: 20,
                 login_max: 20,
                 window_secs: 60,
+                ..RateLimitConfig::default()
             },
             ..AppConfig::default()
         },
@@ -414,6 +421,7 @@ async fn rate_limiter_triggers_429_after_threshold_on_register_and_login() {
         AppConfig {
             rate_limit: RateLimitConfig {
                 register_max: 2,
+                register_window_secs: 60,
                 login_max: 3,
                 window_secs: 60,
             },
@@ -504,4 +512,133 @@ async fn zero_recovery_or_reset_routes_exist() {
             "forbidden recovery route {method} {path} must return 404"
         );
     }
+}
+
+#[tokio::test]
+async fn default_session_ttl_is_30_days_for_register_and_login() {
+    const THIRTY_DAYS_SECS: i64 = 60 * 60 * 24 * 30;
+
+    let config = AppConfig::default();
+    assert_eq!(config.session_ttl_secs, THIRTY_DAYS_SECS as u64);
+
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db, config);
+
+    let reg_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/register",
+            json!({ "nickname": "Lance", "starter_class": "fire" }),
+        ))
+        .await
+        .expect("register");
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let reg: RegisterResponse = read_json(reg_resp).await;
+    assert_eq!(reg.expires_at - reg.account.created_at, THIRTY_DAYS_SECS);
+
+    let before_login = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock")
+        .as_secs() as i64;
+    let login_resp = app
+        .clone()
+        .oneshot(post_json(
+            "/api/auth/login",
+            json!({ "secret_key": reg.secret_key }),
+        ))
+        .await
+        .expect("login");
+    let after_login = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock")
+        .as_secs() as i64;
+    assert_eq!(login_resp.status(), StatusCode::OK);
+    let login: LoginResponse = read_json(login_resp).await;
+    assert!(
+        login.expires_at >= before_login + THIRTY_DAYS_SECS
+            && login.expires_at <= after_login + THIRTY_DAYS_SECS,
+        "login expires_at {} should be 30 days after login window [{}, {}]",
+        login.expires_at,
+        before_login + THIRTY_DAYS_SECS,
+        after_login + THIRTY_DAYS_SECS
+    );
+}
+
+#[tokio::test]
+async fn default_register_limit_allows_once_per_30_minutes_per_ip_with_remaining_time() {
+    let config = AppConfig::default();
+    assert_eq!(config.rate_limit.register_max, 1);
+    assert_eq!(config.rate_limit.register_window_secs, 30 * 60);
+    assert_eq!(config.rate_limit.login_max, 20);
+    assert_eq!(config.rate_limit.window_secs, 60);
+
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(db, config);
+
+    // Invalid nickname must NOT consume the 30-minute registration slot
+    let bad = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "203.0.113.5",
+            json!({ "nickname": "A", "starter_class": "fire" }),
+        ))
+        .await
+        .expect("bad register");
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    // First valid registration from IP succeeds
+    let first = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "203.0.113.5",
+            json!({ "nickname": "RedOne", "starter_class": "fire" }),
+        ))
+        .await
+        .expect("first register");
+    assert_eq!(first.status(), StatusCode::CREATED);
+
+    // Immediate second registration from the same IP is blocked with remaining wait time
+    let second = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "203.0.113.5",
+            json!({ "nickname": "RedTwo", "starter_class": "water" }),
+        ))
+        .await
+        .expect("second register");
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+    let retry_header: u64 = second
+        .headers()
+        .get(header::RETRY_AFTER)
+        .expect("Retry-After header")
+        .to_str()
+        .expect("utf8 header")
+        .parse()
+        .expect("numeric Retry-After");
+    assert!((1790..=1800).contains(&retry_header));
+
+    let body: Value = read_json(second).await;
+    assert_eq!(body["error"], "rate_limited");
+    let retry_secs = body["retry_after_secs"].as_u64().expect("retry_after_secs");
+    assert_eq!(retry_secs, retry_header);
+    let msg = body["message"].as_str().expect("message");
+    assert!(
+        msg.starts_with("You can start as a new trainer again in "),
+        "unexpected cooldown message: {msg}"
+    );
+
+    // A different IP is still allowed immediately
+    let other_ip = app
+        .clone()
+        .oneshot(post_json_with_ip(
+            "/api/auth/register",
+            "203.0.113.6",
+            json!({ "nickname": "BlueOne", "starter_class": "water" }),
+        ))
+        .await
+        .expect("other ip register");
+    assert_eq!(other_ip.status(), StatusCode::CREATED);
 }

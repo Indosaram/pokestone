@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { assetManifest } from '../assets/manifest';
 import { matchAudio } from '../audio/matchAudio';
-import { BOARD_THEMES, getBoardArtUrl } from '../boards/boardThemes';
 import { ArenaPanel } from '../components/ArenaPanel';
 import { HeroPortrait, HeroPowerPreview, classTone } from '../components/HeroPortrait';
 import { LeaguePanel } from '../components/LeaguePanel';
@@ -43,7 +42,6 @@ import {
 import {
   matchClient,
   useMatchClient,
-  type BoardThemeSelection,
   type MatchClient,
 } from '../state/matchClient';
 import { t } from '../i18n';
@@ -90,7 +88,6 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [selectedDeckId, setSelectedDeckId] = useState<number | null>(null);
 
   const [mode, setMode] = useState<LobbyMode>('room');
-  const [selectedTheme, setSelectedTheme] = useState<BoardThemeSelection>('random');
   const [selectedMutators, setSelectedMutators] = useState<string[]>([]);
   const [joinCode, setJoinCode] = useState('');
   const [aiClass, setAiClass] = useState<string>('auto');
@@ -197,7 +194,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     if (!selectedDeck || !canLaunchMatch) return;
     matchAudio.playUiSelect();
     client.clearError();
-    client.createRoom(selectedDeck.id, selectedTheme, selectedMutators);
+    client.createRoom(selectedDeck.id, selectedMutators);
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
@@ -227,21 +224,21 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     if (!selectedDeck || !canLaunchMatch) return;
     matchAudio.playUiSelect();
     client.clearError();
-    client.queueQuickMatch(selectedDeck.id, selectedTheme);
+    client.queueQuickMatch(selectedDeck.id);
   };
 
   const handleQueueRankedMatch = () => {
     if (!selectedDeck || !canLaunchMatch) return;
     matchAudio.playUiSelect();
     client.clearError();
-    client.queueRankedMatch(selectedDeck.id, selectedTheme);
+    client.queueRankedMatch(selectedDeck.id);
   };
 
   const handleStartAiMatch = () => {
     if (!selectedDeck || !canLaunchMatch) return;
     matchAudio.playUiSelect();
     client.clearError();
-    client.startAiMatch(selectedDeck.id, selectedTheme, aiClass === 'auto' ? null : aiClass);
+    client.startAiMatch(selectedDeck.id, aiClass === 'auto' ? null : aiClass);
   };
 
   const handleChallengeLeagueBoss = (bossId: string, difficulty: LeagueDifficulty) => {
@@ -641,12 +638,11 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               />
             </div>
           ) : (
-            <>
-              <section
-                aria-label={t('Choose a 30-card League deck')}
-                data-testid="lobby-deck-selector"
-                className="pk-scroll flex w-full flex-1 flex-col px-4 py-4"
-              >
+            <section
+              aria-label={t('Choose a 30-card League deck')}
+              data-testid="lobby-deck-selector"
+              className="pk-scroll flex w-full flex-1 flex-col px-4 py-4"
+            >
                 {isLoadingDecks ? (
                   <p className="m-auto text-[19px] font-semibold">{t('Unpacking your deckboxes...')}</p>
                 ) : validDecks.length === 0 ? (
@@ -724,46 +720,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     >{t('+ New Deck')}</button>
                   </div>
                 )}
-              </section>
-
-              <div data-testid="lobby-board-picker" className="pk-socket w-full shrink-0 px-3 pb-3 pt-2">
-                <h3 className="pk-title mb-2 text-center text-[18px]">{t('Arena: {0}', selectedTheme === 'random'
-                    ? t('Random')
-                    : BOARD_THEMES.find((t) => t.id === selectedTheme)?.name ?? selectedTheme)}</h3>
-                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
-                  <button
-                    type="button"
-                    aria-pressed={selectedTheme === 'random'}
-                    aria-label={t('Random arena')}
-                    data-testid="board-theme-random"
-                    onClick={() => {
-                      matchAudio.playUiSelect();
-                      setSelectedTheme('random');
-                    }}
-                    className="pk-tile aspect-[16/8] !border-[3px]"
-                  >
-                    <span className="pk-title text-[38px] leading-none">?</span>
-                  </button>
-                  {BOARD_THEMES.map((theme) => (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      aria-pressed={selectedTheme === theme.id}
-                      aria-label={theme.name}
-                      title={theme.name}
-                      data-testid={`board-theme-${theme.id}`}
-                      onClick={() => {
-                        matchAudio.playUiSelect();
-                        setSelectedTheme(theme.id);
-                      }}
-                      className="pk-tile aspect-[16/8] !border-[3px]"
-                    >
-                      <img src={getBoardArtUrl(theme.id)} alt="" className="h-full w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
+            </section>
           )}
         </div>
 

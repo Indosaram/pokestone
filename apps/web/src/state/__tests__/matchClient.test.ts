@@ -200,12 +200,29 @@ describe('MatchClient', () => {
     ws.simulateOpen();
     ws.simulateServerMessage({ type: 'authenticated', account: SAMPLE_ACCOUNT });
 
-    // Create room
-    client.createRoom(42, 'cinnabar-volcano-caldera');
+    // Create room (server assigns a random arena; client sends no board_theme)
+    client.createRoom(42);
     expect(JSON.parse(ws.sentFrames.at(-1)!)).toEqual({
       type: 'create_room',
       deck_id: 42,
-      board_theme: 'cinnabar-volcano-caldera',
+    });
+
+    // Quick, Ranked, and AI match requests likewise omit board_theme
+    client.queueQuickMatch(42);
+    expect(JSON.parse(ws.sentFrames.at(-1)!)).toEqual({
+      type: 'queue_quick_match',
+      deck_id: 42,
+    });
+    client.queueRankedMatch(42);
+    expect(JSON.parse(ws.sentFrames.at(-1)!)).toEqual({
+      type: 'queue_ranked_match',
+      deck_id: 42,
+    });
+    client.startAiMatch(42, 'water');
+    expect(JSON.parse(ws.sentFrames.at(-1)!)).toEqual({
+      type: 'start_ai_match',
+      deck_id: 42,
+      ai_class: 'water',
     });
 
     ws.simulateServerMessage({

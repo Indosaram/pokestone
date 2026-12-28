@@ -233,22 +233,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             &out_tx,
                         );
                     }
-                    ClientMessage::CreateRoom {
-                        deck_id,
-                        board_theme,
-                        mutators,
-                    } => {
+                    ClientMessage::CreateRoom { deck_id, mutators } => {
                         state
                             .lobby
-                            .create_room(
-                                &state,
-                                conn_id,
-                                &account,
-                                deck_id,
-                                board_theme,
-                                mutators,
-                                &out_tx,
-                            )
+                            .create_room(&state, conn_id, &account, deck_id, mutators, &out_tx)
                             .await;
                     }
                     ClientMessage::JoinRoom { room_code, deck_id } => {
@@ -260,57 +248,25 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     ClientMessage::CancelRoom { room_code } => {
                         state.lobby.cancel_room(conn_id, &room_code, &out_tx);
                     }
-                    ClientMessage::QueueQuickMatch {
-                        deck_id,
-                        board_theme,
-                    } => {
+                    ClientMessage::QueueQuickMatch { deck_id } => {
                         state
                             .lobby
-                            .queue_quick_match(
-                                &state,
-                                conn_id,
-                                &account,
-                                deck_id,
-                                board_theme,
-                                &out_tx,
-                            )
+                            .queue_quick_match(&state, conn_id, &account, deck_id, &out_tx)
                             .await;
                     }
-                    ClientMessage::QueueRankedMatch {
-                        deck_id,
-                        board_theme,
-                    } => {
+                    ClientMessage::QueueRankedMatch { deck_id } => {
                         state
                             .lobby
-                            .queue_ranked_match(
-                                &state,
-                                conn_id,
-                                &account,
-                                deck_id,
-                                board_theme,
-                                &out_tx,
-                            )
+                            .queue_ranked_match(&state, conn_id, &account, deck_id, &out_tx)
                             .await;
                     }
                     ClientMessage::CancelQueue => {
                         state.lobby.cancel_queue(account.id, &out_tx);
                     }
-                    ClientMessage::StartAiMatch {
-                        deck_id,
-                        board_theme,
-                        ai_class,
-                    } => {
+                    ClientMessage::StartAiMatch { deck_id, ai_class } => {
                         state
                             .lobby
-                            .start_ai_match(
-                                &state,
-                                conn_id,
-                                &account,
-                                deck_id,
-                                board_theme,
-                                ai_class,
-                                &out_tx,
-                            )
+                            .start_ai_match(&state, conn_id, &account, deck_id, ai_class, &out_tx)
                             .await;
                     }
                     ClientMessage::StartLeagueMatch {

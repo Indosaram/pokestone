@@ -17,6 +17,7 @@ export type PackType = 'welcome' | 'standard' | 'class';
 export const PACK_COST_GOLD = 100;
 export const CLASS_PACK_COST_GOLD = 120;
 export const LEGENDARY_PITY_THRESHOLD = 40;
+export const MAX_BULK_OPEN_PACKS = 40;
 export const DECK_SIZE = 30;
 
 export function craftCostDust(rarity: Rarity, finish: ApiCardFinish = 'normal'): number {
@@ -158,6 +159,24 @@ export interface OpenPackResponse {
   pity_counter: number;
   target_class?: string | null;
   free_class_pack_used?: boolean;
+}
+
+export interface OpenBulkPacksResponse {
+  pack_type: PackType;
+  packs_opened: number;
+  idempotency_key: string;
+  idempotent_replay: boolean;
+  cards: PulledCard[];
+  gold_spent: number;
+  gold_refunded: number;
+  gold_balance: number;
+  dust_earned?: number;
+  dust_balance?: number;
+  welcome_packs_remaining: number;
+  pity_counter: number;
+  target_class?: string | null;
+  free_class_packs_used?: number;
+  class_pack_tickets?: Record<string, number>;
 }
 
 export interface DeckCardDto {
@@ -523,6 +542,30 @@ export async function openGachaPack(
       method: 'POST',
       body: JSON.stringify({
         pack_type: packType,
+        idempotency_key: idempotencyKey,
+        ...(heroClass ? { hero_class: heroClass } : {}),
+      }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function openBulkGachaPacks(
+  sessionToken: string,
+  packType: PackType,
+  count: number,
+  idempotencyKey: string,
+  fetchImpl: typeof fetch = fetch,
+  heroClass?: string,
+): Promise<OpenBulkPacksResponse> {
+  return requestJson<OpenBulkPacksResponse>(
+    '/api/gacha/open-bulk',
+    sessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        pack_type: packType,
+        count,
         idempotency_key: idempotencyKey,
         ...(heroClass ? { hero_class: heroClass } : {}),
       }),

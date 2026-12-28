@@ -53,6 +53,9 @@ export function cardText(english: string): string {
 }
 
 const SERVER_PATTERNS: Array<[RegExp, string]> = [
+  [/^You can start as a new trainer again in (\d+)m (\d+)s\.$/, '새 트레이너는 $1분 $2초 후에 다시 시작할 수 있습니다.'],
+  [/^You can start as a new trainer again in (\d+)m\.$/, '새 트레이너는 $1분 후에 다시 시작할 수 있습니다.'],
+  [/^You can start as a new trainer again in (\d+)s\.$/, '새 트레이너는 $1초 후에 다시 시작할 수 있습니다.'],
   [/^Win (\d+) legitimate matches$/, '대전에서 $1번 승리하기'],
   [/^Play (\d+) legitimate matches$/, '대전을 $1번 하기'],
   [/^Pokestone AI \((\w+)\)$/, '포케스톤 AI ($1)'],

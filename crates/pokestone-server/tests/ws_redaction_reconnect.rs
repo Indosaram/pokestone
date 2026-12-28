@@ -12,8 +12,11 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
-use pokestone_core::{CardDatabase, GameAction, GamePhase, HeroClass, PlayerId, PokemonType, DECK_SIZE};
-use pokestone_server::auth::RegisterResponse;
+use pokestone_core::{
+    all_hero_classes, CardDatabase, GameAction, GamePhase, HeroClass, PlayerId, PokemonType,
+    DECK_SIZE,
+};
+use pokestone_server::auth::{RateLimitConfig, RegisterResponse};
 use pokestone_server::db::Db;
 use pokestone_server::decks::DeckResponse;
 use pokestone_server::economy::{
@@ -43,6 +46,10 @@ struct TestServer {
 async fn spawn_test_server(match_config: MatchConfig) -> TestServer {
     let db = Db::open_in_memory().expect("in-memory sqlite db");
     let config = AppConfig {
+        rate_limit: RateLimitConfig {
+            register_max: 100,
+            ..RateLimitConfig::default()
+        },
         match_config,
         ..AppConfig::default()
     };
@@ -698,8 +705,21 @@ async fn reconnect_within_grace_window_restores_exact_redacted_snapshot_and_cont
     )
     .await;
 
-    let match_id = match ws_recv_msg(&mut ws1).await {
-        ServerMessage::MatchStarted { match_id, .. } => match_id,
+    let (match_id, started_board_theme) = match ws_recv_msg(&mut ws1).await {
+        ServerMessage::MatchStarted {
+            match_id,
+            board_theme,
+            ..
+        } => {
+            assert!(
+                all_hero_classes()
+                    .iter()
+                    .any(|c| c.board_theme_id == board_theme),
+                "expected official random board theme, got {board_theme:?}"
+            );
+            assert_ne!(board_theme, "cinnabar_volcano");
+            (match_id, board_theme)
+        }
         other => panic!("expected MatchStarted for P1, got {other:?}"),
     };
     let _ = ws_recv_msg(&mut ws2).await;
@@ -835,7 +855,7 @@ async fn reconnect_within_grace_window_restores_exact_redacted_snapshot_and_cont
             assert_eq!(rec_mid, match_id);
             assert_eq!(your_player_id, PlayerId::P1);
             assert_eq!(seat, PlayerId::P1);
-            assert_eq!(board_theme, "cinnabar_volcano");
+            assert_eq!(board_theme, started_board_theme);
             assert_eq!(rec_state, p1_state);
             assert_eq!(
                 rec_state.viewer_state().hero.type_burst_charges,

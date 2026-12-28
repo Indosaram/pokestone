@@ -47,6 +47,8 @@ pub const CARDS_PER_PACK: usize = 5;
 pub const LEGENDARY_PITY_THRESHOLD: i64 = 40;
 /// Number of free starter welcome packs granted to new accounts.
 pub const WELCOME_PACKS_INITIAL: i64 = 8;
+/// Maximum number of packs allowed in a single atomic bulk-opening request.
+pub const MAX_BULK_OPEN_PACKS: usize = 40;
 
 /// Type of gacha pack to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -92,6 +94,17 @@ pub struct OpenWelcomePackRequest {
     pub idempotency_key: String,
 }
 
+/// Request payload for `POST /api/gacha/open-bulk`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OpenBulkPacksRequest {
+    #[serde(default)]
+    pub pack_type: PackType,
+    pub count: usize,
+    pub idempotency_key: String,
+    #[serde(default)]
+    pub hero_class: Option<String>,
+}
+
 /// Single card yielded by opening a gacha pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PulledCard {
@@ -126,6 +139,31 @@ pub struct OpenPackResponse {
     pub free_class_pack_used: bool,
 }
 
+/// Response payload for `POST /api/gacha/open-bulk`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenBulkPacksResponse {
+    pub pack_type: PackType,
+    pub packs_opened: usize,
+    pub idempotency_key: String,
+    pub idempotent_replay: bool,
+    pub cards: Vec<PulledCard>,
+    pub gold_spent: i64,
+    pub gold_refunded: i64,
+    pub gold_balance: i64,
+    #[serde(default)]
+    pub dust_earned: i64,
+    #[serde(default)]
+    pub dust_balance: i64,
+    pub welcome_packs_remaining: i64,
+    pub pity_counter: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_class: Option<String>,
+    #[serde(default)]
+    pub free_class_packs_used: i64,
+    #[serde(default)]
+    pub class_pack_tickets: HashMap<String, i64>,
+}
+
 /// Request payload for `POST /api/collection/craft` (gameplay-earned Pocket Dust crafting).
 #[derive(Debug, Clone, Deserialize)]
 pub struct CraftCardRequest {
@@ -155,9 +193,11 @@ struct ErrorBody {
 pub enum GachaError {
     Auth(AuthError),
     InvalidIdempotencyKey,
+    InvalidPackCount,
     InsufficientGold,
     InsufficientDust,
     NoWelcomePacksRemaining,
+    InsufficientWelcomePacks,
     AccountNotFound,
     InvalidStarterClass,
     InvalidHeroClass,
@@ -171,9 +211,11 @@ impl std::fmt::Debug for GachaError {
         match self {
             Self::Auth(_) => f.write_str("GachaError::Auth"),
             Self::InvalidIdempotencyKey => f.write_str("GachaError::InvalidIdempotencyKey"),
+            Self::InvalidPackCount => f.write_str("GachaError::InvalidPackCount"),
             Self::InsufficientGold => f.write_str("GachaError::InsufficientGold"),
             Self::InsufficientDust => f.write_str("GachaError::InsufficientDust"),
             Self::NoWelcomePacksRemaining => f.write_str("GachaError::NoWelcomePacksRemaining"),
+            Self::InsufficientWelcomePacks => f.write_str("GachaError::InsufficientWelcomePacks"),
             Self::AccountNotFound => f.write_str("GachaError::AccountNotFound"),
             Self::InvalidStarterClass => f.write_str("GachaError::InvalidStarterClass"),
             Self::InvalidHeroClass => f.write_str("GachaError::InvalidHeroClass"),
@@ -203,6 +245,14 @@ impl IntoResponse for GachaError {
                 }),
             )
                 .into_response(),
+            Self::InvalidPackCount => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "invalid_pack_count",
+                    message: format!("Pack count must be between 1 and {MAX_BULK_OPEN_PACKS}."),
+                }),
+            )
+                .into_response(),
             Self::InsufficientGold => (
                 StatusCode::BAD_REQUEST,
                 Json(ErrorBody {
@@ -224,6 +274,15 @@ impl IntoResponse for GachaError {
                 Json(ErrorBody {
                     error: "no_welcome_packs_remaining",
                     message: "No starter welcome packs remaining for this account.".to_string(),
+                }),
+            )
+                .into_response(),
+            Self::InsufficientWelcomePacks => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody {
+                    error: "insufficient_welcome_packs",
+                    message: "Not enough starter welcome packs remaining for this account."
+                        .to_string(),
                 }),
             )
                 .into_response(),
@@ -1002,6 +1061,360 @@ pub async fn open_pack_for_account_with_class(
     }
 }
 
+/// Atomically opens `count` gacha packs (`1..=MAX_BULK_OPEN_PACKS`) of the same [`PackType`]
+/// for `account_id` inside a single `BEGIN IMMEDIATE` transaction with full idempotency,
+/// sequential duplicate protection and 40-pack Legendary pity progression, free class-pack ticket
+/// priority, Pocket Dust credit, and automatic excess-duplicate gold refunds.
+pub async fn open_bulk_packs_for_account(
+    db: &Db,
+    account_id: i64,
+    pack_type: PackType,
+    count: usize,
+    hero_class_raw: Option<String>,
+    idempotency_key: String,
+) -> Result<OpenBulkPacksResponse, GachaError> {
+    let key = validate_idempotency_key(&idempotency_key).ok_or(GachaError::InvalidIdempotencyKey)?;
+    if count == 0 || count > MAX_BULK_OPEN_PACKS {
+        return Err(GachaError::InvalidPackCount);
+    }
+    let requested_class = match pack_type {
+        PackType::Class => {
+            let slug = hero_class_raw
+                .as_deref()
+                .ok_or(GachaError::InvalidHeroClass)?;
+            let hc = starter_class_to_hero_class(slug).ok_or(GachaError::InvalidHeroClass)?;
+            Some(hc)
+        }
+        _ => None,
+    };
+    let count_i64 = count as i64;
+    let now = unix_now_secs();
+
+    let result: Result<Result<OpenBulkPacksResponse, GachaError>, _> = db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+
+            // 1. Check idempotency cache first (replays stored bulk pack result with zero second debit).
+            let cached: Option<(String, i64, i64, String)> = tx
+                .query_row(
+                    "SELECT pack_type, gold_spent, gold_refunded, cards_json
+                     FROM pack_openings
+                     WHERE account_id = ?1 AND idempotency_key = ?2;",
+                    db_params![account_id, key],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()?;
+
+            if let Some((stored_pack_type, gold_spent, gold_refunded, cards_json)) = cached {
+                let cards: Vec<PulledCard> = match serde_json::from_str(&cards_json) {
+                    Ok(c) => c,
+                    Err(_) => return Ok(Err(GachaError::Internal)),
+                };
+                let balances: Option<(i64, i64, i64, i64)> = tx
+                    .query_row(
+                        "SELECT gold, dust, welcome_packs_remaining, pity_counter
+                         FROM accounts
+                         WHERE id = ?1;",
+                        db_params![account_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .optional()?;
+                let Some((gold_balance, dust_balance, welcome_packs_remaining, pity_counter)) =
+                    balances
+                else {
+                    return Ok(Err(GachaError::AccountNotFound));
+                };
+                let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
+                let parsed_type = PackType::from_db_str(&stored_pack_type);
+                let packs_opened = (cards.len() / CARDS_PER_PACK).max(1);
+                let replay_dust = (packs_opened as i64) * BASE_PACK_DUST
+                    + cards
+                        .iter()
+                        .filter(|c| c.is_duplicate_refund)
+                        .map(|c| duplicate_bonus_dust(c.rarity, c.finish))
+                        .sum::<i64>();
+                let free_class_packs_used = if parsed_type == PackType::Class {
+                    let paid_packs = gold_spent / CLASS_PACK_COST_GOLD;
+                    (packs_opened as i64 - paid_packs).max(0)
+                } else {
+                    0
+                };
+                let target_class =
+                    requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string());
+                tx.commit()?;
+                return Ok(Ok(OpenBulkPacksResponse {
+                    pack_type: parsed_type,
+                    packs_opened,
+                    idempotency_key: key,
+                    idempotent_replay: true,
+                    cards,
+                    gold_spent,
+                    gold_refunded,
+                    gold_balance,
+                    dust_earned: replay_dust,
+                    dust_balance,
+                    welcome_packs_remaining,
+                    pity_counter,
+                    target_class,
+                    free_class_packs_used,
+                    class_pack_tickets,
+                }));
+            }
+
+            // 2. Atomic upfront debit for all requested packs inside the transaction.
+            let mut free_class_packs_used = 0_i64;
+            let gold_spent = match pack_type {
+                PackType::Standard => {
+                    let total_cost = count_i64 * PACK_COST_GOLD;
+                    let updated = tx.execute(
+                        "UPDATE accounts
+                         SET gold = gold - ?1
+                         WHERE id = ?2 AND gold >= ?1;",
+                        db_params![total_cost, account_id],
+                    )?;
+                    if updated == 0 {
+                        let exists: bool = tx
+                            .query_row(
+                                "SELECT 1 FROM accounts WHERE id = ?1;",
+                                db_params![account_id],
+                                |_| Ok(true),
+                            )
+                            .optional()?
+                            .unwrap_or(false);
+                        if !exists {
+                            return Ok(Err(GachaError::AccountNotFound));
+                        }
+                        return Ok(Err(GachaError::InsufficientGold));
+                    }
+                    total_cost
+                }
+                PackType::Welcome => {
+                    let updated = tx.execute(
+                        "UPDATE accounts
+                         SET welcome_packs_remaining = welcome_packs_remaining - ?1
+                         WHERE id = ?2 AND welcome_packs_remaining >= ?1;",
+                        db_params![count_i64, account_id],
+                    )?;
+                    if updated == 0 {
+                        let remaining: Option<i64> = tx
+                            .query_row(
+                                "SELECT welcome_packs_remaining FROM accounts WHERE id = ?1;",
+                                db_params![account_id],
+                                |row| row.get::<i64>(0),
+                            )
+                            .optional()?;
+                        return match remaining {
+                            None => Ok(Err(GachaError::AccountNotFound)),
+                            Some(0) => Ok(Err(GachaError::NoWelcomePacksRemaining)),
+                            Some(_) => Ok(Err(GachaError::InsufficientWelcomePacks)),
+                        };
+                    }
+                    0
+                }
+                PackType::Class => {
+                    let slug = hero_class_to_starter_slug(requested_class.expect("validated class"));
+                    let available_tickets: i64 = tx
+                        .query_row(
+                            "SELECT count FROM account_class_packs
+                             WHERE account_id = ?1 AND hero_class = ?2;",
+                            db_params![account_id, slug],
+                            |row| row.get::<i64>(0),
+                        )
+                        .optional()?
+                        .unwrap_or(0)
+                        .max(0);
+                    let tickets_to_use = available_tickets.min(count_i64);
+                    let paid_packs = count_i64 - tickets_to_use;
+                    let gold_needed = paid_packs * CLASS_PACK_COST_GOLD;
+
+                    if tickets_to_use > 0 {
+                        let ticket_updated = tx.execute(
+                            "UPDATE account_class_packs
+                             SET count = count - ?1, updated_at = ?4
+                             WHERE account_id = ?2 AND hero_class = ?3 AND count >= ?1;",
+                            db_params![tickets_to_use, account_id, slug, now],
+                        )?;
+                        if ticket_updated == 0 {
+                            return Ok(Err(GachaError::InsufficientGold));
+                        }
+                        free_class_packs_used = tickets_to_use;
+                    }
+
+                    if gold_needed > 0 {
+                        let updated = tx.execute(
+                            "UPDATE accounts
+                             SET gold = gold - ?1
+                             WHERE id = ?2 AND gold >= ?1;",
+                            db_params![gold_needed, account_id],
+                        )?;
+                        if updated == 0 {
+                            let exists: bool = tx
+                                .query_row(
+                                    "SELECT 1 FROM accounts WHERE id = ?1;",
+                                    db_params![account_id],
+                                    |_| Ok(true),
+                                )
+                                .optional()?
+                                .unwrap_or(false);
+                            if !exists {
+                                return Ok(Err(GachaError::AccountNotFound));
+                            }
+                            return Ok(Err(GachaError::InsufficientGold));
+                        }
+                    } else {
+                        let exists: bool = tx
+                            .query_row(
+                                "SELECT 1 FROM accounts WHERE id = ?1;",
+                                db_params![account_id],
+                                |_| Ok(true),
+                            )
+                            .optional()?
+                            .unwrap_or(false);
+                        if !exists {
+                            return Ok(Err(GachaError::AccountNotFound));
+                        }
+                    }
+
+                    gold_needed
+                }
+            };
+
+            // 3. Load account starter class and pity counter.
+            let (starter_slug, pity_counter): (String, i64) = tx.query_row(
+                "SELECT starter_class, pity_counter FROM accounts WHERE id = ?1;",
+                db_params![account_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let Some(starter_class) = starter_class_to_hero_class(&starter_slug) else {
+                return Ok(Err(GachaError::InvalidStarterClass));
+            };
+            let focus_class = requested_class.unwrap_or(starter_class);
+
+            // 4. Load current owned collection counts.
+            let mut owned_map: HashMap<String, (usize, usize)> = HashMap::new();
+            let coll_rows = tx.query_map(
+                "SELECT card_id, normal_count, golden_count
+                 FROM collection
+                 WHERE account_id = ?1;",
+                db_params![account_id],
+                |row| {
+                    Ok((
+                        row.get::<String>(0)?,
+                        row.get::<i64>(1)? as usize,
+                        row.get::<i64>(2)? as usize,
+                    ))
+                },
+            )?;
+            for (card_id, n, g) in coll_rows {
+                owned_map.insert(card_id, (n, g));
+            }
+
+            // 5. Roll all packs sequentially so duplicate protection, pity timer, and refunds stay exact.
+            let mut rng = OsRng;
+            let mut all_pulled = Vec::with_capacity(count * CARDS_PER_PACK);
+            let mut total_gold_refunded = 0_i64;
+            let mut total_dust_earned = 0_i64;
+            let mut current_pity = pity_counter;
+
+            for _ in 0..count {
+                let (pack_cards, pack_refund, pack_dust, next_pity) =
+                    roll_pack_cards(&mut rng, pack_type, focus_class, current_pity, &mut owned_map);
+                total_gold_refunded += pack_refund;
+                total_dust_earned += pack_dust;
+                current_pity = next_pity;
+                all_pulled.extend(pack_cards);
+            }
+
+            // 6. Aggregate and persist newly acquired non-refunded cards into collection.
+            let mut collection_deltas: HashMap<&str, (i64, i64)> = HashMap::new();
+            for card in &all_pulled {
+                if !card.is_duplicate_refund {
+                    let entry = collection_deltas
+                        .entry(card.card_id.as_str())
+                        .or_insert((0, 0));
+                    match card.finish {
+                        CardFinish::Normal => entry.0 += 1,
+                        CardFinish::Golden => entry.1 += 1,
+                    }
+                }
+            }
+            for (card_id, (n_delta, g_delta)) in collection_deltas {
+                tx.execute(
+                    "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(account_id, card_id) DO UPDATE SET
+                         normal_count = collection.normal_count + excluded.normal_count,
+                         golden_count = collection.golden_count + excluded.golden_count,
+                         updated_at = excluded.updated_at;",
+                    db_params![account_id, card_id, n_delta, g_delta, now],
+                )?;
+            }
+
+            // 7. Credit duplicate auto-refund + Pocket Dust and update pity_counter atomically.
+            tx.execute(
+                "UPDATE accounts
+                 SET gold = gold + ?1, dust = dust + ?2, pity_counter = ?3
+                 WHERE id = ?4;",
+                db_params![total_gold_refunded, total_dust_earned, current_pity, account_id],
+            )?;
+
+            // 8. Record bulk pack opening for idempotency and audit trail.
+            let cards_json = match serde_json::to_string(&all_pulled) {
+                Ok(s) => s,
+                Err(_) => return Ok(Err(GachaError::Internal)),
+            };
+            tx.execute(
+                "INSERT INTO pack_openings (
+                    account_id, idempotency_key, pack_type, gold_spent, gold_refunded, cards_json, created_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);",
+                db_params![
+                    account_id,
+                    key,
+                    pack_type.as_str(),
+                    gold_spent,
+                    total_gold_refunded,
+                    cards_json,
+                    now
+                ],
+            )?;
+
+            let (gold_balance, dust_balance, welcome_packs_remaining, final_pity): (i64, i64, i64, i64) = tx.query_row(
+                "SELECT gold, dust, welcome_packs_remaining, pity_counter
+                 FROM accounts
+                 WHERE id = ?1;",
+                db_params![account_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+            let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
+
+            tx.commit()?;
+
+            Ok(Ok(OpenBulkPacksResponse {
+                pack_type,
+                packs_opened: count,
+                idempotency_key: key,
+                idempotent_replay: false,
+                cards: all_pulled,
+                gold_spent,
+                gold_refunded: total_gold_refunded,
+                gold_balance,
+                dust_earned: total_dust_earned,
+                dust_balance,
+                welcome_packs_remaining,
+                pity_counter: final_pity,
+                target_class: requested_class.map(|hc| hero_class_to_starter_slug(hc).to_string()),
+                free_class_packs_used,
+                class_pack_tickets,
+            }))
+        })
+        .await;
+
+    match result {
+        Ok(inner) => inner,
+        Err(_) => Err(GachaError::Internal),
+    }
+}
+
 /// `POST /api/gacha/open` (authenticated)
 pub async fn open_pack_handler(
     State(state): State<AppState>,
@@ -1013,6 +1426,25 @@ pub async fn open_pack_handler(
         &state.db,
         account.id,
         payload.pack_type,
+        payload.hero_class,
+        payload.idempotency_key,
+    )
+    .await?;
+    Ok(Json(resp))
+}
+
+/// `POST /api/gacha/open-bulk` (authenticated)
+pub async fn open_bulk_packs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<OpenBulkPacksRequest>,
+) -> Result<Json<OpenBulkPacksResponse>, GachaError> {
+    let account = authenticate_bearer(&state, &headers).await?;
+    let resp = open_bulk_packs_for_account(
+        &state.db,
+        account.id,
+        payload.pack_type,
+        payload.count,
         payload.hero_class,
         payload.idempotency_key,
     )
