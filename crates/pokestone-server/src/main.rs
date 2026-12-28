@@ -50,10 +50,17 @@ async fn main() {
         .await
         .expect("failed to bind pokestone-server TCP listener");
 
-    let config = AppConfig {
+    let mut config = AppConfig {
         static_dir: static_dir.clone(),
         ..AppConfig::default()
     };
+    if let Some(register_max) = std::env::var("POKESTONE_REGISTER_MAX")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+    {
+        config.rate_limit.register_max = register_max;
+    }
 
     tracing::info!(
         %addr,

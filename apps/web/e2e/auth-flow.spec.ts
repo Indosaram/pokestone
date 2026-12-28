@@ -2,11 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const EVIDENCE_DIR = '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone';
+const EVIDENCE_DIR =
+  process.env.E2E_EVIDENCE_DIR ??
+  (process.env.CI
+    ? path.resolve(process.cwd(), 'test-results', 'evidence')
+    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-16-pokemon-hearthstone.png');
 const LOG_PATH = path.join(EVIDENCE_DIR, 'task-16-pokemon-hearthstone.txt');
 
-test.use({ channel: 'chrome' });
+if (process.env.PLAYWRIGHT_CHANNEL) {
+  test.use({ channel: process.env.PLAYWRIGHT_CHANNEL });
+} else if (!process.env.CI) {
+  test.use({ channel: 'chrome' });
+}
 
 test('Todo 16: Secret-key registration, 1-time issuance, re-login, session persistence & invalid-key 401 feedback', async ({
   page,

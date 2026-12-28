@@ -106,6 +106,9 @@ async function waitForHttp(url, label, timeoutMs = 30_000) {
 }
 
 function ensureServerBinary() {
+  if (process.env.POKESTONE_SERVER_BIN && fs.existsSync(process.env.POKESTONE_SERVER_BIN)) {
+    return process.env.POKESTONE_SERVER_BIN;
+  }
   const binaryPath = path.join(REPO_ROOT, 'target', 'debug', 'pokestone-server');
   if (fs.existsSync(binaryPath)) {
     return binaryPath;
@@ -148,6 +151,7 @@ async function main() {
         ...process.env,
         POKESTONE_PORT: String(SERVER_PORT),
         POKESTONE_DB_PATH: tmpDbPath,
+        POKESTONE_REGISTER_MAX: process.env.POKESTONE_REGISTER_MAX ?? '500',
       },
     });
     children.push(serverProc);
@@ -184,6 +188,8 @@ async function main() {
     await waitForHttp(`${WEB_URL}/`, 'Vite web server');
     console.log(`[e2e] Vite web server ready at ${WEB_URL}`);
 
+    const evidenceDir =
+      process.env.E2E_EVIDENCE_DIR ?? path.join(WEB_DIR, 'test-results', 'evidence');
     console.log(`[e2e] Running Playwright: playwright test ${specArgs.join(' ')}`);
     const pw = spawn('bunx', ['playwright', 'test', ...specArgs], {
       cwd: WEB_DIR,
@@ -191,9 +197,13 @@ async function main() {
       env: {
         ...process.env,
         E2E_BASE_URL: WEB_URL,
+        AUTH_E2E_URL: `${WEB_URL}/`,
+        SHOP_E2E_URL: `${WEB_URL}/`,
         LOBBY_E2E_URL: `${WEB_URL}/`,
         MATCH_E2E_URL: `${WEB_URL}/`,
         MOCKUP_URL: `${WEB_URL}/mockup`,
+        PREVIEW_URL: `${WEB_URL}/?preview=cards`,
+        E2E_EVIDENCE_DIR: evidenceDir,
       },
     });
 

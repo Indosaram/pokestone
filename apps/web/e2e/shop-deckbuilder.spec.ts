@@ -2,16 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const EVIDENCE_DIR = '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone';
+const EVIDENCE_DIR =
+  process.env.E2E_EVIDENCE_DIR ??
+  (process.env.CI
+    ? path.resolve(process.cwd(), 'test-results', 'evidence')
+    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-17-pokemon-hearthstone.png');
 const LOG_PATH = path.join(EVIDENCE_DIR, 'task-17-pokemon-hearthstone.txt');
 
-test.use({ channel: 'chrome' });
+if (process.env.PLAYWRIGHT_CHANNEL) {
+  test.use({ channel: process.env.PLAYWRIGHT_CHANNEL });
+} else if (!process.env.CI) {
+  test.use({ channel: 'chrome' });
+}
 
 test('Todo 17: Open 8 welcome packs, verify disabled Buy Standard Pack (<100G), verify unowned dimming, and save 30-card deck', async ({
   page,
 }) => {
-  test.setTimeout(25_000);
+  test.setTimeout(process.env.CI ? 60_000 : 25_000);
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   const logs: string[] = [];
   const pageErrors: string[] = [];

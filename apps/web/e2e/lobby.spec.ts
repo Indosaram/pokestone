@@ -2,11 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-const EVIDENCE_DIR = '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone';
+const EVIDENCE_DIR =
+  process.env.E2E_EVIDENCE_DIR ??
+  (process.env.CI
+    ? path.resolve(process.cwd(), 'test-results', 'evidence')
+    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-18-pokemon-hearthstone.png');
 const E2E_LOG_PATH = path.join(EVIDENCE_DIR, 'task-18-playwright-run.txt');
 
-test.use({ channel: 'chrome' });
+if (process.env.PLAYWRIGHT_CHANNEL) {
+  test.use({ channel: process.env.PLAYWRIGHT_CHANNEL });
+} else if (!process.env.CI) {
+  test.use({ channel: 'chrome' });
+}
 
 async function registerAndEnterLobby(
   page: Page,
@@ -82,7 +90,7 @@ async function openWelcomePacksAndAutoStarterDeck(
 test('Todo 18: Two-context Room Code PvP lobby flow, invalid room code toast, 9-board picker & live match entry', async ({
   browser,
 }) => {
-  test.setTimeout(35_000);
+  test.setTimeout(process.env.CI ? 60_000 : 35_000);
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   const logs: string[] = [];
   const pageErrors: string[] = [];

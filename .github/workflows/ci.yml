@@ -1,0 +1,284 @@
+name: CI Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Test suite to run
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - rust
+          - postgres
+          - web
+          - e2e
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-tests:
+    name: Rust Workspace Tests
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'rust' ||
+      inputs.suite == 'e2e'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check workspace targets
+        run: cargo check --workspace --all-targets
+
+      - name: Run Rust workspace unit & integration tests
+        run: cargo test --workspace
+
+      - name: Build pokestone-server binary for E2E
+        run: cargo build --bin pokestone-server
+
+      - name: Upload pokestone-server binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: pokestone-server-bin
+          path: target/debug/pokestone-server
+          retention-days: 1
+
+  postgres-smoke:
+    name: PostgreSQL Smoke Test
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'postgres'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pokestone_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pokestone_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run PostgreSQL end-to-end smoke test
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pokestone_test?sslmode=disable
+        run: cargo test -p pokestone-server --test postgres_smoke -- --nocapture
+
+  web-tests:
+    name: Web Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'web'
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck
+        run: bun run typecheck
+
+      - name: Run Vitest unit tests
+        run: bun run test
+
+      - name: Build web production bundle
+        run: bun run build
+
+  e2e-core:
+    name: Playwright E2E (Core Flows)
+    runs-on: ubuntu-latest
+    needs: [rust-tests]
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'e2e'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download pokestone-server binary
+        uses: actions/download-artifact@v4
+        with:
+          name: pokestone-server-bin
+          path: target/debug
+
+      - name: Make pokestone-server executable
+        run: chmod +x target/debug/pokestone-server
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            bunx playwright install --with-deps chromium
+          else
+            bunx playwright install-deps chromium
+          fi
+
+      - name: Run core E2E test suite
+        working-directory: apps/web
+        run: |
+          node scripts/run-e2e.mjs --workers=1 \
+            e2e/auth-flow.spec.ts \
+            e2e/cards-showcase.spec.ts \
+            e2e/mockup.spec.ts \
+            e2e/shop-deckbuilder.spec.ts \
+            e2e/lobby.spec.ts \
+            e2e/match-board.spec.ts
+
+      - name: Upload core E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-core-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-full-suite:
+    name: Playwright E2E (PvP, Reconnect & Perf)
+    runs-on: ubuntu-latest
+    needs: [rust-tests]
+    if: |
+      github.event_name != 'workflow_dispatch' ||
+      inputs.suite == 'all' ||
+      inputs.suite == 'e2e'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download pokestone-server binary
+        uses: actions/download-artifact@v4
+        with:
+          name: pokestone-server-bin
+          path: target/debug
+
+      - name: Make pokestone-server executable
+        run: chmod +x target/debug/pokestone-server
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            bunx playwright install --with-deps chromium
+          else
+            bunx playwright install-deps chromium
+          fi
+
+      - name: Run full-stack PvP & performance E2E suite
+        working-directory: apps/web
+        run: node scripts/run-e2e.mjs --workers=1 e2e/full-suite.spec.ts
+
+      - name: Upload full-suite E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-full-suite-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ci-summary:
+    name: All Tests Passed
+    runs-on: ubuntu-latest
+    needs: [rust-tests, postgres-smoke, web-tests, e2e-core, e2e-full-suite]
+    if: always()
+    steps:
+      - name: Check all executed test jobs
+        env:
+          RUST_RESULT: ${{ needs.rust-tests.result }}
+          POSTGRES_RESULT: ${{ needs.postgres-smoke.result }}
+          WEB_RESULT: ${{ needs.web-tests.result }}
+          E2E_CORE_RESULT: ${{ needs.e2e-core.result }}
+          E2E_FULL_RESULT: ${{ needs.e2e-full-suite.result }}
+        run: |
+          for pair in \
+            "rust-tests:$RUST_RESULT" \
+            "postgres-smoke:$POSTGRES_RESULT" \
+            "web-tests:$WEB_RESULT" \
+            "e2e-core:$E2E_CORE_RESULT" \
+            "e2e-full-suite:$E2E_FULL_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            echo "$name: $res"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "::error::Job $name ended with status $res"
+              exit 1
+            fi
+          done

@@ -2,10 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-const EVIDENCE_DIR = '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone';
+const EVIDENCE_DIR =
+  process.env.E2E_EVIDENCE_DIR ??
+  (process.env.CI
+    ? path.resolve(process.cwd(), 'test-results', 'evidence')
+    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-19-pokemon-hearthstone.png');
 
-test.use({ channel: 'chrome' });
+if (process.env.PLAYWRIGHT_CHANNEL) {
+  test.use({ channel: process.env.PLAYWRIGHT_CHANNEL });
+} else if (!process.env.CI) {
+  test.use({ channel: 'chrome' });
+}
 
 async function registerAndBuildStarterDeck(
   page: Page,
