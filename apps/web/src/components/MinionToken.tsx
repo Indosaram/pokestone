@@ -43,6 +43,20 @@ export interface MinionTokenData {
   artworkUrl?: string;
 }
 
+export interface EvolvePreviewData {
+  cost: number;
+  savedMana: number;
+  targetName: string;
+  resultingAttack: number;
+  resultingHealth: number;
+  bonusAttack: number;
+  bonusHealth: number;
+  healsDamage: boolean;
+  unfreezes: boolean;
+  refreshesAttack: boolean;
+  grantsRushAndDraw: boolean;
+}
+
 export interface MinionTokenProps {
   minion: MinionTokenData;
   damagePreview?: TypeDamagePreview | null;
@@ -50,6 +64,8 @@ export interface MinionTokenProps {
   targeted?: boolean;
   /** Mana it costs to evolve this minion with the card being played. */
   evolveCost?: number;
+  /** Live evolution preview shown when hovering or dragging an evolution card onto this minion. */
+  evolvePreview?: EvolvePreviewData | null;
   onPointerDown?: (minion: MinionTokenData, e: React.PointerEvent<HTMLDivElement>) => void;
   onMouseEnter?: (minion: MinionTokenData) => void;
   onMouseLeave?: (minion: MinionTokenData) => void;
@@ -78,6 +94,7 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
   highlighted = false,
   targeted = false,
   evolveCost,
+  evolvePreview = null,
   onPointerDown,
   onMouseEnter,
   onMouseLeave,
@@ -226,7 +243,49 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       )}
 
       {(minion.canAttack || highlighted || targeted) && (
-        <span className="hs-token-ring" data-tone={targeted && evolveCost === undefined ? 'target' : 'ready'} aria-hidden="true" />
+        <span
+          className="hs-token-ring"
+          data-tone={
+            evolveCost !== undefined
+              ? 'evolve'
+              : targeted
+                ? 'target'
+                : 'ready'
+          }
+          aria-hidden="true"
+        />
+      )}
+
+      {evolvePreview && targeted && (
+        <div
+          data-testid="evolve-preview-badge"
+          className="hs-evolve-preview pointer-events-none"
+        >
+          <div className="hs-evolve-preview__head">
+            <GameIcon name="power" className="h-3.5 w-3.5 shrink-0 text-[#9dffce]" />
+            <span>
+              → {evolvePreview.targetName} ({evolvePreview.resultingAttack}/{evolvePreview.resultingHealth})
+            </span>
+            {evolvePreview.savedMana > 0 && (
+              <span className="hs-evolve-preview__save">
+                {t('-{0} Mana', evolvePreview.savedMana)}
+              </span>
+            )}
+          </div>
+          <div className="hs-evolve-preview__perks">
+            <span>+{evolvePreview.bonusAttack}/+{evolvePreview.bonusHealth}</span>
+            {evolvePreview.healsDamage && <span>{t('Full Heal')}</span>}
+            {evolvePreview.unfreezes && <span>{t('Unfreeze')}</span>}
+            {evolvePreview.refreshesAttack && <span>{t('Attack Again')}</span>}
+            {evolvePreview.grantsRushAndDraw && <span>{t('Rush + Draw')}</span>}
+            {!evolvePreview.healsDamage &&
+              !evolvePreview.unfreezes &&
+              !evolvePreview.refreshesAttack &&
+              !evolvePreview.grantsRushAndDraw && (
+                <span>{t('Full HP · Keeps Buffs')}</span>
+              )}
+          </div>
+        </div>
       )}
 
       {/* Arcane Sapphire-Violet Spell Damage Aura & Orbiting Star Motes */}
@@ -243,8 +302,13 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
       )}
 
       {evolveCost !== undefined && (
-        <span data-testid="evolve-badge" className="hs-evolve-badge">
-          {t('Evolve')}
+        <span
+          data-testid="evolve-badge"
+          data-active={targeted ? 'true' : 'false'}
+          className="hs-evolve-badge"
+        >
+          <GameIcon name="power" className="h-3.5 w-3.5 text-[#a6ffd0]" />
+          <span>{t('Evolve')}</span>
           <b>{evolveCost}</b>
         </span>
       )}

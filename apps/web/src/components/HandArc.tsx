@@ -13,6 +13,7 @@ export interface HandCardEntry {
   playable?: boolean;
   comboActive?: boolean;
   spellDamageBonus?: number;
+  evolveReadyCost?: number;
 }
 
 export interface HandArcProps {
@@ -212,6 +213,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                 playable={entry.playable}
                 comboActive={entry.comboActive}
                 spellDamageBonus={entry.spellDamageBonus}
+                evolveReadyCost={entry.evolveReadyCost}
                 selected={isSelected}
                 hoverable={false}
                 disableKeywordTooltip={disableKeywordTooltip}

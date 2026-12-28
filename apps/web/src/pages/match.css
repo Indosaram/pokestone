@@ -907,6 +907,81 @@
   -webkit-text-stroke-color: #343c44;
 }
 
+[data-tone='evolve'] .pkst-callout-word {
+  color: #a8ffcf;
+  -webkit-text-stroke-color: #0e4a2b;
+  filter: drop-shadow(0 0 14px rgba(84, 245, 194, 0.7)) drop-shadow(0 5px 5px rgba(0, 0, 0, 0.75));
+}
+
+.pkst-evolve-morph {
+  position: absolute;
+  width: 148px;
+  height: 148px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.pkst-evolve-morph__aura {
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(128, 255, 212, 0.52) 45%, transparent 72%);
+  filter: blur(6px);
+}
+
+.pkst-evolve-morph__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: brightness(0) invert(1) drop-shadow(0 0 14px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 26px rgba(102, 255, 206, 0.85));
+}
+
+.pkst-evolve-pop {
+  position: absolute;
+  padding: 3px 11px;
+  border: 2px solid #ffe494;
+  border-radius: 999px;
+  font-family: var(--pk-display);
+  font-size: 16px;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #fffef4;
+  background: linear-gradient(180deg, #1b8c64, #0d4a36);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7), 0 0 12px rgba(84, 245, 194, 0.5);
+  transform: translate(-50%, -50%);
+}
+
+.pkst-evolve-pop[data-tone='heal'] {
+  background: linear-gradient(180deg, #2d9e48, #145a25);
+  border-color: #c2ffab;
+}
+
+.pkst-evolve-pop[data-tone='ready'] {
+  background: linear-gradient(180deg, #2284cf, #12477d);
+  border-color: #a8e4ff;
+}
+
+.pkst-evolve-hint-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 760px;
+  padding: 5px 15px;
+  border: 2px solid #f0c96d;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(16, 56, 44, 0.94), rgba(10, 32, 28, 0.96));
+  color: #f4fff9;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.72), 0 0 12px rgba(78, 242, 184, 0.35);
+}
+
 @keyframes pkst-callout-pop {
   0% {
     opacity: 0;

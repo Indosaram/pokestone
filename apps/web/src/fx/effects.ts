@@ -326,17 +326,82 @@ export function summon(fx: FxEngine, at: FxPoint, type: PokemonType, power = 1):
   }
 }
 
-/** A minion evolves: light gathers, bursts white and leaves its element behind. */
+/** Pre-evolution light gather: inward streaks, spinning type rune, and rising white core. */
+export function evolveCharge(fx: FxEngine, at: FxPoint, type: PokemonType, seconds = 0.56): void {
+  const el = ELEMENTS[type];
+  fx.emit({ shape: 'rune', ...at, life: seconds + 0.16, size: 220, endSize: 95, spin: 4.2, color: '#9dffdc', endColor: el.main, fadeIn: 0.14 });
+  fx.emit({ shape: 'ring', ...at, life: seconds, size: 260, endSize: 46, color: '#ffffff', endColor: '#8dffcf', fadeIn: 0.25 });
+  fx.addEmitter((age) => {
+    const f = Math.min(1, age / seconds);
+    for (let i = 0; i < 4; i += 1) {
+      const a = rand(0, TAU);
+      const d = rand(120, 235) * (1 - f * 0.45);
+      const life = rand(0.18, 0.32);
+      fx.emit({
+        shape: 'streak',
+        align: true,
+        x: at.x + Math.cos(a) * d,
+        y: at.y + Math.sin(a) * d,
+        vx: (-Math.cos(a) * d) / life,
+        vy: (-Math.sin(a) * d) / life,
+        life,
+        size: rand(34, 72),
+        endSize: 8,
+        stretch: 0.11,
+        color: '#ffffff',
+        endColor: i % 2 === 0 ? '#7affd0' : el.main,
+      });
+    }
+    fx.emit({
+      shape: 'glow',
+      ...at,
+      life: 0.1,
+      size: 90 + 230 * f * f,
+      color: '#ffffff',
+      endColor: '#a8ffdf',
+      alpha: 0.35 + 0.55 * f,
+      fadeIn: 0.01,
+    });
+    return age < seconds;
+  });
+}
+
+/** A minion evolves: blinding white starburst, emerald-gold & type shockwaves, and rising stars. */
 export function evolve(fx: FxEngine, at: FxPoint, type: PokemonType): void {
   const el = ELEMENTS[type];
-  fx.emit({ shape: 'rays', ...at, life: 0.9, size: 160, endSize: 420, spin: 1.4, color: '#fff6d8', endColor: el.main, alpha: 0.85 });
-  fx.emit({ shape: 'glow', ...at, life: 0.55, size: 90, endSize: 300, color: '#ffffff', endColor: el.main, fadeIn: 0.12 });
-  for (const delay of [0, 0.14, 0.28]) {
-    fx.emit({ shape: 'ring', ...at, delay, life: 0.55, size: 40, endSize: 230, color: el.main });
+  fx.emit({ shape: 'glow', ...at, life: 0.65, size: 220, endSize: 480, color: '#ffffff', endColor: '#a8ffda', alpha: 0.95, fadeIn: 0.02 });
+  fx.emit({ shape: 'rays', ...at, life: 1.15, size: 240, endSize: 640, spin: 1.5, color: '#fffbe0', endColor: el.main, alpha: 0.92, fadeIn: 0.03 });
+  fx.emit({ shape: 'rune', ...at, life: 0.95, size: 120, endSize: 310, spin: -2.2, color: '#8dffcf', endColor: el.main, alpha: 0.8 });
+  for (const [delay, color, endSize] of [
+    [0, '#ffffff', 360],
+    [0.11, '#72ffd0', 320],
+    [0.24, el.main, 290],
+  ] as const) {
+    fx.emit({ shape: 'ring', ...at, delay, life: 0.62, size: 46, endSize, color, endColor: el.main, fadeIn: 0.02 });
   }
-  spray(fx, 34, at, [120, 520], () => ({
-    shape: el.debris, drag: 2.6, gravity: -90, delay: rand(0, 0.25), life: rand(0.6, 1.2), size: rand(12, 26), endSize: 3, rot: rand(0, TAU), spin: rand(-6, 6), color: el.main, endColor: el.deep, additive: 0.7,
+  spray(fx, 28, at, [180, 620], () => ({
+    shape: 'streak', align: true, drag: 3, life: rand(0.32, 0.72), size: rand(36, 86), endSize: 6, stretch: 0.1, color: '#ffffff', endColor: '#ffe48a',
   }));
+  spray(fx, 40, at, [130, 560], () => ({
+    shape: el.debris, drag: 2.4, gravity: -110, delay: rand(0, 0.22), life: rand(0.65, 1.3), size: rand(14, 30), endSize: 3, rot: rand(0, TAU), spin: rand(-7, 7), color: el.main, endColor: el.deep, additive: 0.75,
+  }));
+  for (let i = 0; i < 22; i += 1) {
+    fx.emit({
+      shape: 'star',
+      x: at.x + rand(-68, 68),
+      y: at.y + rand(-24, 52),
+      vx: rand(-36, 36),
+      vy: rand(-220, -90),
+      delay: rand(0, 0.35),
+      life: rand(0.55, 1.05),
+      size: rand(12, 28),
+      endSize: 3,
+      rot: rand(0, TAU),
+      spin: rand(-5, 5),
+      color: '#fffbe0',
+      endColor: i % 2 === 0 ? '#6effc8' : '#ffd254',
+    });
+  }
 }
 
 /** An ongoing ability answers: a short pulse on its minion. */

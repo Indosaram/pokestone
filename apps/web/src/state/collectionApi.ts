@@ -282,6 +282,8 @@ export interface CatalogCard {
   text: string;
   /** Dex number of the earlier stage this minion can be played onto. */
   evolvesFrom?: number;
+  /** Localized name of the earlier stage this minion evolves from, if any. */
+  evolvesFromName?: string;
   /** Has an ability that keeps working while the minion is on the board. */
   ongoing?: boolean;
 }
@@ -305,22 +307,30 @@ export class CollectionApiError extends Error {
 
 const englishCatalog = rawCardCatalog as unknown as CatalogCard[];
 
-/** Rules text as shown on the card, with the earlier stage first when there is one. */
-function shownText(card: CatalogCard): string {
-  const text = cardText(card.text);
-  if (!card.evolvesFrom) return text;
+function resolveEvolvesFromName(card: CatalogCard): string | undefined {
+  if (!card.evolvesFrom) return undefined;
   const earlier = englishCatalog.find(
     (other) => other.kind === 'Minion' && other.dexId === card.evolvesFrom,
   );
-  if (!earlier) return text;
-  return `${t('Evolves from {0}.', pokemonName(earlier.name, earlier.dexId))} ${text}`;
+  return earlier ? pokemonName(earlier.name, earlier.dexId) : undefined;
 }
 
-export const CARD_CATALOG: readonly CatalogCard[] = englishCatalog.map((card) => ({
-  ...card,
-  name: card.kind === 'Minion' ? pokemonName(card.name, card.dexId) : moveName(card.name),
-  text: shownText(card),
-}));
+/** Rules text as shown on the card, with the earlier stage first when there is one. */
+function shownText(card: CatalogCard, evolvesFromName?: string): string {
+  const text = cardText(card.text);
+  if (!evolvesFromName) return text;
+  return `${t('Evolves from {0}.', evolvesFromName)} ${text}`;
+}
+
+export const CARD_CATALOG: readonly CatalogCard[] = englishCatalog.map((card) => {
+  const evolvesFromName = resolveEvolvesFromName(card);
+  return {
+    ...card,
+    name: card.kind === 'Minion' ? pokemonName(card.name, card.dexId) : moveName(card.name),
+    evolvesFromName,
+    text: shownText(card, evolvesFromName),
+  };
+});
 
 const catalogById = new Map<string, CatalogCard>(
   CARD_CATALOG.map((card) => [card.cardId, card]),
@@ -358,6 +368,7 @@ export function toCardViewData(card: CatalogCard, finish: CardFinish = 'normal')
     health: card.health,
     keywords: card.keywords,
     spellDamage: card.spellDamage,
+    evolvesFromName: card.evolvesFromName,
     text: card.text,
   };
   if (!byFinish) {

@@ -1,10 +1,11 @@
-import { getAssetsByDexId, moveArtwork, type PokemonType } from '../assets/manifest';
+import { getAssetsByDexId, getTokenById, moveArtwork, type PokemonType } from '../assets/manifest';
 import type { MatchAudioEngine } from '../audio/matchAudio';
 import {
   abilityPulse,
   celebrate,
   death,
   evolve,
+  evolveCharge,
   heal,
   heroExplosion,
   impact,
@@ -66,6 +67,7 @@ const LUNGE_MS = 300;
 const FLIGHT_MS = 380;
 const REVEAL_MS = 620;
 const LEGEND_MS = 1500;
+const EVOLVE_MORPH_MS = 560;
 const LAND_MS = 640;
 /** Share of LAND_MS at which a minion hits the table. */
 const LAND_HIT = 0.82;
@@ -118,6 +120,9 @@ export class TableDirector implements MatchDirector {
   private spots = new Map<number, FxPoint>();
   private ghosts = new Map<number, HTMLElement>();
   private handledAudioEvents = new WeakSet<readonly GameEvent[]>();
+  private morphAudioEntityId: number | null = null;
+  private activeMorphEl: HTMLElement | null = null;
+  private pendingMorphTimer: number | null = null;
 
   constructor(private readonly refs: MatchSceneRefs) {}
 
@@ -139,6 +144,7 @@ export class TableDirector implements MatchDirector {
   }
 
   before = (prev: ActiveMatchState, next: ActiveMatchState): number => {
+    this.clearEvolveMorph();
     this.capture(prev);
 
     if (next.ended && !prev.ended) {
@@ -228,11 +234,18 @@ export class TableDirector implements MatchDirector {
     }
 
     const played = pick<{ player: PlayerId; card_id: string }>(events, 'CardPlayed')[0];
+    const evolved = pick<{
+      player?: PlayerId;
+      entity_id: number;
+      from_card_id: string;
+      card_id: string;
+    }>(events, 'MinionEvolved')[0];
     const power = pick<{ player: PlayerId }>(events, 'HeroPowerUsed')[0];
     this.entry = played ? this.entryPoint(prev, played.player, played.card_id) : null;
+    this.morphAudioEntityId = null;
     let hold = 0;
     const entering = played ? getCatalogCard(played.card_id) : undefined;
-    if (entering?.kind === 'Minion' && entering.rarity === 'Legendary') {
+    if (!evolved && entering?.kind === 'Minion' && entering.rarity === 'Legendary') {
       if (played) this.pulsePartner(played.player, 'cheer', entering.pokemonType);
       return this.announceLegendary(entering);
     }
@@ -244,7 +257,7 @@ export class TableDirector implements MatchDirector {
       this.refs.reveal(played.card_id, revealBonus);
       this.sound()?.playCardFlip();
       hold = REVEAL_MS;
-    } else if (played && (!entering || entering.kind === 'Minion')) {
+    } else if (played && !evolved && (!entering || entering.kind === 'Minion')) {
       this.sound()?.playCardPlay();
     }
     if (secret) {
@@ -299,10 +312,47 @@ export class TableDirector implements MatchDirector {
         hold += targets.length > 0 ? FLIGHT_MS : 200;
       }
     }
+
+    if (evolved) {
+      const beforeMinion = playersOf(prev)
+        .flatMap((p) => p.board)
+        .find((m) => m.entity_id === evolved.entity_id);
+      const afterMinion = playersOf(next)
+        .flatMap((p) => p.board)
+        .find((m) => m.entity_id === evolved.entity_id);
+      const evType =
+        afterMinion?.pokemon_type ??
+        beforeMinion?.pokemon_type ??
+        getCatalogCard(evolved.card_id)?.pokemonType ??
+        'Normal';
+      const runMorph = () => {
+        this.pendingMorphTimer = null;
+        this.beginEvolveMorph(
+          evolved.entity_id,
+          evolved.from_card_id,
+          evolved.card_id,
+          evType,
+          beforeMinion?.finish === 'Golden',
+          afterMinion?.finish === 'Golden',
+        );
+      };
+      if (hold <= 0) {
+        runMorph();
+      } else {
+        const timer = window.setTimeout(() => {
+          this.timers.delete(timer);
+          runMorph();
+        }, hold);
+        this.timers.add(timer);
+        this.pendingMorphTimer = timer;
+      }
+      hold += EVOLVE_MORPH_MS;
+    }
     return hold;
   };
 
   after = (prev: ActiveMatchState, next: ActiveMatchState): number => {
+    this.clearEvolveMorph();
     const mulliganed = (match: ActiveMatchState) =>
       playersOf(match).find((p) => p.id === match.yourPlayerId)?.mulligan_done;
     if (!next.ended && mulliganed(next) && !mulliganed(prev)) {
@@ -347,16 +397,21 @@ export class TableDirector implements MatchDirector {
       rest = Math.max(rest, LAND_MS + i * 130);
     });
 
-    const evolved = pick<{ entity_id: number; player?: PlayerId }>(events, 'MinionEvolved')[0];
+    const evolved = pick<{
+      entity_id: number;
+      player?: PlayerId;
+      from_card_id: string;
+      card_id: string;
+    }>(events, 'MinionEvolved')[0];
     if (evolved) {
-      this.evolve(next, evolved.entity_id);
+      this.evolve(prev, next, evolved);
       const evOwner =
         evolved.player ??
         playersOf(next).find((p) => p.board.some((m) => m.entity_id === evolved.entity_id))?.id ??
         next.state.active_player;
       const evType = typeOf(next, { Minion: evolved.entity_id }) ?? 'Normal';
       this.pulsePartner(evOwner, 'cheer', evType);
-      rest = Math.max(rest, 900);
+      rest = Math.max(rest, 980);
     }
 
     const abilityTriggers = pick<{ entity_id: number }>(events, 'AbilityTriggered');
@@ -540,10 +595,24 @@ export class TableDirector implements MatchDirector {
   }
 
   dispose(): void {
+    this.clearEvolveMorph();
+    this.morphAudioEntityId = null;
     for (const timer of this.timers) window.clearTimeout(timer);
     this.timers.clear();
     this.ghosts.clear();
     this.refs.layer()?.replaceChildren();
+  }
+
+  private clearEvolveMorph(): void {
+    if (this.pendingMorphTimer !== null) {
+      window.clearTimeout(this.pendingMorphTimer);
+      this.timers.delete(this.pendingMorphTimer);
+      this.pendingMorphTimer = null;
+    }
+    if (this.activeMorphEl) {
+      this.activeMorphEl.remove();
+      this.activeMorphEl = null;
+    }
   }
 
   /** Screen point to table pixels, whatever the table's scale and rotation. */
@@ -696,27 +765,201 @@ export class TableDirector implements MatchDirector {
     }
   }
 
-  private evolve(match: ActiveMatchState, entityId: number): void {
+  private beginEvolveMorph(
+    entityId: number,
+    fromCardId: string,
+    toCardId: string,
+    type: PokemonType,
+    fromGolden: boolean,
+    toGolden: boolean,
+  ): void {
+    const el = this.refs.minion(entityId);
+    const at = el ? this.spot(el) : this.spots.get(entityId);
+    if (!at) return;
+    this.morphAudioEntityId = entityId;
+    this.sound()?.playEvolve();
+
+    const fx = this.refs.fx();
+    if (fx) evolveCharge(fx, at, type, EVOLVE_MORPH_MS / 1000);
+
+    if (el) {
+      el.animate(
+        [
+          { transform: 'scale(1)', filter: 'brightness(1)', opacity: 1 },
+          { transform: 'scale(1.12) translateY(-6px)', filter: 'brightness(6) saturate(0)', opacity: 0.45, offset: 0.35 },
+          { transform: 'scale(1.22) translateY(-10px)', filter: 'brightness(8) saturate(0)', opacity: 0.15 },
+        ],
+        { duration: EVOLVE_MORPH_MS, easing: 'ease-in' },
+      );
+    }
+
+    const layer = this.refs.layer();
+    const fromDexId = getCatalogCard(fromCardId)?.dexId ?? getTokenById(fromCardId)?.dexId;
+    const toDexId = getCatalogCard(toCardId)?.dexId ?? getTokenById(toCardId)?.dexId;
+    if (!layer || fromDexId === undefined || toDexId === undefined) return;
+
+    const fromAssets = getAssetsByDexId(fromDexId);
+    const toAssets = getAssetsByDexId(toDexId);
+    const morph = document.createElement('div');
+    morph.className = 'pkst-evolve-morph';
+    morph.style.left = `${at.x}px`;
+    morph.style.top = `${at.y}px`;
+
+    const aura = document.createElement('div');
+    aura.className = 'pkst-evolve-morph__aura';
+
+    const fromImg = document.createElement('img');
+    fromImg.className = 'pkst-evolve-morph__art';
+    fromImg.src = fromGolden ? fromAssets.officialArtworkShiny : fromAssets.officialArtworkRegular;
+    fromImg.alt = '';
+
+    const toImg = document.createElement('img');
+    toImg.className = 'pkst-evolve-morph__art';
+    toImg.src = toGolden ? toAssets.officialArtworkShiny : toAssets.officialArtworkRegular;
+    toImg.alt = '';
+
+    morph.append(aura, fromImg, toImg);
+    layer.append(morph);
+    this.activeMorphEl?.remove();
+    this.activeMorphEl = morph;
+
+    const removeMorph = () => {
+      morph.remove();
+      if (this.activeMorphEl === morph) this.activeMorphEl = null;
+    };
+    const morphAnim = morph.animate(
+      [
+        { transform: 'translate(-50%, -50%) scale(0.92)' },
+        { transform: 'translate(-50%, -58%) scale(1.14)', offset: 0.55 },
+        { transform: 'translate(-50%, -62%) scale(1.32)' },
+      ],
+      { duration: EVOLVE_MORPH_MS, easing: 'cubic-bezier(0.3, 0, 0.7, 1)', fill: 'forwards' },
+    );
+    fromImg.animate(
+      [
+        { opacity: 0.95, transform: 'scale(1)' },
+        { opacity: 0, transform: 'scale(1.06)', offset: 0.24 },
+        { opacity: 0.9, transform: 'scale(0.98)', offset: 0.44 },
+        { opacity: 0, transform: 'scale(1.08)', offset: 0.62 },
+        { opacity: 0.85, transform: 'scale(1)', offset: 0.78 },
+        { opacity: 0, transform: 'scale(1.12)' },
+      ],
+      { duration: EVOLVE_MORPH_MS, fill: 'forwards' },
+    );
+    toImg.animate(
+      [
+        { opacity: 0, transform: 'scale(0.86)' },
+        { opacity: 0.92, transform: 'scale(1.02)', offset: 0.24 },
+        { opacity: 0, transform: 'scale(0.92)', offset: 0.44 },
+        { opacity: 0.96, transform: 'scale(1.06)', offset: 0.62 },
+        { opacity: 0.1, transform: 'scale(0.98)', offset: 0.78 },
+        { opacity: 1, transform: 'scale(1.14)' },
+      ],
+      { duration: EVOLVE_MORPH_MS, fill: 'forwards' },
+    );
+    morphAnim.onfinish = removeMorph;
+    this.later(EVOLVE_MORPH_MS + 90, removeMorph);
+  }
+
+  private evolve(
+    prev: ActiveMatchState,
+    next: ActiveMatchState,
+    ev: { entity_id: number; player?: PlayerId; from_card_id: string; card_id: string },
+  ): void {
+    const entityId = ev.entity_id;
     const el = this.refs.minion(entityId);
     if (!el) return;
-    this.sound()?.playEvolve();
+    if (this.morphAudioEntityId !== entityId) {
+      this.sound()?.playEvolve();
+    }
+    this.morphAudioEntityId = null;
+
     el.animate(
       [
-        { transform: 'scale(0.9)', filter: 'brightness(6) saturate(0)', easing: 'ease-in' },
-        { transform: 'scale(1.35) translateY(-14px)', filter: 'brightness(4) saturate(0.3)', offset: 0.45, easing: 'cubic-bezier(0.7, 0, 1, 0.6)' },
-        { transform: 'scale(1.1, 0.88)', filter: 'brightness(1.6)', offset: 0.72 },
+        { transform: 'scale(1.36) translateY(-16px)', filter: 'brightness(6) saturate(0)', easing: 'cubic-bezier(0.7, 0, 1, 0.55)' },
+        { transform: 'scale(1.14, 0.86) translateY(3px)', filter: 'brightness(2.2) saturate(0.75)', offset: 0.46, easing: 'ease-out' },
+        { transform: 'scale(0.97, 1.04)', filter: 'brightness(1.25)', offset: 0.74 },
         { transform: 'none', filter: 'none' },
       ],
-      { duration: 850 },
+      { duration: 760 },
     );
+    const at = this.spot(el);
     const fx = this.refs.fx();
     if (fx) {
-      const at = this.spot(el);
-      evolve(fx, at, typeOf(match, { Minion: entityId }) ?? 'Normal');
-      const sd = minionSpellDamageOf(match, entityId);
-      if (sd > 0) this.later(420, () => spellPowerSummon(fx, at, sd));
+      evolve(fx, at, typeOf(next, { Minion: entityId }) ?? 'Normal');
+      const sd = minionSpellDamageOf(next, entityId);
+      if (sd > 0) this.later(380, () => spellPowerSummon(fx, at, sd));
     }
-    this.later(610, () => this.shake(6, 260));
+    this.later(340, () => this.shake(8, 280));
+    this.evolvePopups(at, prev, next, ev);
+  }
+
+  private evolvePopups(
+    at: FxPoint,
+    prev: ActiveMatchState,
+    next: ActiveMatchState,
+    ev: { entity_id: number; player?: PlayerId },
+  ): void {
+    const layer = this.refs.layer();
+    if (!layer) return;
+
+    const beforeMinion = playersOf(prev)
+      .flatMap((p) => p.board)
+      .find((m) => m.entity_id === ev.entity_id);
+    const ownerState = playersOf(next).find(
+      (p) =>
+        (ev.player && p.id === ev.player) ||
+        p.board.some((m) => m.entity_id === ev.entity_id),
+    );
+    const passives = ownerState?.active_passives ?? [];
+    let bonusAtk = 1;
+    let bonusHp = 1;
+    let hasMegaRing = false;
+    for (const p of passives) {
+      if (p.kind === 'evolve_bonus') {
+        bonusAtk += p.bonus_attack ?? 0;
+        bonusHp += p.bonus_health ?? 0;
+      } else if (p.kind === 'evolve_grants_rush_and_draw') {
+        hasMegaRing = true;
+      }
+    }
+
+    const lines: Array<{ text: string; tone: 'stat' | 'heal' | 'ready' }> = [
+      { text: `+${bonusAtk}/+${bonusHp} ${t('Evolve')}`, tone: 'stat' },
+    ];
+    if (beforeMinion && beforeMinion.health < beforeMinion.max_health) {
+      lines.push({ text: t('Full Heal!'), tone: 'heal' });
+    }
+    if (beforeMinion?.frozen) {
+      lines.push({ text: t('Unfrozen!'), tone: 'ready' });
+    }
+    if (beforeMinion && !beforeMinion.summoning_sick && beforeMinion.attacks_this_turn > 0) {
+      lines.push({ text: t('Attack Ready!'), tone: 'ready' });
+    }
+    if (hasMegaRing) {
+      lines.push({ text: t('Rush + Draw!'), tone: 'ready' });
+    }
+
+    lines.forEach((line, idx) => {
+      this.later(120 + idx * 170, () => {
+        const pop = document.createElement('div');
+        pop.className = 'pkst-evolve-pop';
+        pop.dataset.tone = line.tone;
+        pop.textContent = line.text;
+        pop.style.left = `${at.x}px`;
+        pop.style.top = `${at.y - 54 - idx * 28}px`;
+        layer.append(pop);
+        pop.animate(
+          [
+            { transform: 'translate(-50%, 8px) scale(0.65)', opacity: 0, easing: 'cubic-bezier(0.2, 1.5, 0.4, 1)' },
+            { transform: 'translate(-50%, -4px) scale(1.08)', opacity: 1, offset: 0.18 },
+            { transform: 'translate(-50%, -8px) scale(1)', opacity: 1, offset: 0.72 },
+            { transform: 'translate(-50%, -34px) scale(0.92)', opacity: 0 },
+          ],
+          { duration: 1250 },
+        ).onfinish = () => pop.remove();
+      });
+    });
   }
 
   /** The table goes dark and the Pokemon fills the screen before it lands. */

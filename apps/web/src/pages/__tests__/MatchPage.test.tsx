@@ -9,6 +9,7 @@ import {
 } from '../../state/authStore';
 import { MatchClient, type ActiveMatchState, type GameAction } from '../../state/matchClient';
 import { MatchPage } from '../MatchPage';
+import { TableDirector } from '../matchDirector';
 
 afterEach(() => {
   cleanup();
@@ -1420,5 +1421,300 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     const preview = screen.getByTestId('damage-preview-badge');
     expect(preview).toHaveAttribute('data-multiplier', 'x2');
     expect(preview.textContent).toContain('12');
+  });
+
+  it('shows evolution badges, inspector rule note, live board preview, hint bar, prevents click bubbling, and fires EVOLVED callout', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    // Charmander (base 2/2, cost 1) on board with +1 ATK buff, damaged to 1/2, already attacked
+    match.state.players[0].mana = 4;
+    match.state.players[0].active_passives = [
+      { kind: 'evolve_bonus', cost_reduction: 1, bonus_attack: 2, bonus_health: 2 },
+    ];
+    match.state.players[0].board[0] = {
+      ...match.state.players[0].board[0],
+      entity_id: 201,
+      card_id: 'fire_01',
+      attack: 3,
+      health: 1,
+      max_health: 2,
+      summoning_sick: false,
+      attacks_this_turn: 1,
+    };
+    // Charmeleon (base 4/4, cost 3) in hand
+    match.state.players[0].hand = [
+      { entity_id: 103, card_id: 'fire_02', finish: 'Normal', cost: 3, owner: 'P1' },
+    ];
+    match.validActions = [
+      {
+        action: {
+          Evolve: {
+            player: 'P1',
+            hand_index: 0,
+            onto: 201,
+            target: null,
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
+        action: {
+          PlayCard: {
+            player: 'P1',
+            hand_index: 0,
+            target: null,
+            position: 1,
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      { action: { EndTurn: { player: 'P1' } }, can_apply_type_effectiveness: false },
+    ];
+
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+    const { rerender } = render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    // 1. Hand card shows evolve-ready aura + passive-discounted cost (3 - 1 base - 1 Rare Candy = 1)
+    const handCard = screen.getByTestId('card-view-fire_02');
+    expect(handCard).toHaveAttribute('data-evolve-ready', 'true');
+    expect(screen.getByTestId('card-evolve-pill').textContent).toContain('1');
+
+    // 2. Hovering hand card shows Evolution rule note in battle-card-inspector
+    fireEvent.mouseEnter(handCard);
+    expect(screen.getByTestId('battle-keyword-tooltip-Evolve')).toBeInTheDocument();
+    fireEvent.mouseLeave(handCard);
+
+    // 3. Selecting Charmeleon shows guidance strip & accurate evolve badge on Charmander
+    fireEvent.click(handCard);
+    const hintBar = screen.getByTestId('evolve-hint-bar');
+    expect(hintBar.textContent).toContain('1');
+    expect(hintBar.textContent).toContain('+3/+3');
+    expect(hintBar.textContent).toContain('3');
+    expect(screen.getByTestId('evolve-badge').textContent).toContain('1');
+
+    // 4. Hovering Charmander shows live resulting stats (8/7) & active perks (Full Heal, Attack Again)
+    const baseToken = screen.getByTestId('minion-token-201');
+    fireEvent.mouseEnter(baseToken);
+    const preview = screen.getByTestId('evolve-preview-badge');
+    expect(preview.textContent).toContain('8/7');
+    expect(preview.textContent).toContain('-2 Mana');
+    expect(preview.textContent).toContain('+3/+3');
+    expect(preview.textContent).toContain('Full Heal');
+    expect(preview.textContent).toContain('Attack Again');
+
+    // 5. Clicking Charmander dispatches ONLY Evolve (no bubbled PlayCard!)
+    fireEvent.click(baseToken);
+    expect(sent).toHaveLength(1);
+    expect('Evolve' in sent[0]).toBe(true);
+
+    // 6. MinionEvolved event displays the EVOLVED! callout banner
+    const evolvedMatch: ActiveMatchState = {
+      ...match,
+      lastUpdatedAt: match.lastUpdatedAt + 100,
+      lastEvents: [
+        {
+          MinionEvolved: {
+            player: 'P1',
+            entity_id: 201,
+            from_card_id: 'fire_01',
+            card_id: 'fire_02',
+          },
+        },
+      ],
+    };
+    rerender(<MatchPage match={evolvedMatch} client={client} audio={silentAudio} />);
+    const callout = screen.getByTestId('type-burst-callout');
+    expect(callout).toHaveAttribute('data-tone', 'evolve');
+    expect(callout.textContent).toContain('EVOLVED!');
+    expect(callout.textContent).toContain('+3/+3');
+  });
+
+  it('deselects an evolve-only card on second click and avoids freezing placing on empty board drop', () => {
+    const { client, sent } = createMockClient();
+    const match = createMockMatch();
+    // 2 mana with Charmander (cost 1) on board + Charmeleon (cost 3) in hand -> evolve-only (NO PlayCard)
+    match.state.players[0].mana = 2;
+    match.state.players[0].board[0] = {
+      ...match.state.players[0].board[0],
+      entity_id: 201,
+      card_id: 'fire_01',
+    };
+    match.state.players[0].hand = [
+      { entity_id: 103, card_id: 'fire_02', finish: 'Normal', cost: 3, owner: 'P1' },
+    ];
+    match.validActions = [
+      {
+        action: {
+          Evolve: {
+            player: 'P1',
+            hand_index: 0,
+            onto: 201,
+            target: null,
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      { action: { EndTurn: { player: 'P1' } }, can_apply_type_effectiveness: false },
+    ];
+
+    render(
+      <MatchPage
+        match={match}
+        client={client}
+        audio={new MatchAudioEngine({ factory: () => null })}
+      />,
+    );
+
+    const handCard = screen.getByTestId('card-view-fire_02');
+    // Select -> hint bar appears
+    fireEvent.click(handCard);
+    expect(screen.getByTestId('evolve-hint-bar')).toBeInTheDocument();
+
+    // Second click on evolve-only card cleanly deselects without dispatching
+    fireEvent.click(handCard);
+    expect(screen.queryByTestId('evolve-hint-bar')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    // Dragging evolve-only card onto empty board (away from minion) does not freeze a placing overlay
+    const stage = screen.getByTestId('match-tabletop-stage');
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1280,
+      bottom: 720,
+      width: 1280,
+      height: 720,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    const baseToken = screen.getByTestId('minion-token-201').parentElement!;
+    vi.spyOn(baseToken, 'getBoundingClientRect').mockReturnValue({
+      left: 500,
+      top: 360,
+      right: 612,
+      bottom: 498,
+      width: 112,
+      height: 138,
+      x: 500,
+      y: 360,
+      toJSON: () => {},
+    });
+
+    fireEvent.pointerDown(handCard, { button: 0, clientX: 640, clientY: 650 });
+    fireEvent.pointerMove(window, { clientX: 220, clientY: 380 });
+    fireEvent.pointerUp(window, { clientX: 220, clientY: 380 });
+    expect(sent).toHaveLength(0);
+    expect(document.querySelector('.pkst-dragged-card')).toBeNull();
+  });
+
+  it('TableDirector cleans up active evolution morph immediately on after() and disposes cleanly', () => {
+    vi.useFakeTimers();
+    try {
+      const stage = document.createElement('div');
+      const layer = document.createElement('div');
+      const minionEl = document.createElement('div');
+      const animStub = () => ({ onfinish: null as null | (() => void) });
+      (stage as unknown as { animate: unknown }).animate = vi.fn(animStub);
+      (minionEl as unknown as { animate: unknown; getAnimations: () => unknown[] }).animate = vi.fn(animStub);
+      (minionEl as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [];
+      const origCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+        const el = origCreateElement(tag);
+        if (!('animate' in el) || typeof el.animate !== 'function') {
+          (el as unknown as { animate: unknown }).animate = vi.fn(animStub);
+        }
+        return el;
+      });
+      vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720, x: 0, y: 0, toJSON: () => {},
+      });
+      vi.spyOn(minionEl, 'getBoundingClientRect').mockReturnValue({
+        left: 580, top: 360, right: 692, bottom: 498, width: 112, height: 138, x: 580, y: 360, toJSON: () => {},
+      });
+
+      const playEvolve = vi.fn(() => true);
+      const director = new TableDirector({
+        fx: () => null,
+        stage: () => stage,
+        layer: () => layer,
+        minion: (id) => (id === 201 ? minionEl : null),
+        hero: () => null,
+        handCard: () => null,
+        placedCard: () => null,
+        reveal: () => {},
+        fanfare: () => {},
+        audio: () => ({ playEvolve } as unknown as MatchAudioEngine),
+      });
+
+      const prev = createMockMatch();
+      prev.state.players[0].board[0] = {
+        ...prev.state.players[0].board[0],
+        entity_id: 201,
+        card_id: 'fire_01',
+        health: 1,
+        max_health: 2,
+        summoning_sick: false,
+        attacks_this_turn: 1,
+      };
+      const next: ActiveMatchState = {
+        ...prev,
+        lastUpdatedAt: prev.lastUpdatedAt + 10,
+        state: {
+          ...prev.state,
+          players: [
+            {
+              ...prev.state.players[0],
+              board: [
+                {
+                  ...prev.state.players[0].board[0],
+                  card_id: 'fire_02',
+                  attack: 5,
+                  health: 5,
+                  max_health: 5,
+                  attacks_this_turn: 0,
+                },
+              ],
+            },
+            prev.state.players[1],
+          ],
+        },
+        lastEvents: [
+          {
+            MinionEvolved: {
+              player: 'P1',
+              entity_id: 201,
+              from_card_id: 'fire_01',
+              card_id: 'fire_02',
+            },
+          },
+        ],
+      };
+
+      const hold = director.before(prev, next);
+      expect(hold).toBeGreaterThan(0);
+      expect(layer.querySelector('.pkst-evolve-morph')).not.toBeNull();
+      expect(playEvolve).toHaveBeenCalledTimes(1);
+
+      // Simulate 4x speed committing next early -> after() removes morph immediately and does not double-play audio
+      director.after(prev, next);
+      expect(layer.querySelector('.pkst-evolve-morph')).toBeNull();
+      expect(playEvolve).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(600);
+      expect(layer.querySelectorAll('.pkst-evolve-pop').length).toBeGreaterThanOrEqual(3);
+
+      director.dispose();
+      expect(layer.children.length).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 });

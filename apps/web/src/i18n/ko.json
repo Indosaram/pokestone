@@ -1203,5 +1203,21 @@
   "Auto-built {0} deck (Avg {1} mana · {2} evo). Click Save Deck to store.": "{0} 덱을 자동 구성했습니다 (평균 {1}마나 · 진화 {2}쌍). 덱 저장을 눌러 보관하세요.",
   "Completed {0} deck ({1} kept · Avg {2} mana). Click Save Deck to store.": "선택한 {1}장을 유지해 {0} 덱을 완성했습니다 (평균 {2}마나). 덱 저장을 눌러 보관하세요.",
   "Spell Damage +{0}": "주문 공격력 +{0}",
-  "Active Spell Damage +{0} (Board +{1}, Passive +{2})": "적용 중인 주문 공격력 +{0} (필드 +{1}, 패시브 +{2})"
+  "Active Spell Damage +{0} (Board +{1}, Passive +{2})": "적용 중인 주문 공격력 +{0} (필드 +{1}, 패시브 +{2})",
+  "Evolve onto {0}": "{0} 위에 놓아 진화",
+  "Pay only the mana difference. Gains +1/+1, heals to full, unfreezes, keeps buffs, and can attack again. Can also be played normally for full mana.": "마나 차액만 지불. +1/+1, 체력 완전 회복, 빙결 해제, 기존 버프 계승 및 재공격 가능. 빈 필드에 풀코스트로 그냥 낼 수도 있습니다.",
+  "-{0} Mana": "-{0} 마나",
+  "Full Heal": "완전 회복",
+  "Unfreeze": "빙결 해제",
+  "Attack Again": "재공격!",
+  "Rush + Draw": "속공 + 드로우",
+  "Full HP · Keeps Buffs": "풀피 · 버프 계승",
+  "Full Heal!": "완전 회복!",
+  "Unfrozen!": "빙결 해제!",
+  "Attack Ready!": "재공격 가능!",
+  "Rush + Draw!": "속공 + 드로우!",
+  "EVOLVED!": "진화!",
+  "{0} → {1} (+{2}/+{3})": "{0} → {1} (+{2}/+{3})",
+  "Drop on {0} to Evolve ({1} Mana · +{2}/+{3} · Full Heal & Re-attack) — or empty board to Play ({4} Mana)": "{0} 위에 놓아 진화 ({1}마나 · +{2}/+{3} · 풀피·재공격) / 빈 필드에 그냥 소환 ({4}마나)",
+  "Click or drop on {0} to Evolve ({1} Mana · +{2}/+{3} · Full Heal & Re-attack)": "{0}을(를) 클릭하거나 위에 놓아 진화하세요 ({1}마나 · +{2}/+{3} · 풀피·재공격)"
 }

@@ -25,7 +25,11 @@ import {
 import { GameIcon, type GameIconName } from '../components/GameIcon';
 import { HandArc, type HandCardEntry, type ScreenPoint } from '../components/HandArc';
 import { HERO_POWER_META, type HeroPowerUiMeta } from '../components/heroPowers';
-import { MinionToken, type MinionTokenData } from '../components/MinionToken';
+import {
+  MinionToken,
+  type EvolvePreviewData,
+  type MinionTokenData,
+} from '../components/MinionToken';
 import { BUCKET_TIER_STYLE } from '../components/TowerPanel';
 import {
   PartnerPedestal,
@@ -199,6 +203,7 @@ function cardInstanceToViewData(card: CardInstance): CardViewData {
       health: catalog.health,
       keywords: catalog.keywords,
       spellDamage: catalog.spellDamage,
+      evolvesFromName: catalog.evolvesFromName,
       text: catalog.text,
     };
   }
@@ -328,11 +333,24 @@ function collectCardKeywords(card: CardViewData): CardKeyword[] {
 }
 
 function buildCardTooltipNotes(card: CardViewData): BattleTooltipNote[] {
-  return collectCardKeywords(card).map((kw) => ({
-    id: kw,
-    title: KEYWORD_META[kw].label,
-    description: KEYWORD_META[kw].description,
-  }));
+  const notes: BattleTooltipNote[] = [];
+  if (card.evolvesFromName) {
+    notes.push({
+      id: 'Evolve',
+      title: t('Evolve onto {0}', card.evolvesFromName),
+      description: t(
+        'Pay only the mana difference. Gains +1/+1, heals to full, unfreezes, keeps buffs, and can attack again. Can also be played normally for full mana.',
+      ),
+    });
+  }
+  for (const kw of collectCardKeywords(card)) {
+    notes.push({
+      id: kw,
+      title: KEYWORD_META[kw].label,
+      description: KEYWORD_META[kw].description,
+    });
+  }
+  return notes;
 }
 
 function minionToCardViewData(m: MinionInstance): CardViewData {
@@ -359,6 +377,7 @@ function minionToCardViewData(m: MinionInstance): CardViewData {
     health: m.health,
     keywords: Array.from(liveKeywords),
     spellDamage: m.silenced ? 0 : m.spell_damage,
+    evolvesFromName: catalog?.evolvesFromName,
     text: catalog?.text ?? '',
   };
 }
@@ -796,7 +815,67 @@ interface ImpactCallout {
   headline: string;
   multiplier: string;
   detail: string;
-  tone: 'super' | 'resist' | 'immune';
+  tone: 'super' | 'resist' | 'immune' | 'evolve';
+}
+
+function getEvolvePassiveMods(passives?: readonly PassiveEffect[]) {
+  let costReduction = 0;
+  let extraAttack = 0;
+  let extraHealth = 0;
+  let firstCardReduction = 0;
+  let grantsRushAndDraw = false;
+  for (const p of passives ?? []) {
+    if (p.kind === 'evolve_bonus') {
+      costReduction += p.cost_reduction ?? 0;
+      extraAttack += p.bonus_attack ?? 0;
+      extraHealth += p.bonus_health ?? 0;
+    } else if (p.kind === 'first_card_cost_reduction') {
+      firstCardReduction += p.amount ?? 0;
+    } else if (p.kind === 'evolve_grants_rush_and_draw') {
+      grantsRushAndDraw = true;
+    }
+  }
+  return { costReduction, extraAttack, extraHealth, firstCardReduction, grantsRushAndDraw };
+}
+
+function computeEvolveCost(
+  cardCost: number,
+  onto: MinionInstance,
+  player: { active_passives?: readonly PassiveEffect[]; cards_played_this_turn: number },
+): number {
+  const paid = getCatalogCard(onto.card_id)?.cost ?? 0;
+  const { costReduction, firstCardReduction } = getEvolvePassiveMods(player.active_passives);
+  const firstDiscount = player.cards_played_this_turn === 0 ? firstCardReduction : 0;
+  return Math.max(0, cardCost - paid - costReduction - firstDiscount);
+}
+
+function computeEvolvePreview(
+  card: CardViewData,
+  onto: MinionInstance,
+  player: { active_passives?: readonly PassiveEffect[]; cards_played_this_turn: number },
+): EvolvePreviewData {
+  const mods = getEvolvePassiveMods(player.active_passives);
+  const firstDiscount = player.cards_played_this_turn === 0 ? mods.firstCardReduction : 0;
+  const effectiveDirectCost = Math.max(0, card.cost - firstDiscount);
+  const cost = computeEvolveCost(card.cost, onto, player);
+  const baseCat = getCatalogCard(onto.card_id);
+  const baseAtk = baseCat?.attack ?? 0;
+  const baseHp = baseCat?.health ?? 1;
+  const bonusAttack = 1 + mods.extraAttack;
+  const bonusHealth = 1 + mods.extraHealth;
+  return {
+    cost,
+    savedMana: Math.max(0, effectiveDirectCost - cost),
+    targetName: card.name,
+    resultingAttack: Math.max(0, (card.attack ?? 0) + onto.attack - baseAtk + bonusAttack),
+    resultingHealth: Math.max(1, (card.health ?? 1) + onto.max_health - baseHp + bonusHealth),
+    bonusAttack,
+    bonusHealth,
+    healsDamage: onto.health < onto.max_health,
+    unfreezes: onto.frozen,
+    refreshesAttack: !onto.summoning_sick && onto.attacks_this_turn > 0,
+    grantsRushAndDraw: mods.grantsRushAndDraw,
+  };
 }
 
 function describePassiveEffect(p: PassiveEffect): { label: string; detail: string } {
@@ -1969,6 +2048,32 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           }
         }
       }
+      if ('MinionEvolved' in ev) {
+        const p = ev.MinionEvolved as {
+          player?: PlayerId;
+          from_card_id: string;
+          card_id: string;
+        };
+        const evOwner = match.state.players.find((pl) => pl.id === p.player);
+        const mods = getEvolvePassiveMods(evOwner?.active_passives);
+        setImpactCallout({
+          id: match.lastUpdatedAt,
+          headline: t('EVOLVED!'),
+          multiplier: '',
+          detail: t(
+            '{0} → {1} (+{2}/+{3})',
+            resolveCardName(p.from_card_id),
+            resolveCardName(p.card_id),
+            1 + mods.extraAttack,
+            1 + mods.extraHealth,
+          ),
+          tone: 'evolve',
+        });
+        if (needsFallbackAudio) {
+          audio.playEvolve();
+        }
+        continue;
+      }
       if ('TypeBurstActivated' in ev) {
         const p = ev.TypeBurstActivated as {
           attack_type: string;
@@ -2047,8 +2152,6 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           audio.playCardPlay();
         }
         playedCard = true;
-      } else if ('MinionEvolved' in ev) {
-        audio.playEvolve();
       } else if ('HeroPowerUsed' in ev && !playedHeroPower) {
         audio.playHeroPower();
         playedHeroPower = true;
@@ -2194,15 +2297,27 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         playable &&
         viewer.cards_played_this_turn > 0 &&
         Boolean(cardView.keywords?.includes('Combo'));
+      let evolveReadyCost: number | undefined;
+      if (isYourTurn) {
+        const bases = evolveBasesFor(match.validActions, idx);
+        for (const baseId of bases) {
+          const baseMinion = viewer.board.find((m) => m.entity_id === baseId);
+          if (!baseMinion) continue;
+          const cost = computeEvolveCost(cardInst.cost, baseMinion, viewer);
+          evolveReadyCost =
+            evolveReadyCost === undefined ? cost : Math.min(evolveReadyCost, cost);
+        }
+      }
       return {
         instanceId: `hand-${cardInst.entity_id}`,
         card: cardView,
         playable,
         comboActive,
         spellDamageBonus: viewerSpellDamage,
+        evolveReadyCost,
       };
     });
-  }, [isYourTurn, match.validActions, viewer.cards_played_this_turn, viewer.hand, viewerSpellDamage]);
+  }, [isYourTurn, match.validActions, viewer, viewerSpellDamage]);
 
   // Valid targets for the currently selected card / attacker / hero power
   const validTargets = useMemo<TargetRef[]>(() => {
@@ -2496,13 +2611,32 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     [audio, dispatchPlayCard, isYourTurn, match.validActions],
   );
 
-  const evolveBaseAt = (handIndex: number, point: ScreenPoint): number | undefined =>
-    evolveBasesFor(match.validActions, handIndex).find((id) => {
+  const evolveBaseAt = (handIndex: number, point: ScreenPoint): number | undefined => {
+    const padX = Math.max(6, 14 * scale);
+    const padY = Math.max(8, 18 * scale);
+    let bestId: number | undefined;
+    let bestDist = Infinity;
+    for (const id of evolveBasesFor(match.validActions, handIndex)) {
       const r = minionRefs.current[id]?.getBoundingClientRect();
-      return (
-        r && point.x >= r.left && point.x <= r.right && point.y >= r.top && point.y <= r.bottom
-      );
-    });
+      if (!r) continue;
+      if (
+        point.x >= r.left - padX &&
+        point.x <= r.right + padX &&
+        point.y >= r.top - padY &&
+        point.y <= r.bottom + padY
+      ) {
+        const dist = Math.hypot(
+          point.x - (r.left + r.width / 2),
+          point.y - (r.top + r.height / 2),
+        );
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestId = id;
+        }
+      }
+    }
+    return bestId;
+  };
 
   const dispatchEvolve = useCallback(
     (handIndex: number, onto: number, target: TargetRef | null) => {
@@ -3734,6 +3868,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           playable: Boolean(entry.playable),
           comboActive: Boolean(entry.comboActive),
           spellDamageBonus: entry.spellDamageBonus ?? 0,
+          evolveReadyCost: entry.evolveReadyCost,
           notes,
           caption: null as string | null,
         };
@@ -4346,10 +4481,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 (selection?.kind === 'attacker' && targetsEqual(selection.attacker, selfRef)) ||
                 (dragState?.mode === 'attack' && targetsEqual(dragState.attacker, selfRef));
               const token = minionToTokenData(m, false, attackable);
-              const evolveCost =
+              const evolvePreview =
                 selection?.kind === 'card' && evolveBases.includes(m.entity_id)
-                  ? Math.max(0, selection.card.cost - (getCatalogCard(m.card_id)?.cost ?? 0))
-                  : undefined;
+                  ? computeEvolvePreview(selection.card, m, viewer)
+                  : null;
+              const evolveCost = evolvePreview?.cost;
 
               return (
                 <div
@@ -4362,6 +4498,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     minion={token}
                     highlighted={isSelectedAttacker || validFriendlyTarget}
                     evolveCost={evolveCost}
+                    evolvePreview={evolvePreview}
                     targeted={
                       validFriendlyTarget &&
                       (targetsEqual(hoveredTarget, selfRef) || dragEvolveBase === m.entity_id)
@@ -4641,11 +4778,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 }
                 e?.stopPropagation();
                 if (selection?.kind === 'card' && selection.handIndex === handIndex) {
-                  if (validTargets.length === 0) {
-                    dispatchPlayCard(handIndex, null, selection.chooseOneIndex);
-                  } else {
-                    cancelAllTargeting(true);
+                  if (
+                    validTargets.length === 0 &&
+                    dispatchPlayCard(handIndex, null, selection.chooseOneIndex)
+                  ) {
+                    return;
                   }
+                  cancelAllTargeting(true);
                   return;
                 }
                 audio.playCardPickup();
@@ -4840,6 +4979,53 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             )}
           </div>
 
+          {/* Contextual Evolution Guidance Strip while holding/selecting an evolution card */}
+          {selection?.kind === 'card' &&
+            selection.onto === undefined &&
+            evolveBases.length > 0 &&
+            (() => {
+              const baseMinion = viewer.board.find((m) => evolveBases.includes(m.entity_id));
+              if (!baseMinion) return null;
+              const preview = computeEvolvePreview(selection.card, baseMinion, viewer);
+              const canPlayDirectly = match.validActions.some(
+                (va) =>
+                  'PlayCard' in va.action &&
+                  va.action.PlayCard.hand_index === selection.handIndex,
+              );
+              const { firstCardReduction } = getEvolvePassiveMods(viewer.active_passives);
+              const directCost = Math.max(
+                0,
+                selection.card.cost - (viewer.cards_played_this_turn === 0 ? firstCardReduction : 0),
+              );
+              const baseName = resolveCardName(baseMinion.card_id);
+              return (
+                <div
+                  data-testid="evolve-hint-bar"
+                  className="pkst-evolve-hint-bar pointer-events-none absolute left-1/2 top-[176px] z-35 -translate-x-1/2"
+                >
+                  <GameIcon name="power" className="h-4 w-4 shrink-0 text-[#9dffce]" />
+                  <span>
+                    {canPlayDirectly
+                      ? t(
+                          'Drop on {0} to Evolve ({1} Mana · +{2}/+{3} · Full Heal & Re-attack) — or empty board to Play ({4} Mana)',
+                          baseName,
+                          preview.cost,
+                          preview.bonusAttack,
+                          preview.bonusHealth,
+                          directCost,
+                        )
+                      : t(
+                          'Click or drop on {0} to Evolve ({1} Mana · +{2}/+{3} · Full Heal & Re-attack)',
+                          baseName,
+                          preview.cost,
+                          preview.bonusAttack,
+                          preview.bonusHealth,
+                        )}
+                  </span>
+                </div>
+              );
+            })()}
+
           {/* Transient Elemental Impact Callout (compact, non-blocking) */}
           {impactCallout && (
             <div
@@ -4848,7 +5034,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               className="pkst-super-effective-callout pointer-events-none absolute left-1/2 top-[250px] z-40 text-center"
             >
               <div className="pkst-callout-word">
-                {impactCallout.multiplier} {impactCallout.headline}
+                {impactCallout.multiplier ? `${impactCallout.multiplier} ` : ''}
+                {impactCallout.headline}
               </div>
               <div className="pk-title text-[20px]">{impactCallout.detail}</div>
             </div>
@@ -5134,6 +5321,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   playable={battleInspector.playable}
                   comboActive={battleInspector.comboActive}
                   spellDamageBonus={battleInspector.spellDamageBonus}
+                  evolveReadyCost={
+                    'evolveReadyCost' in battleInspector
+                      ? battleInspector.evolveReadyCost
+                      : undefined
+                  }
                   size="xl"
                   hoverable={false}
                   disableKeywordTooltip

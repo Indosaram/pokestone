@@ -34,6 +34,8 @@ export interface CardViewData {
   health?: number;
   keywords?: CardKeyword[];
   spellDamage?: number;
+  /** Localized name of the pre-evolution Pokémon this card can evolve onto. */
+  evolvesFromName?: string;
   text: string;
   artworkUrl?: string;
 }
@@ -44,6 +46,8 @@ export interface CardViewProps {
   comboActive?: boolean;
   /** Active friendly Spell Damage bonus (board minions + passives) for live spell/secret text boost. */
   spellDamageBonus?: number;
+  /** Discounted mana cost when this card can currently evolve a friendly minion on board. */
+  evolveReadyCost?: number;
   selected?: boolean;
   hoverable?: boolean;
   /** Suppresses the built-in inline keyword chip tooltip when a parent inspector renders tooltips. */
@@ -83,12 +87,24 @@ const NAME_PATH = {
   spell: 'M24 177 C70 164, 130 164, 176 177',
 };
 
-/** Splits rules text so that keyword names print bold in place, as on a printed card. */
-function splitRulesText(text: string, keywords: CardKeyword[]) {
-  const parts: Array<{ text: string; keyword?: CardKeyword }> = [];
+/** Splits rules text so that keyword names and the evolution clause print bold in place. */
+function splitRulesText(
+  text: string,
+  keywords: CardKeyword[],
+  evolvesFromName?: string,
+): Array<{ text: string; keyword?: CardKeyword; isEvolveRule?: boolean }> {
+  const parts: Array<{ text: string; keyword?: CardKeyword; isEvolveRule?: boolean }> = [];
+  let body = text;
+  if (evolvesFromName) {
+    const prefix = t('Evolves from {0}.', evolvesFromName);
+    if (body.startsWith(prefix)) {
+      parts.push({ text: prefix, isEvolveRule: true });
+      body = body.slice(prefix.length);
+    }
+  }
   const missing: CardKeyword[] = [];
   const found = keywords
-    .map((keyword) => ({ keyword, at: text.toLowerCase().indexOf(KEYWORD_META[keyword].label.toLowerCase()) }))
+    .map((keyword) => ({ keyword, at: body.toLowerCase().indexOf(KEYWORD_META[keyword].label.toLowerCase()) }))
     .filter((hit) => {
       if (hit.at < 0) missing.push(hit.keyword);
       return hit.at >= 0;
@@ -102,15 +118,21 @@ function splitRulesText(text: string, keywords: CardKeyword[]) {
       continue;
     }
     const end = at + KEYWORD_META[keyword].label.length;
-    if (at > cursor) parts.push({ text: text.slice(cursor, at) });
-    parts.push({ text: text.slice(at, end), keyword });
+    if (at > cursor) parts.push({ text: body.slice(cursor, at) });
+    parts.push({ text: body.slice(at, end), keyword });
     cursor = end;
   }
-  if (cursor < text.length) parts.push({ text: text.slice(cursor) });
-  return [
-    ...missing.map((keyword) => ({ text: `${KEYWORD_META[keyword].label}. `, keyword })),
-    ...parts,
-  ];
+  if (cursor < body.length) parts.push({ text: body.slice(cursor) });
+  const evolvePrefix = parts[0]?.isEvolveRule ? [parts.shift()!] : [];
+  const missingParts: Array<{ text: string; keyword?: CardKeyword; isEvolveRule?: boolean }> = [];
+  if (evolvePrefix.length > 0 && missing.length > 0) {
+    missingParts.push({ text: ' ' });
+  }
+  for (const keyword of missing) {
+    missingParts.push({ text: `${KEYWORD_META[keyword].label}.`, keyword });
+    missingParts.push({ text: ' ' });
+  }
+  return [...evolvePrefix, ...missingParts, ...parts];
 }
 
 function resolveArtworkChain(card: CardViewData): string[] {
@@ -136,6 +158,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   playable = false,
   comboActive = false,
   spellDamageBonus = 0,
+  evolveReadyCost,
   selected = false,
   hoverable = true,
   disableKeywordTooltip = false,
@@ -149,6 +172,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   onMouseLeave,
 }) => {
   const [hoveredKeyword, setHoveredKeyword] = useState<CardKeyword | null>(null);
+  const [hoveredEvolveRule, setHoveredEvolveRule] = useState(false);
 
   const artworkChain = useMemo(
     () => resolveArtworkChain(card),
@@ -168,6 +192,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
   const dims = SIZE_MAP[size];
   const isGolden = card.finish === 'golden';
   const isLegendary = card.rarity === 'Legendary';
+  const isEvolveReady = evolveReadyCost !== undefined;
   const hasCombatStats = card.kind === 'Minion' || card.kind === 'Weapon';
 
   const costColor =
@@ -178,7 +203,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         : '#ffffff';
 
   const { rules, isSpellBoosted, renderedTextLength } = useMemo(() => {
-    const baseParts = splitRulesText(card.text, card.keywords ?? []);
+    const baseParts = splitRulesText(card.text, card.keywords ?? [], card.evolvesFromName);
     const canBoost =
       spellDamageBonus > 0 && (card.kind === 'Spell' || card.kind === 'Secret');
     if (!canBoost) {
@@ -186,6 +211,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         rules: baseParts.map((part) => ({
           text: part.text,
           keyword: part.keyword,
+          isEvolveRule: part.isEvolveRule,
           boosted: false,
         })),
         isSpellBoosted: false,
@@ -195,10 +221,19 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
 
     let anyBoosted = false;
     let totalLen = 0;
-    const expanded: Array<{ text: string; keyword?: CardKeyword; boosted?: boolean }> = [];
+    const expanded: Array<{
+      text: string;
+      keyword?: CardKeyword;
+      isEvolveRule?: boolean;
+      boosted?: boolean;
+    }> = [];
     for (const part of baseParts) {
-      if (part.keyword) {
-        expanded.push({ text: part.text, keyword: part.keyword });
+      if (part.keyword || part.isEvolveRule) {
+        expanded.push({
+          text: part.text,
+          keyword: part.keyword,
+          isEvolveRule: part.isEvolveRule,
+        });
         totalLen += part.text.length;
         continue;
       }
@@ -214,7 +249,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
       isSpellBoosted: anyBoosted,
       renderedTextLength: totalLen,
     };
-  }, [card.kind, card.text, card.keywords, spellDamageBonus]);
+  }, [card.evolvesFromName, card.kind, card.text, card.keywords, spellDamageBonus]);
   const uid = useId();
   const frame = card.kind === 'Minion' ? 'minion' : 'spell';
 
@@ -229,6 +264,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
       data-playable={playable ? 'true' : 'false'}
       data-combo-active={comboActive ? 'true' : 'false'}
       data-spell-boosted={isSpellBoosted ? 'true' : 'false'}
+      data-evolve-ready={isEvolveReady ? 'true' : 'false'}
       role="button"
       tabIndex={0}
       aria-label={t('{0} ({1} {2} {3} {4}, {5} Mana)', card.name, isGolden ? t('Golden Shiny') : t('Normal##finish'), t(card.rarity), typeMeta.label, t(card.kind), card.cost)}
@@ -239,6 +275,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         playable ? 'hs-card-playable' : '',
         comboActive ? 'hs-card-combo' : '',
         isSpellBoosted ? 'hs-card-spell-boosted' : '',
+        isEvolveReady ? 'hs-card-evolve-ready' : '',
         selected ? 'scale-105 -translate-y-2 z-30' : '',
         className,
       ]
@@ -254,6 +291,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
       onMouseEnter={() => onMouseEnter?.(card)}
       onMouseLeave={() => {
         setHoveredKeyword(null);
+        setHoveredEvolveRule(false);
         onMouseLeave?.(card);
       }}
     >
@@ -359,11 +397,27 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         <p className="hs-card-text" data-long={renderedTextLength > 62 ? 'true' : 'false'}>
           <span>
             {rules.map((part, i) =>
-              part.keyword ? (
+              part.isEvolveRule ? (
+                <b
+                  key={i}
+                  data-testid="evolve-rule-chip"
+                  className="hs-card-evolve-chip"
+                  onMouseEnter={() => {
+                    setHoveredKeyword(null);
+                    setHoveredEvolveRule(true);
+                  }}
+                  onMouseLeave={() => setHoveredEvolveRule(false)}
+                >
+                  {part.text}
+                </b>
+              ) : part.keyword ? (
                 <b
                   key={i}
                   data-testid={`keyword-chip-${part.keyword}`}
-                  onMouseEnter={() => setHoveredKeyword(part.keyword ?? null)}
+                  onMouseEnter={() => {
+                    setHoveredEvolveRule(false);
+                    setHoveredKeyword(part.keyword ?? null);
+                  }}
                   onMouseLeave={() => setHoveredKeyword(null)}
                 >
                   {part.text}
@@ -382,6 +436,22 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
             )}
           </span>
         </p>
+
+        {isEvolveReady && (
+          <span
+            data-testid="card-evolve-pill"
+            className="hs-card-evolve-pill"
+            onMouseEnter={() => {
+              setHoveredKeyword(null);
+              setHoveredEvolveRule(true);
+            }}
+            onMouseLeave={() => setHoveredEvolveRule(false)}
+          >
+            <GameIcon name="power" className="h-3.5 w-3.5 text-[#a8ffcf]" />
+            <span>{t('Evolve')}</span>
+            <b>{evolveReadyCost}</b>
+          </span>
+        )}
 
         <span
           data-testid={`type-badge-${card.pokemonType}`}
@@ -421,8 +491,22 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         )}
       </div>
 
-      {/* Hearthstone Parchment Keyword Tooltip */}
-      {!disableKeywordTooltip && hoveredKeyword && (
+      {/* Hearthstone Parchment Keyword / Evolution Tooltip */}
+      {!disableKeywordTooltip && hoveredEvolveRule && card.evolvesFromName && (
+        <div
+          role="tooltip"
+          data-testid="evolve-rule-tooltip"
+          className="pk-paper pointer-events-none absolute left-full top-0 z-50 ml-4 w-56 p-3 text-left"
+        >
+          <p className="font-[family-name:var(--pk-display)] text-[16px] text-[#14552b]">
+            {t('Evolve onto {0}', card.evolvesFromName)}
+          </p>
+          <p className="mt-1 text-[13.5px] font-semibold leading-snug">
+            {t('Pay only the mana difference. Gains +1/+1, heals to full, unfreezes, keeps buffs, and can attack again. Can also be played normally for full mana.')}
+          </p>
+        </div>
+      )}
+      {!disableKeywordTooltip && !hoveredEvolveRule && hoveredKeyword && (
         <div
           role="tooltip"
           data-testid={`keyword-tooltip-${hoveredKeyword}`}

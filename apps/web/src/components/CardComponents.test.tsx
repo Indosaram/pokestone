@@ -463,3 +463,74 @@ describe('Spell Damage UI — CardView boosted text & MinionToken arcane aura', 
     expect(screen.queryByTestId('spell-damage-mark')).toBeNull();
   });
 });
+
+describe('Evolution UI — CardView rule tooltip, ready pill, and MinionToken live preview', () => {
+  it('highlights the evolution clause with a parchment rule tooltip and shows the evolve-ready pill', () => {
+    const charmeleon = makeCard({
+      cardId: 'fire_02',
+      name: 'Charmeleon',
+      dexId: 5,
+      cost: 3,
+      attack: 4,
+      health: 4,
+      keywords: ['Rush'],
+      evolvesFromName: 'Charmander',
+      text: 'Evolves from Charmander. Rush.',
+    });
+
+    render(<CardView card={charmeleon} playable evolveReadyCost={2} />);
+
+    const cardEl = screen.getByTestId('card-view-fire_02');
+    expect(cardEl.getAttribute('data-evolve-ready')).toBe('true');
+    const pill = screen.getByTestId('card-evolve-pill');
+    expect(pill.textContent).toContain('2');
+
+    const evolveChip = screen.getByTestId('evolve-rule-chip');
+    fireEvent.mouseEnter(evolveChip);
+    const tooltip = screen.getByTestId('evolve-rule-tooltip');
+    expect(tooltip.textContent).toContain('Charmander');
+    expect(tooltip.textContent).toContain('+1/+1');
+  });
+
+  it('renders MinionToken live evolution preview when targeted and forwards click event', () => {
+    const onParentClick = vi.fn();
+    const onTokenClick = vi.fn((_m, e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation());
+
+    render(
+      <div onClick={onParentClick}>
+        <MinionToken
+          minion={makeMinion({ entityId: '201', name: 'Charmander', attack: 2, health: 1, maxHealth: 2 })}
+          highlighted
+          targeted
+          evolveCost={2}
+          evolvePreview={{
+            cost: 2,
+            savedMana: 1,
+            targetName: 'Charmeleon',
+            resultingAttack: 5,
+            resultingHealth: 5,
+            bonusAttack: 1,
+            bonusHealth: 1,
+            healsDamage: true,
+            unfreezes: true,
+            refreshesAttack: true,
+            grantsRushAndDraw: false,
+          }}
+          onClick={onTokenClick}
+        />
+      </div>,
+    );
+
+    const preview = screen.getByTestId('evolve-preview-badge');
+    expect(preview.textContent).toContain('Charmeleon (5/5)');
+    expect(preview.textContent).toContain('-1 Mana');
+    expect(preview.textContent).toContain('+1/+1');
+    expect(preview.textContent).toContain('Full Heal');
+    expect(preview.textContent).toContain('Unfreeze');
+    expect(preview.textContent).toContain('Attack Again');
+
+    fireEvent.click(screen.getByTestId('minion-token-201'));
+    expect(onTokenClick).toHaveBeenCalledTimes(1);
+    expect(onParentClick).not.toHaveBeenCalled();
+  });
+});
