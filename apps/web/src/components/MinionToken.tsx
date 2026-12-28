@@ -265,11 +265,22 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
             }
           }}
         />
-        {isGolden && <div className="hs-golden-sheen" />}
+        {isGolden && (
+          <>
+            <div className="hs-golden-sheen" />
+            <div className="hs-golden-prism" />
+          </>
+        )}
         {hasStealth && <div className="hs-token-mist" />}
         {hasFrozen && <div data-testid="frozen-overlay" className="hs-token-frost" />}
       </div>
       <img src="/ui/token.webp" alt="" draggable={false} className="hs-token-frame" data-golden={isGolden ? 'true' : 'false'} />
+
+      {isGolden && !minion.isWild && (
+        <span data-testid="minion-golden-crest" title={t('Shiny')} className="hs-token-golden-crest">
+          <GameIcon name="star" className="h-3 w-3" />
+        </span>
+      )}
 
       {/* Golden Divine Shield Dome */}
       {hasDivineShield && (

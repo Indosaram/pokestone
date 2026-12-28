@@ -360,7 +360,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
       matchAudio.playUiError();
       return;
     }
-    const preferGolden = goldenOnly || owned.normal <= 0;
+    const preferGolden = goldenOnly || owned.golden > 0;
     const primaryFinish: ApiCardFinish = preferGolden ? 'golden' : 'normal';
     const fallbackFinish: ApiCardFinish = preferGolden ? 'normal' : 'golden';
 
@@ -624,8 +624,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
                 const owned = ownedMap.get(card.cardId) ?? { normal: 0, golden: 0 };
                 const isOwned = owned.normal + owned.golden > 0;
                 const inDeck = deckCountMap.get(card.cardId) ?? { normal: 0, golden: 0 };
-                const previewFinish: ApiCardFinish =
-                  owned.golden > 0 && (goldenOnly || owned.normal === 0) ? 'golden' : 'normal';
+                const previewFinish: ApiCardFinish = owned.golden > 0 ? 'golden' : 'normal';
 
                 return (
                   <div

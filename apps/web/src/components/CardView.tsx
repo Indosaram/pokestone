@@ -236,12 +236,30 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
           }
         />
 
+        {isGolden && card.kind !== 'Minion' && (
+          <div
+            data-testid="golden-spell-aura"
+            className="hs-card-move-golden-aura"
+            aria-hidden="true"
+          />
+        )}
+
         <img
           src={`/ui/cards/${frame}-${isGolden ? 'golden' : card.heroClass}.webp`}
           alt=""
           draggable={false}
           className="hs-card-frame"
         />
+
+        {isGolden && (
+          <div data-testid="golden-holo-layer" className="hs-card-foil" aria-hidden="true">
+            <div className="hs-golden-sheen" />
+            <div className="hs-golden-prism" />
+            <span className="hs-golden-glint hs-golden-glint--tl" />
+            <span className="hs-golden-glint hs-golden-glint--tr" />
+            <span className="hs-golden-glint hs-golden-glint--br" />
+          </div>
+        )}
 
         {isLegendary && (
           <img
@@ -264,7 +282,7 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
           <g data-testid="rarity-gem" data-rarity={card.rarity} transform="translate(100 191)">
             <title>{t('{0} rarity', t(card.rarity))}</title>
             <ellipse rx="12" ry="8.500" fill="#1b0d04" />
-            <ellipse rx="10" ry="6.800" fill="#d9a748" />
+            <ellipse rx="10" ry="6.800" fill={isGolden ? '#ffe07a' : '#d9a748'} />
             <ellipse rx="7.200" ry="4.800" fill={rarityStyle.core} />
             <path d="M-7 0 A7.200 4.800 0 0 1 7 0 Z" fill={rarityStyle.highlight} opacity="0.75" />
             <path d="M-5 3 A7 4.600 0 0 0 5 3 Z" fill={rarityStyle.shadow} opacity="0.7" />
@@ -300,14 +318,9 @@ export const CardView: React.NamedExoticComponent<CardViewProps> = React.memo(({
         </span>
 
         {isGolden && (
-          <>
-            <div data-testid="golden-holo-layer" className="hs-card-foil" aria-hidden="true">
-              <div className="hs-golden-sheen" />
-            </div>
-            <span data-testid="shiny-badge" title={t('Shiny')} className="hs-card-shiny">
-              <GameIcon name="star" className="h-4 w-4" />
-            </span>
-          </>
+          <span data-testid="shiny-badge" title={t('Shiny')} className="hs-card-shiny">
+            <GameIcon name="star" className="h-3.5 w-3.5" />
+          </span>
         )}
 
         {/* Mana, attack and health */}

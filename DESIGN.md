@@ -60,7 +60,7 @@ Materials are defined once in `apps/web/src/theme.css` and drawn with the painte
 - `.pk-roster`: nine trainers, five over four, tall enough to keep every face whole.
 - `.pk-climb`: the Battle Tower floors, stacked as a tower on wide screens.
 - `CardRowList`: read-only deck list in plain text: cost, name, copies; `detailed` adds stats and rules text where the player picks between cards.
-- `CardView`, `MinionToken`, `HeroMedallion`: game pieces, the same art and frame everywhere.
+- `CardView`, `MinionToken`, `HeroMedallion`: game pieces, the same art and frame everywhere. Golden cards use forged 24K gold frames (`minion-golden.webp`, `spell-golden.webp`), dual-layer holographic/prismatic foil sheen, animated spell energy aura, and a gold star crest, settling into a static specular luster under `prefers-reduced-motion`.
 
 Layout: full-viewport cover (`.pk-hall`, `100dvh`, fixed header + scrolling `.pk-stage` body + fixed footer); the bottom bar is fixed in flow; only lists inside a place scroll. Each onboarding step centers a single bounded focal group inside `.pk-stage`. On a phone the main action of a screen comes before supporting lists, a room or queue wait moves to the top, and controls are at least 40px tall. On a phone held sideways the bar shrinks and a whole pack opening fits above it.
 

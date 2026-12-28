@@ -481,9 +481,11 @@ describe('ShopPage & DeckBuilderPage', () => {
       expect(screen.getByTestId('collection-card-fire_01')).toBeTruthy();
     });
 
-    // Owned card displays Normal & Golden counts
+    // Owned card displays Normal & Golden counts and showcases Golden finish when owned
     expect(screen.getByTestId('owned-normal-fire_01').textContent).toContain('1');
     expect(screen.getByTestId('owned-golden-fire_01').textContent).toContain('1');
+    expect(screen.getByTestId('card-view-fire_01').getAttribute('data-finish')).toBe('golden');
+    expect(screen.getByTestId('card-view-fire_02').getAttribute('data-finish')).toBe('normal');
 
     // Unowned card (fire_03) is dimmed and strictly non-addable
     const unownedCard = screen.getByTestId('collection-card-fire_03');

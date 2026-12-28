@@ -88,7 +88,41 @@ describe('CardView — Normal vs Golden (Shiny), Rarity Gems & Hearthstone Anato
     expect(normalArt.src).toContain(assets.officialArtworkRegular);
     expect(goldenArt.src).toContain(assets.showdownGifShiny);
     expect(screen.getAllByTestId('golden-holo-layer')).toHaveLength(1);
+    expect(screen.getByTestId('golden-holo-layer').querySelector('.hs-golden-prism')).toBeTruthy();
     expect(screen.getByTestId('shiny-badge')).toBeTruthy();
+  });
+
+  it('renders dedicated golden spell frame and animated energy aura for Golden Spells', () => {
+    const normalSpell = makeCard({
+      cardId: 'fire_flamethrower_normal',
+      name: 'Flamethrower',
+      kind: 'Spell',
+      rarity: 'Rare',
+      finish: 'normal',
+      cost: 4,
+      attack: undefined,
+      health: undefined,
+      keywords: [],
+      text: 'Deal 4 Fire damage.',
+    });
+    const goldenSpell = {
+      ...normalSpell,
+      cardId: 'fire_flamethrower_golden',
+      finish: 'golden' as const,
+    };
+
+    const { container } = render(
+      <div>
+        <CardView card={normalSpell} />
+        <CardView card={goldenSpell} />
+      </div>,
+    );
+
+    const goldenCardEl = screen.getByTestId('card-view-fire_flamethrower_golden');
+    const frameImg = goldenCardEl.querySelector('.hs-card-frame') as HTMLImageElement | null;
+    expect(frameImg?.getAttribute('src')).toBe('/ui/cards/spell-golden.webp');
+    expect(screen.getAllByTestId('golden-spell-aura')).toHaveLength(1);
+    expect(container.querySelectorAll('.hs-golden-prism')).toHaveLength(1);
   });
 
   it('renders all 4 rarity gems (Common, Rare, Epic, Legendary) and Legendary dragon crown', () => {
