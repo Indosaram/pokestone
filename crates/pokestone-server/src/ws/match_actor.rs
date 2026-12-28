@@ -20,7 +20,8 @@ use crate::anticheat::{
 use crate::arena::settle_arena_battle_with_cap;
 use crate::db::Db;
 use crate::decks::ValidatedDeck;
-use crate::economy::{settle_match_rewards_idempotent_with_policy, MatchMode};
+use crate::economy::{settle_match_rewards_idempotent_with_context, MatchMode};
+use crate::quests::sync_post_match_milestones;
 use crate::gacha::hero_class_to_starter_slug;
 use crate::league::{settle_league_match, LeagueDifficulty};
 use crate::ranked::settle_ranked_match_with_verdict;
@@ -1229,7 +1230,7 @@ async fn finish_match_and_settle(
         .unwrap_or_default();
 
     let settlements = if let Some(p1_id) = p1_account_id {
-        settle_match_rewards_idempotent_with_policy(
+        settle_match_rewards_idempotent_with_context(
             db,
             match_id,
             mode,
@@ -1241,6 +1242,8 @@ async fn finish_match_and_settle(
             duration_secs,
             p1_stats,
             p2_stats,
+            Some(seats[0].hero_class()),
+            Some(seats[1].hero_class()),
             p1_actions,
             p2_actions,
             anticheat,
@@ -1394,6 +1397,20 @@ async fn finish_match_and_settle(
                 r.new_gold_balance += bonus_g;
                 r.dust_earned += bonus_d;
                 r.new_dust_balance += bonus_d;
+                if r.eligible {
+                    if let Ok(milestones) = sync_post_match_milestones(
+                        db,
+                        human.account_id,
+                        r.newly_completed_weekly.clone(),
+                    )
+                    .await
+                    {
+                        r.newly_completed_weekly = milestones.newly_completed_weekly;
+                        r.newly_completed_story = milestones.newly_completed_story;
+                        r.newly_unlocked_achievements = milestones.newly_unlocked_achievements;
+                        r.claimable_quests_count = milestones.claimable_quests_count;
+                    }
+                }
             }
             let meta_outcome = meta_outcomes.remove(&human.account_id);
             let _ = send_ws(

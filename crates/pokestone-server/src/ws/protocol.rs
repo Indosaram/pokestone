@@ -7,6 +7,7 @@ use crate::arena::ArenaPostMatchOutcome;
 use crate::auth::AccountSummary;
 use crate::economy::{MatchMode, MatchRewardSettlement, QuestSummary};
 use crate::league::{LeagueDifficulty, LeaguePostMatchOutcome};
+use crate::quests::{AchievementSummary, StoryStepSummary, WeeklyQuestItem};
 use crate::ranked::RankedPostMatchOutcome;
 use crate::tower::TowerPostMatchOutcome;
 use crate::ws::redaction::RedactedGameState;
@@ -77,6 +78,14 @@ pub struct MatchEndReward {
     #[serde(default)]
     pub new_dust_balance: i64,
     pub quest_updates: Vec<QuestSummary>,
+    #[serde(default)]
+    pub newly_completed_weekly: Vec<WeeklyQuestItem>,
+    #[serde(default)]
+    pub newly_completed_story: Vec<StoryStepSummary>,
+    #[serde(default)]
+    pub newly_unlocked_achievements: Vec<AchievementSummary>,
+    #[serde(default)]
+    pub claimable_quests_count: i64,
 }
 
 impl From<&MatchRewardSettlement> for MatchEndReward {
@@ -93,6 +102,10 @@ impl From<&MatchRewardSettlement> for MatchEndReward {
             dust_earned: s.total_dust_awarded,
             new_dust_balance: s.new_dust_balance,
             quest_updates: s.quest_updates.clone(),
+            newly_completed_weekly: s.newly_completed_weekly.clone(),
+            newly_completed_story: s.newly_completed_story.clone(),
+            newly_unlocked_achievements: s.newly_unlocked_achievements.clone(),
+            claimable_quests_count: s.claimable_quests_count,
         }
     }
 }

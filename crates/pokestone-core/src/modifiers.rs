@@ -97,6 +97,22 @@ pub struct MatchBattleStats {
     pub minions_played: u32,
     #[serde(default)]
     pub damage_dealt_to_hero: i32,
+    #[serde(default)]
+    pub super_effective_hits: u32,
+    #[serde(default)]
+    pub type_guards_used: u32,
+    #[serde(default)]
+    pub secrets_triggered: u32,
+    #[serde(default)]
+    pub weapons_equipped: u32,
+    #[serde(default)]
+    pub healing_done: i32,
+    #[serde(default)]
+    pub armor_gained: u32,
+    #[serde(default)]
+    pub hero_powers_used: u32,
+    #[serde(default)]
+    pub minions_destroyed: u32,
 }
 
 /// Helpers for summing passive modifiers from a slice of `PassiveEffect`.

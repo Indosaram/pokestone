@@ -1249,6 +1249,12 @@ impl GameEngine {
                     keywords: def.keywords.clone(),
                 };
                 self.state.player_mut(player).hero.weapon = Some(weapon);
+                self.state.player_mut(player).battle_stats.weapons_equipped = self
+                    .state
+                    .player(player)
+                    .battle_stats
+                    .weapons_equipped
+                    .saturating_add(1);
                 self.state.event_queue.push(GameEvent::WeaponEquipped {
                     player,
                     entity_id: played_card.entity_id,
@@ -1439,6 +1445,12 @@ impl GameEngine {
         }
 
         let charges_remaining = consume_type_burst_charge(&mut self.state, player)?;
+        self.state.player_mut(player).battle_stats.type_guards_used = self
+            .state
+            .player(player)
+            .battle_stats
+            .type_guards_used
+            .saturating_add(1);
         if let Some(m) = self
             .state
             .player_mut(player)
@@ -1717,6 +1729,12 @@ impl GameEngine {
             None
         };
 
+        self.state.player_mut(player).battle_stats.hero_powers_used = self
+            .state
+            .player(player)
+            .battle_stats
+            .hero_powers_used
+            .saturating_add(1);
         self.state.event_queue.push(GameEvent::HeroPowerUsed {
             player,
             target,
@@ -1742,7 +1760,9 @@ impl GameEngine {
                 );
             }
             HeroClass::SteelRock => {
-                self.state.player_mut(player).hero.armor += 2;
+                let p = self.state.player_mut(player);
+                p.hero.armor += 2;
+                p.battle_stats.armor_gained = p.battle_stats.armor_gained.saturating_add(2);
             }
             HeroClass::Fire => {
                 let opp = player.opponent();
@@ -1784,6 +1804,12 @@ impl GameEngine {
                     keywords: Vec::new(),
                 };
                 self.state.player_mut(player).hero.weapon = Some(weapon);
+                self.state.player_mut(player).battle_stats.weapons_equipped = self
+                    .state
+                    .player(player)
+                    .battle_stats
+                    .weapons_equipped
+                    .saturating_add(1);
                 self.state.event_queue.push(GameEvent::WeaponEquipped {
                     player,
                     entity_id,
@@ -1812,9 +1838,10 @@ impl GameEngine {
                 self.draw_card(player);
             }
             HeroClass::Grass => {
-                let hero = &mut self.state.player_mut(player).hero;
-                hero.armor += 1;
-                hero.temp_attack += 1;
+                let p = self.state.player_mut(player);
+                p.hero.armor += 1;
+                p.hero.temp_attack += 1;
+                p.battle_stats.armor_gained = p.battle_stats.armor_gained.saturating_add(1);
             }
         }
 
@@ -2001,8 +2028,11 @@ impl GameEngine {
             // 3. Sort strictly by play-order timestamp (`summon_seq`).
             wave_dead.sort_by_key(|d| d.summon_seq);
 
-            // 4. Emit MinionDied events in play-order.
+            // 4. Emit MinionDied events in play-order and credit opponent's destroyed counter.
             for dead in &wave_dead {
+                let killer = dead.owner.opponent();
+                let stats = &mut self.state.player_mut(killer).battle_stats;
+                stats.minions_destroyed = stats.minions_destroyed.saturating_add(1);
                 self.state.event_queue.push(GameEvent::MinionDied {
                     owner: dead.owner,
                     entity_id: dead.entity_id,
@@ -2831,7 +2861,9 @@ impl GameEngine {
                 }
             }
             CardEffect::GainArmor { amount } => {
-                self.state.player_mut(player).hero.armor += *amount;
+                let p = self.state.player_mut(player);
+                p.hero.armor += *amount;
+                p.battle_stats.armor_gained = p.battle_stats.armor_gained.saturating_add(*amount);
             }
             CardEffect::DrawCards { count, self_damage } => {
                 if *self_damage > 0 {
@@ -3107,6 +3139,12 @@ impl GameEngine {
                     durability: *durability,
                     keywords: def.keywords.clone(),
                 });
+                self.state.player_mut(player).battle_stats.weapons_equipped = self
+                    .state
+                    .player(player)
+                    .battle_stats
+                    .weapons_equipped
+                    .saturating_add(1);
                 self.state.event_queue.push(GameEvent::WeaponEquipped {
                     player,
                     entity_id: eid,
@@ -3132,6 +3170,12 @@ impl GameEngine {
                         durability: *fallback_durability,
                         keywords: Vec::new(),
                     });
+                    self.state.player_mut(player).battle_stats.weapons_equipped = self
+                        .state
+                        .player(player)
+                        .battle_stats
+                        .weapons_equipped
+                        .saturating_add(1);
                     self.state.event_queue.push(GameEvent::WeaponEquipped {
                         player,
                         entity_id: eid,
@@ -3893,6 +3937,12 @@ impl GameEngine {
             .player_mut(owner)
             .secrets
             .retain(|s| s.entity_id != secret.entity_id);
+        self.state.player_mut(owner).battle_stats.secrets_triggered = self
+            .state
+            .player(owner)
+            .battle_stats
+            .secrets_triggered
+            .saturating_add(1);
         self.state.event_queue.push(GameEvent::SecretTriggered {
             owner,
             entity_id: secret.entity_id,

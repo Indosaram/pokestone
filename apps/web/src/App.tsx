@@ -16,6 +16,7 @@ import { LeaderboardPage } from './pages/LeaderboardPage';
 import { LobbyPage } from './pages/LobbyPage';
 import { MatchPage } from './pages/MatchPage';
 import { MockupPage } from './pages/MockupPage';
+import { QuestHubPage, type QuestSubTab } from './pages/QuestHubPage';
 import { ShopPage } from './pages/ShopPage';
 import {
   dismissUnackedKeyWarning,
@@ -43,15 +44,29 @@ const TITLE_LABELS: Record<string, string> = {
   master_ball_ace: 'Master Ball Ace',
   pokedex_professor: 'Pokédex Professor',
   arena_architect: 'Arena Architect',
+  journey_master: 'Journey Master',
+  battle_veteran: 'Battle Veteran',
+  master_esper: 'Esper Master',
+  master_steel_rock: 'Steel-Rock Master',
+  master_fire: 'Fire Master',
+  master_electric: 'Electric Master',
+  master_fairy: 'Fairy Master',
+  master_dark_poison: 'Dark-Poison Master',
+  master_water: 'Water Master',
+  master_ghost: 'Ghost Master',
+  master_grass: 'Grass Master',
 };
 
-type TavernTab = 'hall' | 'shop' | 'decks' | 'ranks';
+type TavernTab = 'hall' | 'quests' | 'shop' | 'decks' | 'ranks';
+type LobbyModeKey = 'room' | 'league' | 'tower' | 'arena' | 'ranked' | 'quick' | 'ai';
 
 export default function App() {
   const auth = useAuthStore();
   const matchState = useMatchClient(matchClient);
   const [activeTab, setActiveTab] = useState<TavernTab>('hall');
   const [ranksInitialTab, setRanksInitialTab] = useState<'pvp' | 'cosmetics'>('pvp');
+  const [questInitialTab, setQuestInitialTab] = useState<QuestSubTab>('daily');
+  const [lobbyInitialMode, setLobbyInitialMode] = useState<LobbyModeKey | undefined>(undefined);
   const [isOpeningPack, setIsOpeningPack] = useState(false);
   const [isTowerMode, setIsTowerMode] = useState(false);
   const [legalDecks, setLegalDecks] = useState<DeckResponse[]>([]);
@@ -263,14 +278,38 @@ export default function App() {
       <MatchPage
         match={matchState.activeMatch}
         onReturnToLobby={() => setActiveTab('hall')}
+        onOpenQuests={(subTab) => {
+          if (subTab) setQuestInitialTab(subTab);
+          setActiveTab('quests');
+        }}
       />
     );
   }
 
   const account = auth.account;
+  const claimableQuests = account.claimable_quests_count ?? 0;
+
+  const handleQuestActionRoute = (route: string) => {
+    if (route === 'shop') {
+      setActiveTab('shop');
+      return;
+    }
+    if (route === 'decks') {
+      setActiveTab('decks');
+      return;
+    }
+    if (route.startsWith('hall:')) {
+      const targetMode = route.slice('hall:'.length) as LobbyModeKey;
+      setLobbyInitialMode(targetMode);
+      setActiveTab('hall');
+      return;
+    }
+    setActiveTab('hall');
+  };
 
   const tabs: Array<{ id: TavernTab; label: string }> = [
     { id: 'hall', label: t('Play') },
+    { id: 'quests', label: t('Quests') },
     { id: 'shop', label: t('Shop') },
     { id: 'decks', label: t('Collection') },
     { id: 'ranks', label: t('Ranks') },
@@ -337,6 +376,7 @@ export default function App() {
 
       {activeTab === 'hall' && (
         <LobbyPage
+          initialMode={lobbyInitialMode}
           onNavigateToShop={() => setActiveTab('shop')}
           onNavigateToDeckBuilder={() => setActiveTab('decks')}
           onEnterActiveMatch={() => setActiveTab('hall')}
@@ -346,9 +386,24 @@ export default function App() {
         />
       )}
 
+      {activeTab === 'quests' && (
+        <QuestHubPage
+          initialTab={questInitialTab}
+          onNavigateAction={handleQuestActionRoute}
+          onOpenCosmetics={() => {
+            setRanksInitialTab('cosmetics');
+            setActiveTab('ranks');
+          }}
+        />
+      )}
+
       {activeTab === 'shop' && (
         <ShopPage
           onNavigateToDeckBuilder={() => setActiveTab('decks')}
+          onNavigateToQuests={() => {
+            setQuestInitialTab('daily');
+            setActiveTab('quests');
+          }}
           onPackOpeningChange={setIsOpeningPack}
         />
       )}
@@ -415,6 +470,14 @@ export default function App() {
               className="pk-tab inline-flex items-center gap-1.5"
             >
               {tab.label}
+              {tab.id === 'quests' && claimableQuests > 0 && (
+                <span
+                  data-testid="nav-quest-badge"
+                  className="rounded-full bg-[#c5301f] px-2 text-[14px] text-[#fff6df] shadow-[0_0_0_2px_#1f1005]"
+                >
+                  {claimableQuests}
+                </span>
+              )}
               {tab.id === 'shop' && account.welcome_packs_remaining > 0 && (
                 <span
                   data-testid="nav-welcome-badge"

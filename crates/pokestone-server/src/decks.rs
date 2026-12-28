@@ -144,7 +144,7 @@ pub struct ClaimPokedexMilestoneResponse {
     pub pokedex: PokedexSummary,
 }
 
-const POKEDEX_MILESTONES: &[(&str, usize, i64, i64)] = &[
+pub(crate) const POKEDEX_MILESTONES: &[(&str, usize, i64, i64)] = &[
     ("dex_30", 30, 150, 100),
     ("dex_70", 70, 250, 200),
     ("dex_120", 120, 400, 350),
@@ -433,7 +433,7 @@ const fn hero_class_display_name(class: HeroClass) -> &'static str {
     }
 }
 
-fn load_collection_items<C: DbQuery>(
+pub(crate) fn load_collection_items<C: DbQuery>(
     conn: &C,
     account_id: i64,
 ) -> Result<Vec<CollectionCardItem>, DbError> {
@@ -877,6 +877,7 @@ pub async fn create_deck_handler(
                 db_params![account_id, name, hero_class_slug, cards_json, now],
                 |r| r.get(0),
             )?;
+            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             tx.commit()?;
 
             Ok(Ok(DeckResponse {
@@ -1089,6 +1090,7 @@ pub async fn auto_starter_deck_handler(
                 db_params![account_id, name, hero_class_slug, cards_json, now],
                 |r| r.get(0),
             )?;
+            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             tx.commit()?;
 
             Ok(Ok(DeckResponse {

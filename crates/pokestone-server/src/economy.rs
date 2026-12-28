@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use pokestone_core::MatchBattleStats;
+use pokestone_core::{HeroClass, MatchBattleStats};
 use rand::{rngs::OsRng, Rng};
 use crate::db::{DbQuery, OptionalExt};
 use crate::db_params;
@@ -25,7 +25,13 @@ use crate::anticheat::{add_daily_usage, load_daily_usage, AntiCheatConfig};
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::{Db, DbError};
 use crate::gacha::{
-    list_class_pack_tickets, CLASS_PACK_COST_GOLD, LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD,
+    hero_class_to_starter_slug, list_class_pack_tickets, CLASS_PACK_COST_GOLD,
+    LEGENDARY_PITY_THRESHOLD, PACK_COST_GOLD,
+};
+use crate::quests::{
+    challenge_quest_delta, challenge_quest_description, generate_challenge_params,
+    record_match_career_and_quests_in_tx, AchievementSummary, ChallengeQuestDef, StoryStepSummary,
+    WeeklyQuestItem, ACTIVE_CHALLENGE_QUEST_SLOTS, CHALLENGE_QUEST_POOL,
 };
 use crate::tower::today_daily_key;
 use crate::AppState;
@@ -110,6 +116,14 @@ pub struct MatchRewardSettlement {
     pub completed_quests: Vec<QuestSummary>,
     #[serde(default)]
     pub quest_updates: Vec<QuestSummary>,
+    #[serde(default)]
+    pub newly_completed_weekly: Vec<WeeklyQuestItem>,
+    #[serde(default)]
+    pub newly_completed_story: Vec<StoryStepSummary>,
+    #[serde(default)]
+    pub newly_unlocked_achievements: Vec<AchievementSummary>,
+    #[serde(default)]
+    pub claimable_quests_count: i64,
 }
 
 /// Response payload for `GET /api/economy/status`.
@@ -195,19 +209,6 @@ impl IntoResponse for EconomyError {
     }
 }
 
-/// Pool of 8 varied, infinitely rotating gameplay challenge quests.
-const CHALLENGE_QUEST_POOL: &[(&str, i64, i64, i64)] = &[
-    ("evolve_pokemon", 2, 80, 40),
-    ("use_type_burst", 3, 80, 40),
-    ("cast_spells", 5, 75, 35),
-    ("play_minions", 12, 75, 35),
-    ("deal_hero_damage", 50, 90, 45),
-    ("clear_league_boss", 1, 100, 50),
-    ("tower_win", 2, 100, 50),
-    ("play_ranked", 1, 100, 50),
-];
-const ACTIVE_CHALLENGE_QUEST_SLOTS: usize = 2;
-
 fn unix_now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -259,23 +260,7 @@ pub const fn base_match_dust(mode: MatchMode, won: bool) -> i64 {
     }
 }
 
-fn quest_description(quest_type: &str, target_count: i64) -> String {
-    match quest_type {
-        "play_matches" => format!("Play {target_count} legitimate matches"),
-        "win_matches" => format!("Win {target_count} legitimate matches"),
-        "evolve_pokemon" => format!("Evolve {target_count} Pokemon in matches"),
-        "use_type_burst" => format!("Trigger Type Burst {target_count} times"),
-        "cast_spells" => format!("Cast {target_count} spells in matches"),
-        "play_minions" => format!("Play {target_count} Pokemon minions"),
-        "deal_hero_damage" => format!("Deal {target_count} damage to enemy heroes"),
-        "clear_league_boss" => format!("Defeat {target_count} Pokemon League boss"),
-        "tower_win" => format!("Win {target_count} Battle Tower battles"),
-        "play_ranked" => format!("Complete {target_count} Ranked PvP match"),
-        other => format!("Complete quest: {other} ({target_count})"),
-    }
-}
-
-/// Ensures an account has 2 active unclaimed rotating gameplay challenge quests.
+/// Ensures an account has `ACTIVE_CHALLENGE_QUEST_SLOTS` active unclaimed rotating challenge quests.
 pub fn ensure_challenge_quests<C: DbQuery>(
     conn: &C,
     account_id: i64,
@@ -288,25 +273,66 @@ pub fn ensure_challenge_quests<C: DbQuery>(
     }
     let mut rng = OsRng;
     while active_types.len() < ACTIVE_CHALLENGE_QUEST_SLOTS {
-        let candidates: Vec<&(&str, i64, i64, i64)> = CHALLENGE_QUEST_POOL
+        let candidates: Vec<&ChallengeQuestDef> = CHALLENGE_QUEST_POOL
             .iter()
-            .filter(|(qt, _, _, _)| !active_types.iter().any(|a| a == qt))
+            .filter(|def| !active_types.iter().any(|a| a == def.quest_type))
             .collect();
         let chosen = if !candidates.is_empty() {
             candidates[rng.gen_range(0..candidates.len())]
         } else {
             &CHALLENGE_QUEST_POOL[0]
         };
+        let params_json = generate_challenge_params(chosen.quest_type);
         conn.execute(
             "INSERT INTO challenge_quests (
-                account_id, quest_type, target_count, progress, reward_gold, reward_dust,
+                account_id, quest_type, params_json, target_count, progress, reward_gold, reward_dust,
                 completed, claimed, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, 0, ?4, ?5, 0, 0, ?6, ?6);",
-            db_params![account_id, chosen.0, chosen.1, chosen.2, chosen.3, now],
+             ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 0, 0, ?7, ?7);",
+            db_params![
+                account_id,
+                chosen.quest_type,
+                params_json,
+                chosen.target_count,
+                chosen.reward_gold,
+                chosen.reward_dust,
+                now
+            ],
         )?;
-        active_types.push(chosen.0.to_string());
+        active_types.push(chosen.quest_type.to_string());
     }
     Ok(())
+}
+
+fn list_active_challenge_quests_with_params<C: DbQuery>(
+    conn: &C,
+    account_id: i64,
+) -> Result<Vec<(QuestSummary, String)>, DbError> {
+    conn.query_map(
+        "SELECT id, quest_type, params_json, target_count, progress, reward_gold, reward_dust, completed, claimed
+         FROM challenge_quests
+         WHERE account_id = ?1 AND claimed = 0
+         ORDER BY id ASC;",
+        db_params![account_id],
+        |row| {
+            let quest_type: String = row.get(1)?;
+            let params_json: String = row.get(2)?;
+            let target_count: i64 = row.get(3)?;
+            Ok((
+                QuestSummary {
+                    id: row.get(0)?,
+                    description: challenge_quest_description(&quest_type, target_count, &params_json),
+                    quest_type,
+                    target_count,
+                    progress: row.get(4)?,
+                    reward_gold: row.get(5)?,
+                    reward_dust: row.get(6)?,
+                    completed: row.get::<i64>(7)? != 0,
+                    claimed: row.get::<i64>(8)? != 0,
+                },
+                params_json,
+            ))
+        },
+    )
 }
 
 /// Lists active (unclaimed) gameplay challenge quests for `account_id`.
@@ -314,28 +340,10 @@ pub fn list_active_challenge_quests<C: DbQuery>(
     conn: &C,
     account_id: i64,
 ) -> Result<Vec<QuestSummary>, DbError> {
-    conn.query_map(
-        "SELECT id, quest_type, target_count, progress, reward_gold, reward_dust, completed, claimed
-         FROM challenge_quests
-         WHERE account_id = ?1 AND claimed = 0
-         ORDER BY id ASC;",
-        db_params![account_id],
-        |row| {
-            let quest_type: String = row.get(1)?;
-            let target_count: i64 = row.get(2)?;
-            Ok(QuestSummary {
-                id: row.get(0)?,
-                description: quest_description(&quest_type, target_count),
-                quest_type,
-                target_count,
-                progress: row.get(3)?,
-                reward_gold: row.get(4)?,
-                reward_dust: row.get(5)?,
-                completed: row.get::<i64>(6)? != 0,
-                claimed: row.get::<i64>(7)? != 0,
-            })
-        },
-    )
+    Ok(list_active_challenge_quests_with_params(conn, account_id)?
+        .into_iter()
+        .map(|(q, _)| q)
+        .collect())
 }
 
 /// Ensures an account has active unclaimed daily repeatable quests seeded.
@@ -388,7 +396,7 @@ pub fn list_active_quests<C: DbQuery>(
             let target_count: i64 = row.get(2)?;
             Ok(QuestSummary {
                 id: row.get(0)?,
-                description: quest_description(&quest_type, target_count),
+                description: challenge_quest_description(&quest_type, target_count, "{}"),
                 quest_type,
                 target_count,
                 progress: row.get(3)?,
@@ -413,25 +421,6 @@ fn match_mode_str(mode: MatchMode) -> &'static str {
     }
 }
 
-fn challenge_quest_delta(
-    quest_type: &str,
-    mode: MatchMode,
-    won: bool,
-    stats: MatchBattleStats,
-) -> i64 {
-    match quest_type {
-        "evolve_pokemon" => i64::from(stats.evolutions_performed),
-        "use_type_burst" => i64::from(stats.type_bursts_used),
-        "cast_spells" => i64::from(stats.spells_cast),
-        "play_minions" => i64::from(stats.minions_played),
-        "deal_hero_damage" => i64::from(stats.damage_dealt_to_hero.max(0)),
-        "clear_league_boss" => i64::from(mode == MatchMode::League && won),
-        "tower_win" => i64::from(mode == MatchMode::Tower && won),
-        "play_ranked" => i64::from(mode == MatchMode::Ranked),
-        _ => 0,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn settle_account_in_tx<C: DbQuery>(
     tx: &C,
@@ -441,6 +430,7 @@ fn settle_account_in_tx<C: DbQuery>(
     turns_played: u32,
     duration_secs: u64,
     battle_stats: MatchBattleStats,
+    player_class: Option<HeroClass>,
     meaningful_actions: u32,
     ac: &AntiCheatConfig,
     day_key: &str,
@@ -476,6 +466,10 @@ fn settle_account_in_tx<C: DbQuery>(
             new_dust_balance: dust_balance,
             completed_quests: Vec::new(),
             quest_updates: Vec::new(),
+            newly_completed_weekly: Vec::new(),
+            newly_completed_story: Vec::new(),
+            newly_unlocked_achievements: Vec::new(),
+            claimable_quests_count: 0,
         });
     }
 
@@ -495,7 +489,8 @@ fn settle_account_in_tx<C: DbQuery>(
     };
 
     let active_quests = list_active_quests(tx, account_id)?;
-    let active_challenges = list_active_challenge_quests(tx, account_id)?;
+    let active_challenges = list_active_challenge_quests_with_params(tx, account_id)?;
+    let player_class_slug = player_class.map(hero_class_to_starter_slug);
 
     let mut quest_gold = 0_i64;
     let mut quest_dust = 0_i64;
@@ -554,8 +549,15 @@ fn settle_account_in_tx<C: DbQuery>(
         quest_updates.push(q);
     }
 
-    for mut q in active_challenges {
-        let delta = challenge_quest_delta(&q.quest_type, mode, won, battle_stats);
+    for (mut q, params_json) in active_challenges {
+        let delta = challenge_quest_delta(
+            &q.quest_type,
+            &params_json,
+            mode,
+            won,
+            battle_stats,
+            player_class_slug,
+        );
         if delta == 0 {
             continue;
         }
@@ -596,6 +598,17 @@ fn settle_account_in_tx<C: DbQuery>(
     if completed_any_challenge {
         ensure_challenge_quests(tx, account_id, now)?;
     }
+
+    // Record persistent career stats & advance weekly quests (manual claim).
+    let newly_completed_weekly = record_match_career_and_quests_in_tx(
+        tx,
+        account_id,
+        mode,
+        won,
+        battle_stats,
+        player_class,
+        now,
+    )?;
 
     if match_gold > 0 || match_dust > 0 || completed_daily_count > 0 {
         add_daily_usage(
@@ -641,6 +654,10 @@ fn settle_account_in_tx<C: DbQuery>(
         new_dust_balance,
         completed_quests,
         quest_updates,
+        newly_completed_weekly,
+        newly_completed_story: Vec::new(),
+        newly_unlocked_achievements: Vec::new(),
+        claimable_quests_count: 0,
     })
 }
 
@@ -694,6 +711,7 @@ pub async fn settle_match_reward_with_stats(
             turns_played,
             duration_secs,
             battle_stats,
+            None,
             u32::MAX,
             &ac,
             &day_key,
@@ -787,6 +805,48 @@ pub async fn settle_match_rewards_idempotent_with_policy(
     p2_actions: u32,
     ac: &AntiCheatConfig,
 ) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
+    settle_match_rewards_idempotent_with_context(
+        db,
+        match_id,
+        mode,
+        battlefield,
+        p1_account_id,
+        p2_account_id,
+        winner_account_id,
+        turns_played,
+        duration_secs,
+        p1_stats,
+        p2_stats,
+        None,
+        None,
+        p1_actions,
+        p2_actions,
+        ac,
+    )
+    .await
+}
+
+/// Like [`settle_match_rewards_idempotent_with_policy`], additionally passing each player's
+/// played [`HeroClass`] so class mastery achievements and class-pair quests advance accurately.
+#[allow(clippy::too_many_arguments)]
+pub async fn settle_match_rewards_idempotent_with_context(
+    db: &Db,
+    match_id: &str,
+    mode: MatchMode,
+    battlefield: &str,
+    p1_account_id: i64,
+    p2_account_id: Option<i64>,
+    winner_account_id: Option<i64>,
+    turns_played: u32,
+    duration_secs: u64,
+    p1_stats: MatchBattleStats,
+    p2_stats: MatchBattleStats,
+    p1_class: Option<HeroClass>,
+    p2_class: Option<HeroClass>,
+    p1_actions: u32,
+    p2_actions: u32,
+    ac: &AntiCheatConfig,
+) -> Result<HashMap<i64, MatchRewardSettlement>, DbError> {
     let now = unix_now_secs();
     let day_key = today_daily_key();
     let ac = ac.clone();
@@ -798,6 +858,7 @@ pub async fn settle_match_rewards_idempotent_with_policy(
         p1_account_id,
         winner_account_id == Some(p1_account_id),
         p1_stats,
+        p1_class,
         p1_actions,
     )];
     if let Some(p2_id) = p2_account_id {
@@ -806,6 +867,7 @@ pub async fn settle_match_rewards_idempotent_with_policy(
                 p2_id,
                 winner_account_id == Some(p2_id),
                 p2_stats,
+                p2_class,
                 p2_actions,
             ));
         }
@@ -845,7 +907,7 @@ pub async fn settle_match_rewards_idempotent_with_policy(
 
         let mut results = HashMap::with_capacity(participants.len());
 
-        for (account_id, won, stats, meaningful_actions) in participants {
+        for (account_id, won, stats, player_class, meaningful_actions) in participants {
             let existing_json: Option<String> = tx
                 .query_row(
                     "SELECT settlement_json
@@ -871,6 +933,7 @@ pub async fn settle_match_rewards_idempotent_with_policy(
                 turns_played,
                 duration_secs,
                 stats,
+                player_class,
                 meaningful_actions,
                 &ac,
                 &day_key,
@@ -1007,9 +1070,9 @@ pub async fn reroll_quest_handler(
                 return Ok(Err(EconomyError::QuestNotFound));
             };
             let excluded: Vec<String> = active.iter().map(|q| q.quest_type.clone()).collect();
-            let candidates: Vec<&(&str, i64, i64, i64)> = CHALLENGE_QUEST_POOL
+            let candidates: Vec<&ChallengeQuestDef> = CHALLENGE_QUEST_POOL
                 .iter()
-                .filter(|(qt, _, _, _)| !excluded.iter().any(|e| e == qt))
+                .filter(|def| !excluded.iter().any(|e| e == def.quest_type))
                 .collect();
             let mut rng = OsRng;
             let replacement = if !candidates.is_empty() {
@@ -1017,20 +1080,22 @@ pub async fn reroll_quest_handler(
             } else {
                 CHALLENGE_QUEST_POOL
                     .iter()
-                    .find(|(qt, _, _, _)| *qt != target.quest_type)
+                    .find(|def| def.quest_type != target.quest_type)
                     .unwrap_or(&CHALLENGE_QUEST_POOL[0])
             };
+            let params_json = generate_challenge_params(replacement.quest_type);
 
             tx.execute(
                 "UPDATE challenge_quests
-                 SET quest_type = ?1, target_count = ?2, progress = 0,
-                     reward_gold = ?3, reward_dust = ?4, completed = 0, claimed = 0, updated_at = ?5
-                 WHERE id = ?6 AND account_id = ?7;",
+                 SET quest_type = ?1, params_json = ?2, target_count = ?3, progress = 0,
+                     reward_gold = ?4, reward_dust = ?5, completed = 0, claimed = 0, updated_at = ?6
+                 WHERE id = ?7 AND account_id = ?8;",
                 db_params![
-                    replacement.0,
-                    replacement.1,
-                    replacement.2,
-                    replacement.3,
+                    replacement.quest_type,
+                    params_json,
+                    replacement.target_count,
+                    replacement.reward_gold,
+                    replacement.reward_dust,
                     now,
                     quest_id,
                     account_id

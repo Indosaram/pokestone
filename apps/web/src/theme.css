@@ -520,6 +520,15 @@ body {
   grid-auto-rows: minmax(128px, 320px);
 }
 
+.pk-roster--row {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-auto-rows: 132px;
+}
+
+.pk-roster--row > :nth-child(n) {
+  grid-column: auto;
+}
+
 .pk-status {
   display: flex;
   flex-wrap: wrap;
@@ -919,6 +928,11 @@ body {
     grid-auto-rows: 116px;
     gap: 12px;
     padding: 8px;
+  }
+
+  .pk-roster--row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 116px;
   }
 
   .pk-roster--four {

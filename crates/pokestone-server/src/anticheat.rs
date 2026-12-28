@@ -84,6 +84,8 @@ pub struct AntiCheatConfig {
     pub daily_quest_completions_cap: i64,
     /// Maximum challenge quest rerolls allowed per account per UTC day.
     pub daily_quest_reroll_cap: i64,
+    /// Maximum weekly quest rerolls allowed per account per ISO week.
+    pub weekly_quest_reroll_cap: i64,
     /// Minimum seconds between consecutive challenge quest rerolls.
     pub quest_reroll_cooldown_secs: u64,
     /// Maximum rewarded free Draft Arena runs per account per UTC day.
@@ -121,6 +123,7 @@ impl Default for AntiCheatConfig {
             daily_match_gold_cap: 600,
             daily_quest_completions_cap: 6,
             daily_quest_reroll_cap: 2,
+            weekly_quest_reroll_cap: 2,
             quest_reroll_cooldown_secs: 0,
             daily_arena_reward_cap: 5,
             max_decks_per_account: 27,
@@ -150,6 +153,7 @@ impl AntiCheatConfig {
             daily_match_gold_cap: 600,
             daily_quest_completions_cap: 6,
             daily_quest_reroll_cap: 2,
+            weekly_quest_reroll_cap: 2,
             quest_reroll_cooldown_secs: 30,
             daily_arena_reward_cap: 5,
             max_decks_per_account: 27,

@@ -1035,6 +1035,7 @@ pub async fn open_pack_for_account_with_class(
                 db_params![account_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
+            crate::quests::record_pack_opened_in_tx(&tx, account_id, 1, now)?;
 
             tx.commit()?;
 
@@ -1388,6 +1389,7 @@ pub async fn open_bulk_packs_for_account(
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
             let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
+            crate::quests::record_pack_opened_in_tx(&tx, account_id, count_i64, now)?;
 
             tx.commit()?;
 
@@ -1555,6 +1557,7 @@ pub async fn craft_card_handler(
                 db_params![account_id, card_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            crate::quests::record_card_crafted_in_tx(&tx, account_id, now)?;
             tx.commit()?;
 
             Ok(Ok(CraftCardResponse {

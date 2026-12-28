@@ -33,6 +33,7 @@ import { serverText, t } from '../i18n';
 
 export interface ShopPageProps {
   onNavigateToDeckBuilder?: () => void;
+  onNavigateToQuests?: () => void;
   onPackOpeningChange?: (opening: boolean) => void;
   fetchImpl?: typeof fetch;
   /** Optional override for PackOpener burst duration in tests. */
@@ -52,6 +53,7 @@ interface ActivePackState {
 
 export const ShopPage: React.FC<ShopPageProps> = ({
   onNavigateToDeckBuilder,
+  onNavigateToQuests,
   onPackOpeningChange,
   fetchImpl = fetch,
   burstDurationMs = 1100,
@@ -821,7 +823,22 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           {goldBalance}
 
           <div>
-            <h3 className="font-[family-name:var(--pk-display)] text-[21px]">{t('Quests')}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-[family-name:var(--pk-display)] text-[21px]">{t('Quests')}</h3>
+              {onNavigateToQuests && (
+                <button
+                  type="button"
+                  data-testid="shop-view-all-quests"
+                  onClick={() => {
+                    matchAudio.playUiSelect();
+                    onNavigateToQuests();
+                  }}
+                  className="pk-link text-[14px] font-bold"
+                >
+                  {t('View All Quests')}
+                </button>
+              )}
+            </div>
             {quests.length === 0 ? (
               <p className="text-[17px] font-semibold leading-snug">{t('Play matches to finish quests and earn gold.')}</p>
             ) : (

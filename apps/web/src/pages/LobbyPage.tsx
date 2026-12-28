@@ -50,6 +50,7 @@ import {
 import { t } from '../i18n';
 
 export interface LobbyPageProps {
+  initialMode?: LobbyMode;
   onNavigateToShop: () => void;
   onNavigateToDeckBuilder: () => void;
   onEnterActiveMatch?: () => void;
@@ -76,6 +77,7 @@ function activityLabel(activity: string): string {
 }
 
 export const LobbyPage: React.FC<LobbyPageProps> = ({
+  initialMode,
   onNavigateToShop,
   onNavigateToDeckBuilder,
   onEnterActiveMatch,
@@ -94,7 +96,13 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [deckLoadError, setDeckLoadError] = useState<string | null>(null);
   const [selectedDeckId, setSelectedDeckId] = useState<number | null>(null);
 
-  const [mode, setMode] = useState<LobbyMode>('room');
+  const [mode, setMode] = useState<LobbyMode>(initialMode ?? 'room');
+
+  useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+    }
+  }, [initialMode]);
   const [selectedMutators, setSelectedMutators] = useState<string[]>([]);
   const [joinCode, setJoinCode] = useState('');
   const [aiClass, setAiClass] = useState<string>('auto');

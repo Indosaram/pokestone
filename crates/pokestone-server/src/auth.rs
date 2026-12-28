@@ -293,6 +293,8 @@ pub struct AccountSummary {
     pub equipped_partner_dex_id: u16,
     #[serde(default)]
     pub equipped_partner_shiny: bool,
+    #[serde(default)]
+    pub claimable_quests_count: i64,
     pub created_at: i64,
 }
 
@@ -766,6 +768,7 @@ pub async fn register_handler(
                 equipped_card_back: "classic".to_string(),
                 equipped_partner_dex_id: default_partner_dex,
                 equipped_partner_shiny: false,
+                claimable_quests_count: 0,
                 created_at: now,
             })
         })
@@ -849,6 +852,7 @@ pub async fn login_handler(
                             equipped_card_back: row.get(15)?,
                             equipped_partner_dex_id,
                             equipped_partner_shiny: stored_partner_shiny != 0,
+                            claimable_quests_count: 0,
                             created_at: row.get(9)?,
                         },
                         row.get::<String>(4)?,
@@ -889,22 +893,27 @@ pub async fn login_handler(
     let expires_at = now + state.config.session_ttl_secs as i64;
     let account_id = account.id;
 
-    state
+    let mut account = account;
+    let claimable_count = state
         .db
         .call(move |conn| {
-            conn.execute(
+            let tx = conn.transaction_immediate()?;
+            tx.execute(
                 "DELETE FROM sessions WHERE expires_at <= ?1;",
                 db_params![now],
             )?;
-            conn.execute(
+            tx.execute(
                 "INSERT INTO sessions (token_hash, account_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4);",
                 db_params![session_token_hash, account_id, expires_at, now],
             )?;
-            Ok(())
+            let cnt = crate::quests::count_claimable_quests_in_tx(&tx, account_id, now).unwrap_or(0);
+            tx.commit()?;
+            Ok(cnt)
         })
         .await
         .map_err(|_| AuthError::internal())?;
+    account.claimable_quests_count = claimable_count;
 
     tracing::info!(public_id = %account.public_id, "account login succeeded");
 
@@ -977,6 +986,7 @@ pub async fn authenticate_session_token(
                                 equipped_card_back: row.get(13)?,
                                 equipped_partner_dex_id,
                                 equipped_partner_shiny: stored_partner_shiny != 0,
+                                claimable_quests_count: 0,
                                 created_at: row.get(7)?,
                             },
                             row.get::<i64>(16)?,
@@ -1025,7 +1035,21 @@ pub async fn me_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<AccountSummary>, AuthError> {
-    let account = authenticate_bearer(&state, &headers).await?;
+    let mut account = authenticate_bearer(&state, &headers).await?;
+    let account_id = account.id;
+    let now = unix_now_secs();
+    if let Ok(cnt) = state
+        .db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+            let c = crate::quests::count_claimable_quests_in_tx(&tx, account_id, now)?;
+            tx.commit()?;
+            Ok(c)
+        })
+        .await
+    {
+        account.claimable_quests_count = cnt;
+    }
     Ok(Json(account))
 }
 

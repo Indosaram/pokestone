@@ -32,6 +32,17 @@ const TITLE_LABELS: Record<string, string> = {
   master_ball_ace: 'Master Ball Ace',
   pokedex_professor: 'Pokédex Professor',
   arena_architect: 'Arena Architect',
+  journey_master: 'Journey Master',
+  battle_veteran: 'Battle Veteran',
+  master_esper: 'Esper Master',
+  master_steel_rock: 'Steel-Rock Master',
+  master_fire: 'Fire Master',
+  master_electric: 'Electric Master',
+  master_fairy: 'Fairy Master',
+  master_dark_poison: 'Dark-Poison Master',
+  master_water: 'Water Master',
+  master_ghost: 'Ghost Master',
+  master_grass: 'Grass Master',
 };
 
 function formatTitle(titleId?: string): string | null {

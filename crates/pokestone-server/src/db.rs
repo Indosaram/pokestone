@@ -20,6 +20,7 @@ const MIGRATION_002_META: &str = include_str!("../migrations/002_meta_progressio
 const MIGRATION_003_EXPANSIONS: &str = include_str!("../migrations/003_expansions.sql");
 const MIGRATION_004_PARTNER: &str = include_str!("../migrations/004_partner_pokemon.sql");
 const MIGRATION_005_ANTICHEAT: &str = include_str!("../migrations/005_anticheat.sql");
+const MIGRATION_006_QUESTS: &str = include_str!("../migrations/006_quest_system.sql");
 const MIGRATION_PG_001_INIT: &str = include_str!("../migrations_pg/001_init.sql");
 
 /// Errors produced by the storage layer.
@@ -726,7 +727,8 @@ impl Db {
         client
             .batch_execute(
                 "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_dex_id BIGINT NOT NULL DEFAULT 0;
-                 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_shiny BIGINT NOT NULL DEFAULT 0;",
+                 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS equipped_partner_shiny BIGINT NOT NULL DEFAULT 0;
+                 ALTER TABLE challenge_quests ADD COLUMN IF NOT EXISTS params_json TEXT NOT NULL DEFAULT '{}';",
             )
             .await?;
 
@@ -781,6 +783,25 @@ impl Db {
         if user_version < 5 {
             conn.execute_batch(MIGRATION_005_ANTICHEAT)?;
             conn.execute_batch("PRAGMA user_version = 5;")?;
+        }
+        if user_version < 6 {
+            let has_params_json: bool = conn
+                .prepare("PRAGMA table_info(challenge_quests);")?
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(Result::ok)
+                .any(|col| col == "params_json");
+            if !has_params_json {
+                conn.execute_batch(MIGRATION_006_QUESTS)?;
+            } else {
+                // Apply CREATE TABLE IF NOT EXISTS statements idempotently without duplicate ALTER.
+                let without_alter = MIGRATION_006_QUESTS
+                    .lines()
+                    .filter(|l| !l.trim_start().starts_with("ALTER TABLE challenge_quests"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                conn.execute_batch(&without_alter)?;
+            }
+            conn.execute_batch("PRAGMA user_version = 6;")?;
         }
         // Idempotent guard for local DBs that reached v5 before 004_partner_pokemon was applied.
         let has_partner_post: bool = conn

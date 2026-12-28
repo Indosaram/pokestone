@@ -61,7 +61,7 @@ export type InGameGuideStep = 'packs' | 'deck' | 'practice';
 export interface OnboardingGuideProps {
   account: AccountSummary;
   sessionToken: string | null;
-  activeTab: 'hall' | 'shop' | 'decks' | 'ranks';
+  activeTab: 'hall' | 'quests' | 'shop' | 'decks' | 'ranks';
   legalDecks: readonly DeckResponse[];
   decksLoaded: boolean;
   isMatchConnected: boolean;

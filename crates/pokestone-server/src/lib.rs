@@ -9,6 +9,7 @@ pub mod decks;
 pub mod economy;
 pub mod gacha;
 pub mod league;
+pub mod quests;
 pub mod ranked;
 pub mod tower;
 pub mod ws;
@@ -58,6 +59,9 @@ use crate::gacha::{
     craft_card_handler, open_bulk_packs_handler, open_pack_handler, open_welcome_pack_handler,
 };
 use crate::league::{league_hall_of_fame_handler, league_status_handler};
+use crate::quests::{
+    claim_all_quests_handler, claim_quest_handler, quest_hub_handler, reroll_quest_v2_handler,
+};
 use crate::ranked::{
     claim_season_reward_handler, leaderboard_handler, lobby_presence_handler,
     ranked_status_handler, LeaderboardResponse,
@@ -151,6 +155,10 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .route("/api/gacha/open-welcome", post(open_welcome_pack_handler))
         .route("/api/economy/status", get(economy_status_handler))
         .route("/api/economy/quests/reroll", post(reroll_quest_handler))
+        .route("/api/quests", get(quest_hub_handler))
+        .route("/api/quests/claim", post(claim_quest_handler))
+        .route("/api/quests/claim-all", post(claim_all_quests_handler))
+        .route("/api/quests/reroll", post(reroll_quest_v2_handler))
         .route("/api/collection", get(collection_handler))
         .route("/api/collection/craft", post(craft_card_handler))
         .route("/api/pokedex/claim", post(claim_pokedex_milestone_handler))
@@ -331,6 +339,9 @@ async fn api_rate_limit_middleware(
             || path == "/api/leaderboard"
             || path == "/api/collection/craft"
             || path == "/api/economy/quests/reroll"
+            || path == "/api/quests/claim"
+            || path == "/api/quests/claim-all"
+            || path == "/api/quests/reroll"
             || path == "/api/pokedex/claim"
             || path == "/api/ranked/claim-season");
 

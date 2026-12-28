@@ -143,6 +143,17 @@ const TITLES: &[(&str, &str, &str)] = &[
     ("master_ball_ace", "Master Ball Ace", "Reach Master Ball tier (1800+ RP) in Ranked PvP."),
     ("pokedex_professor", "Pokédex Professor", "Collect 120 unique species in your Pokédex."),
     ("arena_architect", "Arena Architect", "Win 5+ matches in a single Draft Arena run."),
+    ("journey_master", "Journey Master", "Complete Chapter 4 of the Trainer Journey."),
+    ("battle_veteran", "Battle Veteran", "Claim the Battle Veteran achievement (200 wins)."),
+    ("master_esper", "Esper Master", "Claim 50-win Esper Class Mastery achievement."),
+    ("master_steel_rock", "Steel-Rock Master", "Claim 50-win Steel-Rock Class Mastery achievement."),
+    ("master_fire", "Fire Master", "Claim 50-win Fire Class Mastery achievement."),
+    ("master_electric", "Electric Master", "Claim 50-win Electric Class Mastery achievement."),
+    ("master_fairy", "Fairy Master", "Claim 50-win Fairy Class Mastery achievement."),
+    ("master_dark_poison", "Dark-Poison Master", "Claim 50-win Dark-Poison Class Mastery achievement."),
+    ("master_water", "Water Master", "Claim 50-win Water Class Mastery achievement."),
+    ("master_ghost", "Ghost Master", "Claim 50-win Ghost Class Mastery achievement."),
+    ("master_grass", "Grass Master", "Claim 50-win Grass Class Mastery achievement."),
 ];
 
 const CARD_BACKS: &[(&str, &str, &str)] = &[
@@ -151,6 +162,7 @@ const CARD_BACKS: &[(&str, &str, &str)] = &[
     ("tower_prism", "Tower Prism", "Conquer Battle Tower Floor 7."),
     ("master_ball", "Master Ball Crest", "Reach Ultra Ball or Master Ball in Ranked PvP."),
     ("shiny_dex", "Shiny Hunter", "Collect 10 unique Golden (Shiny) cards."),
+    ("type_prism", "Type Prism", "Claim the Type Prism Master achievement (250 Super Effective hits)."),
 ];
 
 fn unix_now_secs() -> i64 {

@@ -474,12 +474,25 @@ pub(crate) fn restore_health_to_target(
         return Ok(0);
     }
 
+    let credit_owner = match source {
+        Some(TargetRef::Hero(pid)) => Some(pid),
+        Some(TargetRef::Minion(eid)) => [PlayerId::P1, PlayerId::P2]
+            .into_iter()
+            .find(|&pid| state.player(pid).board.iter().any(|m| m.entity_id == eid)),
+        None => None,
+    };
+
     match target {
         TargetRef::Hero(pid) => {
             let hero = &mut state.player_mut(pid).hero;
             let missing = (hero.max_hp - hero.hp).max(0);
             let healed = missing.min(amount);
             hero.hp += healed;
+            if healed > 0 {
+                let owner = credit_owner.unwrap_or(pid);
+                let stats = &mut state.player_mut(owner).battle_stats;
+                stats.healing_done = stats.healing_done.saturating_add(healed);
+            }
             state.event_queue.push(GameEvent::HealingApplied {
                 source,
                 target,
@@ -498,6 +511,11 @@ pub(crate) fn restore_health_to_target(
                     let missing = (m.max_health - m.health).max(0);
                     let healed = missing.min(amount);
                     m.health += healed;
+                    if healed > 0 {
+                        let owner = credit_owner.unwrap_or(pid);
+                        let stats = &mut state.player_mut(owner).battle_stats;
+                        stats.healing_done = stats.healing_done.saturating_add(healed);
+                    }
                     state.event_queue.push(GameEvent::HealingApplied {
                         source,
                         target,

@@ -350,3 +350,167 @@ fn permanent_inverse_room_choice_scarf_and_shiny_forge_work() {
     assert_eq!(summoned.max_health, eevee_def.health.unwrap() + 1);
     assert_eq!(engine.state.player(PlayerId::P1).mana, 0);
 }
+
+#[test]
+fn extended_battle_stats_track_super_effective_guard_secret_weapon_heal_armor_hp_and_kills() {
+    let mut engine = GameEngine::new_match_with_modifiers(
+        303,
+        HeroClass::Fire,
+        HeroClass::Grass,
+        simple_deck("fire_01"),
+        simple_deck("grass_01"),
+        all_core_defs(),
+        MatchModifiers::default(),
+    )
+    .expect("init match");
+    engine.submit_mulligan(PlayerId::P1, vec![]).unwrap();
+    engine.submit_mulligan(PlayerId::P2, vec![]).unwrap();
+
+    if engine.state.active_player != PlayerId::P1 {
+        let active = engine.state.active_player;
+        engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    }
+
+    // Seed P1 hand with:
+    // 0: fire_03 (Ember: 1 mana Fire spell, 3 damage)
+    // 1: fire_07 (Fire Spin: 2 mana Secret, triggers on enemy hero attack)
+    // 2: fire_10 (Flame Fang: 3 mana 3/3 Weapon)
+    // 3: fire_01 (Charmander: 1 mana Fire minion)
+    // 4: steel_rock_06 (Harden: 2 mana +5 Armor + draw)
+    let make_card = |e: &mut GameEngine, id: &str, owner: PlayerId| {
+        let def = e.card_def(id).expect("card exists").clone();
+        CardInstance {
+            entity_id: e.state.alloc_entity_id(),
+            card_id: id.to_string(),
+            finish: CardFinish::Normal,
+            cost: def.cost,
+            owner,
+        }
+    };
+    let c_ember = make_card(&mut engine, "fire_03", PlayerId::P1);
+    let c_secret = make_card(&mut engine, "fire_07", PlayerId::P1);
+    let c_weapon = make_card(&mut engine, "fire_10", PlayerId::P1);
+    let c_minion = make_card(&mut engine, "fire_01", PlayerId::P1);
+    let c_harden = make_card(&mut engine, "steel_rock_06", PlayerId::P1);
+    engine.state.player_mut(PlayerId::P1).hand = vec![c_ember, c_secret, c_weapon, c_minion, c_harden];
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+
+    // Place a Grass minion (grass_01: Bulbasaur) on P2's board so Fire spell deals x2 Super Effective & kills it.
+    let bulba_eid = engine.state.alloc_entity_id();
+    let bulba_seq = engine.state.alloc_summon_seq();
+    let bulba_def = engine.card_def("grass_01").unwrap().clone();
+    engine
+        .state
+        .player_mut(PlayerId::P2)
+        .board
+        .push(pokestone_core::MinionInstance {
+            entity_id: bulba_eid,
+            card_id: bulba_def.id.clone(),
+            owner: PlayerId::P2,
+            finish: CardFinish::Normal,
+            pokemon_type: bulba_def.pokemon_type,
+            attack: 2,
+            health: 4,
+            max_health: 4,
+            keywords: vec![],
+            spell_damage: 0,
+            divine_shield: false,
+            stealth: false,
+            frozen: false,
+            silenced: false,
+            summoning_sick: false,
+            attacks_this_turn: 0,
+            type_guard: false,
+            summon_seq: bulba_seq,
+        });
+
+    // 1. Cast Ember with Type Burst onto Grass Bulbasaur -> Super Effective (6 dmg) + kills it!
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P1,
+            hand_index: 0,
+            target: Some(TargetRef::Minion(bulba_eid)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: true,
+        })
+        .expect("cast ember with type burst");
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.super_effective_hits, 1);
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.minions_destroyed, 1);
+
+    // 2. Play Fire Spin secret (now index 0), Flame Fang weapon (now index 0), Charmander (index 0), Harden (index 0).
+    for _ in 0..4 {
+        engine.state.player_mut(PlayerId::P1).mana = 10;
+        engine
+            .apply_action(GameAction::PlayCard {
+                player: PlayerId::P1,
+                hand_index: 0,
+                target: None,
+                position: None,
+                choose_one_index: None,
+                apply_type_effectiveness: false,
+            })
+            .expect("play card");
+    }
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.weapons_equipped, 1);
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.armor_gained, 5);
+
+    // 3. Activate Type Guard on P1's Charmander.
+    let charm_eid = engine.state.player(PlayerId::P1).board[0].entity_id;
+    engine
+        .apply_action(GameAction::ActivateTypeGuard {
+            player: PlayerId::P1,
+            target: TargetRef::Minion(charm_eid),
+        })
+        .expect("activate type guard");
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.type_guards_used, 1);
+
+    // 4. Use P1 Hero Power.
+    engine.state.player_mut(PlayerId::P1).mana = 10;
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: PlayerId::P1,
+            target: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("use p1 hero power");
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.hero_powers_used, 1);
+
+    // 5. End turn -> P2 uses Grass hero power (+1 attack, +1 armor), heals via Fairy spell/effect, and attacks P1 hero triggering Fire Spin!
+    engine.apply_action(GameAction::EndTurn { player: PlayerId::P1 }).unwrap();
+    engine.state.player_mut(PlayerId::P2).mana = 10;
+    engine.state.player_mut(PlayerId::P2).hero.hp = 20;
+    let c_heal = make_card(&mut engine, "fairy_02", PlayerId::P2);
+    engine.state.player_mut(PlayerId::P2).hand.insert(0, c_heal);
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: PlayerId::P2,
+            hand_index: 0,
+            target: Some(TargetRef::Hero(PlayerId::P2)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("cast heal spell");
+    assert!(engine.state.player(PlayerId::P2).battle_stats.healing_done > 0);
+
+    engine
+        .apply_action(GameAction::UseHeroPower {
+            player: PlayerId::P2,
+            target: None,
+            apply_type_effectiveness: false,
+        })
+        .expect("grass hero power");
+    assert_eq!(engine.state.player(PlayerId::P2).battle_stats.hero_powers_used, 1);
+    assert_eq!(engine.state.player(PlayerId::P2).battle_stats.armor_gained, 1);
+
+    engine
+        .apply_action(GameAction::Attack {
+            player: PlayerId::P2,
+            attacker: TargetRef::Hero(PlayerId::P2),
+            defender: TargetRef::Hero(PlayerId::P1),
+            apply_type_effectiveness: false,
+        })
+        .expect("p2 hero attacks p1 hero to trigger secret");
+    assert_eq!(engine.state.player(PlayerId::P1).battle_stats.secrets_triggered, 1);
+}

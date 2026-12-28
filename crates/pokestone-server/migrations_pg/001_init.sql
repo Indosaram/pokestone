@@ -212,6 +212,7 @@ CREATE TABLE IF NOT EXISTS challenge_quests (
     id BIGSERIAL PRIMARY KEY,
     account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     quest_type TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
     target_count BIGINT NOT NULL CHECK (target_count > 0),
     progress BIGINT NOT NULL DEFAULT 0 CHECK (progress >= 0),
     reward_gold BIGINT NOT NULL DEFAULT 80 CHECK (reward_gold >= 0),
@@ -353,3 +354,102 @@ CREATE INDEX IF NOT EXISTS idx_match_audit_p1
 
 CREATE INDEX IF NOT EXISTS idx_match_audit_p2
     ON match_audit(p2_account_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS account_career_stats (
+    account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    matches_played BIGINT NOT NULL DEFAULT 0 CHECK (matches_played >= 0),
+    matches_won BIGINT NOT NULL DEFAULT 0 CHECK (matches_won >= 0),
+    pvp_matches_played BIGINT NOT NULL DEFAULT 0 CHECK (pvp_matches_played >= 0),
+    pvp_matches_won BIGINT NOT NULL DEFAULT 0 CHECK (pvp_matches_won >= 0),
+    ranked_matches_played BIGINT NOT NULL DEFAULT 0 CHECK (ranked_matches_played >= 0),
+    ranked_matches_won BIGINT NOT NULL DEFAULT 0 CHECK (ranked_matches_won >= 0),
+    arena_matches_played BIGINT NOT NULL DEFAULT 0 CHECK (arena_matches_played >= 0),
+    evolutions_total BIGINT NOT NULL DEFAULT 0 CHECK (evolutions_total >= 0),
+    type_bursts_total BIGINT NOT NULL DEFAULT 0 CHECK (type_bursts_total >= 0),
+    super_effective_total BIGINT NOT NULL DEFAULT 0 CHECK (super_effective_total >= 0),
+    type_guards_total BIGINT NOT NULL DEFAULT 0 CHECK (type_guards_total >= 0),
+    spells_cast_total BIGINT NOT NULL DEFAULT 0 CHECK (spells_cast_total >= 0),
+    minions_played_total BIGINT NOT NULL DEFAULT 0 CHECK (minions_played_total >= 0),
+    secrets_triggered_total BIGINT NOT NULL DEFAULT 0 CHECK (secrets_triggered_total >= 0),
+    weapons_equipped_total BIGINT NOT NULL DEFAULT 0 CHECK (weapons_equipped_total >= 0),
+    hero_damage_total BIGINT NOT NULL DEFAULT 0 CHECK (hero_damage_total >= 0),
+    healing_done_total BIGINT NOT NULL DEFAULT 0 CHECK (healing_done_total >= 0),
+    armor_gained_total BIGINT NOT NULL DEFAULT 0 CHECK (armor_gained_total >= 0),
+    hero_powers_used_total BIGINT NOT NULL DEFAULT 0 CHECK (hero_powers_used_total >= 0),
+    minions_destroyed_total BIGINT NOT NULL DEFAULT 0 CHECK (minions_destroyed_total >= 0),
+    packs_opened_total BIGINT NOT NULL DEFAULT 0 CHECK (packs_opened_total >= 0),
+    cards_crafted_total BIGINT NOT NULL DEFAULT 0 CHECK (cards_crafted_total >= 0),
+    decks_created_total BIGINT NOT NULL DEFAULT 0 CHECK (decks_created_total >= 0),
+    class_wins_json TEXT NOT NULL DEFAULT '{}',
+    class_played_json TEXT NOT NULL DEFAULT '{}',
+    backfilled BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS weekly_quests (
+    id BIGSERIAL PRIMARY KEY,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    week_key TEXT NOT NULL,
+    slot_index BIGINT NOT NULL CHECK (slot_index >= 0 AND slot_index < 3),
+    quest_type TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    target_count BIGINT NOT NULL CHECK (target_count > 0),
+    progress BIGINT NOT NULL DEFAULT 0 CHECK (progress >= 0),
+    reward_gold BIGINT NOT NULL DEFAULT 0 CHECK (reward_gold >= 0),
+    reward_dust BIGINT NOT NULL DEFAULT 0 CHECK (reward_dust >= 0),
+    reward_class_pack_class TEXT,
+    completed BIGINT NOT NULL DEFAULT 0,
+    claimed BIGINT NOT NULL DEFAULT 0,
+    claimed_at BIGINT,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    UNIQUE (account_id, week_key, slot_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_weekly_quests_account_week
+    ON weekly_quests(account_id, week_key);
+
+CREATE TABLE IF NOT EXISTS weekly_chest_claims (
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    week_key TEXT NOT NULL,
+    reward_gold BIGINT NOT NULL CHECK (reward_gold >= 0),
+    reward_dust BIGINT NOT NULL CHECK (reward_dust >= 0),
+    reward_class_pack_class TEXT NOT NULL,
+    claimed_at BIGINT NOT NULL,
+    PRIMARY KEY (account_id, week_key)
+);
+
+CREATE TABLE IF NOT EXISTS story_quest_progress (
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    quest_id TEXT NOT NULL,
+    progress BIGINT NOT NULL DEFAULT 0 CHECK (progress >= 0),
+    target_count BIGINT NOT NULL CHECK (target_count > 0),
+    completed BIGINT NOT NULL DEFAULT 0,
+    claimed BIGINT NOT NULL DEFAULT 0,
+    claimed_at BIGINT,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (account_id, quest_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_story_quest_progress_account
+    ON story_quest_progress(account_id, claimed);
+
+CREATE TABLE IF NOT EXISTS achievement_claims (
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    achievement_id TEXT NOT NULL,
+    reward_gold BIGINT NOT NULL DEFAULT 0 CHECK (reward_gold >= 0),
+    reward_dust BIGINT NOT NULL DEFAULT 0 CHECK (reward_dust >= 0),
+    reward_class_pack_class TEXT,
+    reward_cosmetic_id TEXT,
+    claimed_at BIGINT NOT NULL,
+    PRIMARY KEY (account_id, achievement_id)
+);
+
+CREATE TABLE IF NOT EXISTS weekly_economy_usage (
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    week_key TEXT NOT NULL,
+    weekly_rerolls_used BIGINT NOT NULL DEFAULT 0 CHECK (weekly_rerolls_used >= 0),
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, week_key)
+);
+

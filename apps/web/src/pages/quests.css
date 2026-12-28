@@ -1,0 +1,192 @@
+/* Pokestone Adventure Log / Quest Board styles. Follows DESIGN.md four-material system. */
+
+.pk-quest-shell {
+  width: min(1140px, 100%);
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  min-height: 0;
+}
+
+.pk-quest-book {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 18px;
+}
+
+.pk-quest-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: -6px;
+  margin-bottom: 12px;
+}
+
+.pk-quest-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px;
+  overflow-y: auto;
+}
+
+.pk-quest-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(91, 58, 28, 0.34);
+  background: rgba(255, 248, 224, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.pk-quest-card--claimable {
+  border-color: #c88d18;
+  background: rgba(255, 244, 198, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 0 0 2px rgba(242, 193, 78, 0.45);
+}
+
+.pk-quest-card--claimed {
+  opacity: 0.72;
+  background: rgba(226, 204, 158, 0.45);
+}
+
+.pk-quest-card--locked {
+  opacity: 0.56;
+  background: rgba(206, 184, 144, 0.36);
+}
+
+.pk-quest-chest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 2px solid rgba(164, 108, 22, 0.55);
+  background:
+    radial-gradient(ellipse at 18% 50%, rgba(255, 226, 128, 0.38), transparent 65%),
+    rgba(248, 228, 174, 0.72);
+}
+
+.pk-quest-chest--ready {
+  border-color: #c7830c;
+  box-shadow: 0 0 0 2px rgba(242, 193, 78, 0.55), 0 4px 12px rgba(96, 56, 8, 0.25);
+}
+
+.pk-quest-reward-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--pk-display);
+  font-size: 14px;
+  color: #6b3d0a;
+}
+
+.pk-quest-pack-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(47, 143, 232, 0.16);
+  border: 1px solid rgba(47, 143, 232, 0.45);
+  color: #164f8a;
+  font-size: 13px;
+}
+
+.pk-quest-cosmetic-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(154, 62, 180, 0.14);
+  border: 1px solid rgba(132, 54, 158, 0.42);
+  color: #5a1f73;
+  font-size: 13px;
+}
+
+.pk-quest-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #c5301f;
+  color: #fff6df;
+  font-family: var(--pk-display);
+  font-size: 12px;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #1f1005;
+}
+
+.pk-quest-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: #422510;
+  color: #f2c14e;
+  font-family: var(--pk-display);
+  font-size: 13px;
+}
+
+.pk-quest-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #59a838;
+  background: rgba(34, 72, 22, 0.9);
+  color: #ecffdf;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+@media (max-height: 520px) {
+  .pk-quest-shell {
+    padding: 6px 10px 8px;
+    gap: 6px;
+  }
+
+  .pk-quest-book {
+    padding: 0 12px 10px;
+  }
+
+  .pk-quest-page {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-quest-card {
+    transition: none;
+  }
+}

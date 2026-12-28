@@ -214,6 +214,30 @@ async fn postgres_end_to_end_smoke() {
         assert_eq!(st, StatusCode::OK, "quest reroll on Postgres failed: {rr_val}");
     }
 
+    let (st, qhub_val) = json_req(&app, Method::GET, "/api/quests", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK, "GET /api/quests on Postgres failed: {qhub_val}");
+    assert_eq!(qhub_val["weekly_quests"].as_array().map(Vec::len), Some(3));
+    if let Some(wq_id) = qhub_val["weekly_quests"][0]["id"].as_i64() {
+        let (st, wrr_val) = json_req(
+            &app,
+            Method::POST,
+            "/api/quests/reroll",
+            Some(&token),
+            Some(json!({ "category": "weekly", "quest_id": wq_id })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "weekly quest reroll on Postgres failed: {wrr_val}");
+    }
+    let (st, claim_all_val) = json_req(
+        &app,
+        Method::POST,
+        "/api/quests/claim-all",
+        Some(&token),
+        Some(json!({ "category": "all" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "POST /api/quests/claim-all on Postgres failed: {claim_all_val}");
+
     let smoke_match_id = format!("pg_smoke_ac_{account_id}");
     record_post_match_anticheat(
         &db,

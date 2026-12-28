@@ -41,6 +41,8 @@ import { prefersReducedMotion } from '../fx/FxSurface';
 import { matchInputTelemetry } from '../state/inputTelemetry';
 import { hydrateSession, resolveAccountPartner, useAuthStore } from '../state/authStore';
 import { fetchEconomyStatus, getCatalogCard, type QuestSummary } from '../state/collectionApi';
+import { fetchQuestHub } from '../state/questApi';
+import type { QuestSubTab } from './QuestHubPage';
 import {
   canActivateTypeGuard,
   canAttackWith,
@@ -73,6 +75,7 @@ export interface MatchPageProps {
   client?: MatchClient;
   audio?: MatchAudioEngine;
   onReturnToLobby?: () => void;
+  onOpenQuests?: (subTab?: QuestSubTab) => void;
 }
 
 const KNOWN_KEYWORDS = new Set<CardKeyword>([
@@ -970,6 +973,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   client = matchClient,
   audio = matchAudio,
   onReturnToLobby,
+  onOpenQuests,
 }) => {
   const auth = useAuthStore();
   const yourCardBack = live.yourCardBack || auth.account?.equipped_card_back || 'classic';
@@ -2153,14 +2157,38 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     questsLoadedRef.current = true;
     setQuestsLoading(true);
     let cancelled = false;
-    fetchEconomyStatus(token)
-      .then((econ) => {
+    fetchQuestHub(token)
+      .then((hub) => {
         if (cancelled) return;
-        setBaseQuests([...(econ.quests ?? []), ...(econ.challenge_quests ?? [])]);
+        const weeklyAsSummary: QuestSummary[] = hub.weekly_quests
+          .filter((w) => !w.claimed)
+          .map((w) => ({
+            id: 100000 + w.id,
+            quest_type: w.quest_type,
+            description: w.description,
+            target_count: w.target_count,
+            progress: w.progress,
+            reward_gold: w.reward_gold,
+            reward_dust: w.reward_dust,
+            completed: w.completed,
+            claimed: w.claimed,
+          }));
+        setBaseQuests([
+          ...(hub.daily_core ?? []),
+          ...(hub.daily_challenges ?? []),
+          ...weeklyAsSummary,
+        ]);
       })
-      .catch(() => {
-        questsLoadedRef.current = false;
-      })
+      .catch(() =>
+        fetchEconomyStatus(token)
+          .then((econ) => {
+            if (cancelled) return;
+            setBaseQuests([...(econ.quests ?? []), ...(econ.challenge_quests ?? [])]);
+          })
+          .catch(() => {
+            questsLoadedRef.current = false;
+          }),
+      )
       .finally(() => {
         if (!cancelled) setQuestsLoading(false);
       });
@@ -2174,6 +2202,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (baseQuests.length === 0) return [];
     let evolvedCount = 0;
     let burstCount = 0;
+    let superEffectiveCount = 0;
+    let guardCount = 0;
+    let secretsTriggered = 0;
+    let heroPowersUsed = 0;
+    let minionsDestroyed = 0;
+    let weaponsEquipped = 0;
+    let healingDone = 0;
     let spellsCast = 0;
     let minionsPlayed = 0;
     let enemyHeroDamage = 0;
@@ -2183,8 +2218,31 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         const p = ev.MinionEvolved as { player?: PlayerId };
         if (!p.player || p.player === match.yourPlayerId) evolvedCount += 1;
       } else if ('TypeBurstActivated' in ev) {
-        const p = ev.TypeBurstActivated as { player?: PlayerId };
-        if (!p.player || p.player === match.yourPlayerId) burstCount += 1;
+        const p = ev.TypeBurstActivated as { player?: PlayerId; effectiveness?: string };
+        if (!p.player || p.player === match.yourPlayerId) {
+          burstCount += 1;
+          if (p.effectiveness === 'SuperEffective') superEffectiveCount += 1;
+        }
+      } else if ('TypeGuardActivated' in ev) {
+        const p = ev.TypeGuardActivated as { player?: PlayerId };
+        if (!p.player || p.player === match.yourPlayerId) guardCount += 1;
+      } else if ('SecretTriggered' in ev) {
+        const p = ev.SecretTriggered as { owner?: PlayerId };
+        if (p.owner === match.yourPlayerId) secretsTriggered += 1;
+      } else if ('HeroPowerUsed' in ev) {
+        const p = ev.HeroPowerUsed as { player?: PlayerId };
+        if (p.player === match.yourPlayerId) heroPowersUsed += 1;
+      } else if ('MinionDied' in ev) {
+        const p = ev.MinionDied as { owner?: PlayerId };
+        if (p.owner && p.owner !== match.yourPlayerId) minionsDestroyed += 1;
+      } else if ('WeaponEquipped' in ev) {
+        const p = ev.WeaponEquipped as { player?: PlayerId };
+        if (p.player === match.yourPlayerId) weaponsEquipped += 1;
+      } else if ('HealingApplied' in ev) {
+        const p = ev.HealingApplied as { target?: TargetRef; amount?: number };
+        if (p.target && 'Hero' in p.target && p.target.Hero === match.yourPlayerId) {
+          healingDone += Math.max(0, p.amount ?? 0);
+        }
       } else if ('CardPlayed' in ev) {
         const p = ev.CardPlayed as { player?: PlayerId; card_id?: string };
         if (p.player === match.yourPlayerId && p.card_id) {
@@ -2205,18 +2263,46 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       let delta = 0;
       switch (q.quest_type) {
         case 'evolve_pokemon':
+        case 'weekly_evolve':
           delta = evolvedCount;
           break;
         case 'use_type_burst':
           delta = burstCount;
           break;
+        case 'super_effective_hits':
+        case 'weekly_super_effective':
+          delta = superEffectiveCount;
+          break;
+        case 'use_type_guard':
+          delta = guardCount;
+          break;
+        case 'weekly_type_burst_or_guard':
+          delta = burstCount + guardCount;
+          break;
+        case 'trigger_secrets':
+          delta = secretsTriggered;
+          break;
+        case 'use_hero_power':
+          delta = heroPowersUsed;
+          break;
+        case 'destroy_minions':
+          delta = minionsDestroyed;
+          break;
+        case 'equip_weapons':
+          delta = weaponsEquipped;
+          break;
+        case 'restore_or_armor':
+          delta = healingDone;
+          break;
         case 'cast_spells':
+        case 'weekly_cast_spells':
           delta = spellsCast;
           break;
         case 'play_minions':
           delta = minionsPlayed;
           break;
         case 'deal_hero_damage':
+        case 'weekly_hero_damage':
           delta = enemyHeroDamage;
           break;
         default:
@@ -3464,15 +3550,76 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                     ))}
                   </ul>
                 )}
+
+                {((match.ended.reward.newly_completed_weekly?.length ?? 0) > 0 ||
+                  (match.ended.reward.newly_completed_story?.length ?? 0) > 0 ||
+                  (match.ended.reward.newly_unlocked_achievements?.length ?? 0) > 0) && (
+                  <div data-testid="post-match-quest-milestones" className="pk-paper flex flex-col gap-1 px-3 py-2 text-[14px] font-bold">
+                    {match.ended.reward.newly_completed_weekly?.map((wq) => (
+                      <span key={`w-${wq.id}`} className="flex items-center justify-between gap-2 text-[#5e3107]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <GameIcon name="chest" className="h-4 w-4 text-[#8a5108]" />
+                          {t('Weekly Completed')}: {serverText(wq.description)}
+                        </span>
+                        <span className="shrink-0 text-[#2c7018]">+{wq.reward_gold}G</span>
+                      </span>
+                    ))}
+                    {match.ended.reward.newly_completed_story?.map((st) => (
+                      <span key={`s-${st.id}`} className="flex items-center justify-between gap-2 text-[#5e3107]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <GameIcon name="compass" className="h-4 w-4 text-[#8a5108]" />
+                          {t('Journey Completed')}: {t(st.title)}
+                        </span>
+                        <span className="shrink-0 text-[#2c7018]">+{st.reward_gold}G</span>
+                      </span>
+                    ))}
+                    {match.ended.reward.newly_unlocked_achievements?.slice(0, 2).map((ach) => (
+                      <span key={`a-${ach.id}`} className="flex items-center justify-between gap-2 text-[#5e3107]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <GameIcon name="trophy" className="h-4 w-4 text-[#8a5108]" />
+                          {t('Achievement Unlocked')}: {serverText(ach.title)}
+                        </span>
+                        <span className="shrink-0 text-[#2c7018]">+{ach.points} {t('pts')}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
-            <button
-              type="button"
-              data-testid="post-match-return-lobby"
-              onClick={handleReturnToLobby}
-              className="pk-btn min-w-[240px] text-[20px]"
-            >{t('Return to Lobby')}</button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {onOpenQuests &&
+                ((match.ended.reward?.claimable_quests_count ?? 0) > 0 ||
+                  (match.ended.reward?.newly_completed_weekly?.length ?? 0) > 0 ||
+                  (match.ended.reward?.newly_completed_story?.length ?? 0) > 0) && (
+                  <button
+                    type="button"
+                    data-testid="post-match-open-quests"
+                    onClick={() => {
+                      audio.playUiSelect();
+                      client.clearEndedMatch();
+                      void hydrateSession();
+                      const targetTab: QuestSubTab =
+                        (match.ended?.reward?.newly_completed_story?.length ?? 0) > 0
+                          ? 'story'
+                          : (match.ended?.reward?.newly_completed_weekly?.length ?? 0) > 0
+                            ? 'weekly'
+                            : 'achievements';
+                      onOpenQuests(targetTab);
+                    }}
+                    className="pk-btn pk-btn--stone min-w-[200px] text-[18px]"
+                  >
+                    <GameIcon name="scroll" className="h-4 w-4" />
+                    <span>{t('Claim in Quests')}</span>
+                  </button>
+                )}
+              <button
+                type="button"
+                data-testid="post-match-return-lobby"
+                onClick={handleReturnToLobby}
+                className="pk-btn min-w-[240px] text-[20px]"
+              >{t('Return to Lobby')}</button>
+            </div>
           </div>
         )}
       </div>

@@ -3,6 +3,7 @@ import { matchInputTelemetry, type ActionClientMeta, type GestureMeta } from './
 import type { HeroClass, PokemonType } from '../assets/manifest';
 import { getApiBase, syncAccountEconomy, type AccountSummary } from './authStore';
 import type { QuestSummary } from './collectionApi';
+import type { AchievementSummary, StoryStepSummary, WeeklyQuestItem } from './questApi';
 import type { LeagueDifficulty, PendingTowerDraft, RankTierInfo } from './metaApi';
 import { serverText } from '../i18n';
 
@@ -210,6 +211,10 @@ export interface MatchEndReward {
   dust_earned?: number;
   new_dust_balance?: number;
   quest_updates: QuestSummary[];
+  newly_completed_weekly?: WeeklyQuestItem[];
+  newly_completed_story?: StoryStepSummary[];
+  newly_unlocked_achievements?: AchievementSummary[];
+  claimable_quests_count?: number;
 }
 
 export type MatchMetaOutcome =
@@ -1433,6 +1438,9 @@ export class MatchClient {
             gold: msg.reward.new_gold_balance,
             ...(typeof msg.reward.new_dust_balance === 'number'
               ? { dust: msg.reward.new_dust_balance }
+              : {}),
+            ...(typeof msg.reward.claimable_quests_count === 'number'
+              ? { claimable_quests_count: msg.reward.claimable_quests_count }
               : {}),
             ...(msg.meta_outcome?.kind === 'ranked'
               ? { ranked_rp: msg.meta_outcome.new_rp }

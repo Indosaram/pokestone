@@ -9,6 +9,7 @@ Pokestone is a card game on a lounge table in a Pokémon Center. Every screen is
 | Register (4 steps) | Pokémon Center lounge: Welcome → Trainer Select → Nickname → Secret Key | One decision per step |
 | Login | The same lounge, returning-trainer key plaque | Unlock |
 | Play (`hall`) | Mode rail on top, deck tray on the left, launch panel on the right; Tower and Arena take the full width because they bring their own deck | Round Play button |
+| Quests (`quests`) | Adventure Log book with Daily, Weekly, Journey & Achievements tabs | Claim / Claim All |
 | Shop | Packs standing on the counter | Open or buy a pack |
 | Pack opening | Pack and pedestal, then five cards on the table | Flip, tap a card to read it up close, then claim |
 | Collection (`decks`) | An open book with class bookmarks, deck list on the right | Save deck |

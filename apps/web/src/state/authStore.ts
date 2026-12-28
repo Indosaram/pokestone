@@ -42,6 +42,7 @@ export interface AccountSummary {
   equipped_card_back?: string;
   equipped_partner_dex_id?: number;
   equipped_partner_shiny?: boolean;
+  claimable_quests_count?: number;
   created_at: number;
 }
 
@@ -664,6 +665,7 @@ export function syncAccountEconomy(
       | 'equipped_card_back'
       | 'equipped_partner_dex_id'
       | 'equipped_partner_shiny'
+      | 'claimable_quests_count'
     >
   >,
 ): void {

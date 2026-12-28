@@ -394,6 +394,7 @@ pub fn apply_damage(
         }
         TargetRef::Minion(eid) => {
             let mut found = false;
+            let mut hit_owner: Option<PlayerId> = None;
             for pid in [PlayerId::P1, PlayerId::P2] {
                 if let Some(m) = state
                     .player_mut(pid)
@@ -402,6 +403,7 @@ pub fn apply_damage(
                     .find(|m| m.entity_id == eid)
                 {
                     found = true;
+                    hit_owner = Some(pid);
                     if m.divine_shield {
                         m.divine_shield = false;
                         outcome.divine_shield_popped = true;
@@ -436,6 +438,19 @@ pub fn apply_damage(
             }
             if !found {
                 return outcome;
+            }
+            if outcome.actual_damage > 0 && effectiveness == Some(Effectiveness::SuperEffective) {
+                if let (Some(def_owner), Some(attacker_owner)) = (
+                    hit_owner,
+                    modifiers
+                        .source_owner
+                        .or_else(|| infer_source_owner(state, source)),
+                ) {
+                    if attacker_owner != def_owner {
+                        let stats = &mut state.player_mut(attacker_owner).battle_stats;
+                        stats.super_effective_hits = stats.super_effective_hits.saturating_add(1);
+                    }
+                }
             }
         }
     }
@@ -564,7 +579,8 @@ pub fn apply_healing(
         return 0;
     }
 
-    let bonus = infer_source_owner(state, source)
+    let healer_owner = infer_source_owner(state, source);
+    let bonus = healer_owner
         .map(|owner| passive_bonus_heal(&state.player(owner).active_passives))
         .unwrap_or(0);
     let amount = amount.saturating_add(bonus);
@@ -576,6 +592,9 @@ pub fn apply_healing(
             hero.hp = (hero.hp + amount).min(hero.max_hp);
             let healed = hero.hp - before;
             if healed > 0 {
+                let credit_owner = healer_owner.unwrap_or(pid);
+                let stats = &mut state.player_mut(credit_owner).battle_stats;
+                stats.healing_done = stats.healing_done.saturating_add(healed);
                 state.event_queue.push(GameEvent::HealingApplied {
                     source,
                     target,
@@ -596,6 +615,9 @@ pub fn apply_healing(
                     m.health = (m.health + amount).min(m.max_health);
                     let healed = m.health - before;
                     if healed > 0 {
+                        let credit_owner = healer_owner.unwrap_or(pid);
+                        let stats = &mut state.player_mut(credit_owner).battle_stats;
+                        stats.healing_done = stats.healing_done.saturating_add(healed);
                         state.event_queue.push(GameEvent::HealingApplied {
                             source,
                             target,
