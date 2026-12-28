@@ -100,12 +100,19 @@ export interface AssetManifest {
 
 const englishManifest = rawManifest as unknown as AssetManifest;
 
+/** Bump when replacing files under `/ui/trainers/*.webp` to bust browser/proxy caches. */
+export const TRAINER_PORTRAIT_VERSION = '2';
+
+function trainerPortraitUrl(fileName: string): string {
+  return `/ui/trainers/${fileName}.webp?v=${TRAINER_PORTRAIT_VERSION}`;
+}
+
 export const assetManifest: AssetManifest = {
   ...englishManifest,
   heroes: englishManifest.heroes.map((hero) => ({
     ...hero,
     trainerName: t(hero.trainerName),
-    trainerPortrait: `/ui/trainers/${hero.heroClass}.webp`,
+    trainerPortrait: trainerPortraitUrl(hero.heroClass),
     pokemonName: pokemonName(hero.pokemonName, hero.dexId),
     heroPowerName: t(hero.heroPowerName),
   })),
@@ -209,18 +216,18 @@ export function moveArtwork(cardId: string): string {
 }
 
 const LEAGUE_BOSS_PORTRAITS: Record<string, string> = {
-  e4_1_lorelei: '/ui/trainers/Lorelei.webp',
-  lorelei: '/ui/trainers/Lorelei.webp',
-  칸나: '/ui/trainers/Lorelei.webp',
-  e4_2_bruno: '/ui/trainers/Bruno.webp',
-  bruno: '/ui/trainers/Bruno.webp',
-  시바: '/ui/trainers/Bruno.webp',
-  e4_3_lance: '/ui/trainers/Lance.webp',
-  lance: '/ui/trainers/Lance.webp',
-  목호: '/ui/trainers/Lance.webp',
-  e4_4_blue: '/ui/trainers/Blue.webp',
-  'master blue': '/ui/trainers/Blue.webp',
-  '그랜드마스터 그린': '/ui/trainers/Blue.webp',
+  e4_1_lorelei: trainerPortraitUrl('Lorelei'),
+  lorelei: trainerPortraitUrl('Lorelei'),
+  칸나: trainerPortraitUrl('Lorelei'),
+  e4_2_bruno: trainerPortraitUrl('Bruno'),
+  bruno: trainerPortraitUrl('Bruno'),
+  시바: trainerPortraitUrl('Bruno'),
+  e4_3_lance: trainerPortraitUrl('Lance'),
+  lance: trainerPortraitUrl('Lance'),
+  목호: trainerPortraitUrl('Lance'),
+  e4_4_blue: trainerPortraitUrl('Blue'),
+  'master blue': trainerPortraitUrl('Blue'),
+  '그랜드마스터 그린': trainerPortraitUrl('Blue'),
 };
 
 /** Dedicated trainer portrait for Indigo Elite Four bosses, if distinct from the 9 class heroes. */

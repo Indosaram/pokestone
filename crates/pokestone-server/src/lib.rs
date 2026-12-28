@@ -307,8 +307,12 @@ async fn security_and_cache_headers(req: Request, next: Next) -> Response {
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("public, max-age=31536000, immutable"),
             );
+        } else if path.starts_with("/ui/") {
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, no-cache"),
+            );
         } else if path.starts_with("/boards/")
-            || path.starts_with("/ui/")
             || path.starts_with("/draco/")
             || path.starts_with("/scenes/")
         {

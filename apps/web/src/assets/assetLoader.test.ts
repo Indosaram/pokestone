@@ -16,12 +16,14 @@ import {
 } from './dracoPool';
 import {
   HeroClass,
+  TRAINER_PORTRAIT_VERSION,
   assetManifest,
   getAssetsByDexId,
   getCardByDexId,
   getCardById,
   getCardsByClass,
   getHeroByClass,
+  getLeagueBossPortrait,
   getTokenById,
 } from './manifest';
 
@@ -75,6 +77,9 @@ describe('Pokemon Asset Manifest', () => {
       const hero = getHeroByClass(heroClass);
       expect(hero).toBeDefined();
       expect(hero?.trainerName).toBe(trainerName);
+      expect(hero?.trainerPortrait).toBe(
+        `/ui/trainers/${heroClass}.webp?v=${TRAINER_PORTRAIT_VERSION}`,
+      );
       expect(hero?.pokemonName).toBe(pokemonName);
       expect(hero?.dexId).toBe(dexId);
       expect(hero?.assets.remoteGlbRegular).toContain(`/regular/${dexId}.glb`);
@@ -83,6 +88,19 @@ describe('Pokemon Asset Manifest', () => {
       expect(hero?.assets.officialArtworkShiny).toContain(`/official-artwork/shiny/${dexId}.png`);
       expect(hero?.assets.showdownGifRegular).toContain(`/showdown/${dexId}.gif`);
       expect(hero?.assets.showdownGifShiny).toContain(`/showdown/shiny/${dexId}.gif`);
+    }
+
+    for (const [bossKey, fileName] of [
+      ['e4_1_lorelei', 'Lorelei'],
+      ['Elite Lorelei', 'Lorelei'],
+      ['e4_2_bruno', 'Bruno'],
+      ['e4_3_lance', 'Lance'],
+      ['e4_4_blue', 'Blue'],
+      ['Master Blue', 'Blue'],
+    ] as const) {
+      expect(getLeagueBossPortrait(bossKey)).toBe(
+        `/ui/trainers/${fileName}.webp?v=${TRAINER_PORTRAIT_VERSION}`,
+      );
     }
   });
 

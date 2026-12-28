@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArenaPanel } from '../components/ArenaPanel';
+import { TRAINER_PORTRAIT_VERSION } from '../assets/manifest';
 import { LeaguePanel } from '../components/LeaguePanel';
 import { TowerPanel } from '../components/TowerPanel';
 import { LeaderboardPage } from './LeaderboardPage';
@@ -117,7 +118,9 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
     );
 
     const championImg = screen.getByTestId('league-boss-champion_red').querySelector('img');
-    expect(championImg?.getAttribute('src')).toBe('/ui/trainers/Fire.webp');
+    expect(championImg?.getAttribute('src')).toBe(
+      `/ui/trainers/Fire.webp?v=${TRAINER_PORTRAIT_VERSION}`,
+    );
 
     fireEvent.click(screen.getByTestId('league-diff-elite'));
     fireEvent.click(screen.getByTestId('league-boss-gym_1_steven'));
@@ -734,7 +737,9 @@ describe('Meta Progression UI (League, Endless Battle Tower, Unified Leaderboard
     );
     fireEvent.click(screen.getByTestId('league-region-elite_four'));
     const blueTile = screen.getByTestId('league-boss-e4_4_blue');
-    expect(blueTile.querySelector('img')?.getAttribute('src')).toBe('/ui/trainers/Blue.webp');
+    expect(blueTile.querySelector('img')?.getAttribute('src')).toBe(
+      `/ui/trainers/Blue.webp?v=${TRAINER_PORTRAIT_VERSION}`,
+    );
     fireEvent.click(blueTile);
     fireEvent.click(screen.getByTestId('league-challenge-button'));
     expect(onChallenge).toHaveBeenCalledWith('e4_4_blue', 'normal');

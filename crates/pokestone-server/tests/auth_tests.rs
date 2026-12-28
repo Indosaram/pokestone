@@ -922,3 +922,89 @@ async fn cors_blocks_untrusted_origin_and_allows_configured_origin() {
         .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
         .is_none());
 }
+
+#[tokio::test]
+async fn static_ui_assets_require_revalidation_while_hashed_assets_stay_immutable() {
+    let dir = std::env::temp_dir().join(format!(
+        "pokestone_static_cache_test_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(dir.join("ui/trainers")).expect("create ui/trainers");
+    std::fs::create_dir_all(dir.join("assets")).expect("create assets");
+    std::fs::create_dir_all(dir.join("boards")).expect("create boards");
+    std::fs::write(dir.join("index.html"), "<!doctype html>").expect("write index");
+    std::fs::write(dir.join("ui/trainers/Fire.webp"), b"webp").expect("write portrait");
+    std::fs::write(dir.join("assets/app-abc123.js"), b"console.log(1)").expect("write bundle");
+    std::fs::write(dir.join("boards/test.webp"), b"board").expect("write board");
+
+    let db = Db::open_in_memory().expect("open db");
+    let app = build_app_with_config(
+        db,
+        AppConfig {
+            static_dir: Some(dir.clone()),
+            ..AppConfig::default()
+        },
+    );
+
+    let ui_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/ui/trainers/Fire.webp?v=2")
+                .body(Body::empty())
+                .expect("ui req"),
+        )
+        .await
+        .expect("ui resp");
+    assert_eq!(ui_resp.status(), StatusCode::OK);
+    assert_eq!(
+        ui_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, no-cache")
+    );
+
+    let asset_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/assets/app-abc123.js")
+                .body(Body::empty())
+                .expect("asset req"),
+        )
+        .await
+        .expect("asset resp");
+    assert_eq!(asset_resp.status(), StatusCode::OK);
+    assert_eq!(
+        asset_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=31536000, immutable")
+    );
+
+    let board_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/boards/test.webp")
+                .body(Body::empty())
+                .expect("board req"),
+        )
+        .await
+        .expect("board resp");
+    assert_eq!(board_resp.status(), StatusCode::OK);
+    assert_eq!(
+        board_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=86400")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
