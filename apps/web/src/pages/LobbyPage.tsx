@@ -3,7 +3,7 @@ import { assetManifest } from '../assets/manifest';
 import { matchAudio } from '../audio/matchAudio';
 import { BOARD_THEMES, getBoardArtUrl } from '../boards/boardThemes';
 import { ArenaPanel } from '../components/ArenaPanel';
-import { HeroPortrait, classTone } from '../components/HeroPortrait';
+import { HeroPortrait, HeroPowerPreview, classTone } from '../components/HeroPortrait';
 import { LeaguePanel } from '../components/LeaguePanel';
 import { TowerPanel } from '../components/TowerPanel';
 import {
@@ -790,7 +790,15 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           <div className="flex shrink-0 flex-col items-center">
             {selectedHero ? (
               <>
-                <HeroPortrait option={selectedHero} className="h-[112px] w-[112px] !border-[7px]" />
+                <div className="flex items-center justify-center gap-3">
+                  <HeroPortrait option={selectedHero} className="h-[112px] w-[112px] !border-[7px]" />
+                  <HeroPowerPreview
+                    heroClass={selectedHero.heroClass}
+                    size="sm"
+                    tipPlacement="below"
+                    testId="lobby-hero-power-coin"
+                  />
+                </div>
                 <span className="pk-title relative mt-5 max-w-[300px] truncate text-[21px]">{selectedDeck?.name}</span>
               </>
             ) : (

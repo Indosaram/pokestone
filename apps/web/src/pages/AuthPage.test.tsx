@@ -61,9 +61,13 @@ describe('AuthPage & authStore', () => {
       expect(img?.getAttribute('src')).toBe(option.hero.trainerPortrait);
     }
 
-    // Selecting Fire updates the starter spotlight to Red & Charizard
+    // Selecting Fire updates the starter spotlight to Red & Charizard and updates the Hero Power preview tooltip
     fireEvent.click(screen.getByTestId('starter-class-fire'));
     expect(screen.getByTestId('selected-starter-title').textContent).toContain('Red & Charizard');
+    expect(screen.getByTestId('selected-starter-hero-power-coin')).toBeTruthy();
+    const powerTooltip = screen.getByTestId('selected-starter-hero-power-coin-tooltip');
+    expect(powerTooltip.textContent).toContain('Ember Shot');
+    expect(powerTooltip.textContent).toContain('Deal 2 Fire damage to the enemy hero.');
 
     // Step 3: Next -> Nickname preserves starter selection, Back returns cleanly
     fireEvent.click(screen.getByTestId('onboarding-next-btn'));

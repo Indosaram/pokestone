@@ -3,8 +3,7 @@ import { matchAudio } from '../audio/matchAudio';
 import { AudioControl } from '../components/AudioControl';
 import { FanGameNotice } from '../components/FanGameNotice';
 import { GameIcon } from '../components/GameIcon';
-import { HeroPortrait, classTone } from '../components/HeroPortrait';
-import { HERO_POWER_META } from '../components/heroPowers';
+import { HeroPortrait, HeroPowerPreview, classTone } from '../components/HeroPortrait';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { hallAmbience } from '../fx/effects';
 import { FxSurface } from '../fx/FxSurface';
@@ -413,8 +412,8 @@ export function AuthPage({ initialTab = 'register', onEnterGame }: AuthPageProps
           >
             <div className="pk-wood flex w-full flex-col items-center px-5 pb-5 lg:w-[560px]">
               <h2 className="pk-ribbon -mt-3">{t('Choose Your Trainer')}</h2>
-              <p className="mt-1.5 text-center text-[15px] font-semibold text-[#ffe6b4]">
-                {t('Your trainer sets your starting cards. You can build decks for other trainers later.')}
+              <p className="mt-1.5 text-center text-[15px] font-semibold leading-snug text-[#ffe6b4]">
+                {t('Your trainer is your class: it sets your 8 free Welcome Packs’ starting cards and your 2-Mana Hero Power. You can build decks for other trainers later.')}
               </p>
               <div
                 className="mt-3 grid w-full flex-1 grid-cols-3 gap-3"
@@ -448,23 +447,33 @@ export function AuthPage({ initialTab = 'register', onEnterGame }: AuthPageProps
 
             <div className="flex w-full flex-1 flex-col items-center justify-center gap-5">
               <div className="flex flex-col items-center">
-                <HeroPortrait
-                  option={selectedOption}
-                  className="h-[196px] w-[196px] !border-[9px]"
-                />
-                <h3
-                  className="pk-ribbon -mt-7 whitespace-nowrap"
-                  data-testid="selected-starter-title"
-                >
-                  {t('{0} & {1}', selectedOption.hero.trainerName, selectedOption.hero.pokemonName)}
-                </h3>
+                <div className="flex items-center justify-center gap-4">
+                  <div className="flex flex-col items-center">
+                    <HeroPortrait
+                      option={selectedOption}
+                      className="h-[168px] w-[168px] !border-[8px] sm:h-[196px] sm:w-[196px] sm:!border-[9px]"
+                    />
+                    <h3
+                      className="pk-ribbon -mt-7 whitespace-nowrap"
+                      data-testid="selected-starter-title"
+                    >
+                      {t('{0} & {1}', selectedOption.hero.trainerName, selectedOption.hero.pokemonName)}
+                    </h3>
+                  </div>
+
+                  <HeroPowerPreview
+                    heroClass={selectedOption.heroClass}
+                    size="md"
+                    tipPlacement="above"
+                    className="-mt-5"
+                    testId="selected-starter-hero-power-coin"
+                  />
+                </div>
                 <p
-                  className="mt-3 max-w-[360px] text-center text-[18px] font-semibold text-[#ffe6b4] [text-shadow:0_2px_3px_#000]"
+                  className="mt-2.5 max-w-[360px] text-center text-[17px] font-semibold text-[#ffe6b4] [text-shadow:0_2px_3px_#000]"
                   data-testid="selected-starter-power"
                 >
                   {selectedOption.displayLabel} · {t('Hero Power: {0}', selectedOption.hero.heroPowerName)}
-                  <br />
-                  {HERO_POWER_META[selectedOption.heroClass].description}
                 </p>
               </div>
 

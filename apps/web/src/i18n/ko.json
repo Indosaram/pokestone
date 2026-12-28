@@ -793,6 +793,8 @@
   "Choose Your Trainer": "트레이너 선택",
   "Name Your Trainer": "트레이너 닉네임 정하기",
   "Your trainer sets your starting cards. You can build decks for other trainers later.": "고른 트레이너의 타입 카드로 시작합니다. 나중에 다른 트레이너 덱도 만들 수 있어요.",
+  "Your trainer is your class: it sets your 8 free Welcome Packs’ starting cards and your 2-Mana Hero Power. You can build decks for other trainers later.": "트레이너는 직업입니다. 무료 환영 팩 8개의 시작 카드와 2마나 고유 영웅 능력을 결정하며, 나중에 다른 트레이너 덱도 만들 수 있어요.",
+  "{0} Mana": "마나 {0}",
   "Open 8 free Welcome Packs to collect cards.": "무료 환영 팩 8개를 열어 카드를 모으세요.",
   "Build a 30-card deck, or Auto-Build one.": "30장 덱을 직접 짜거나 자동 구성하세요.",
   "Drop the rival trainer from 30 Health to 0.": "상대 트레이너의 체력 30을 0으로 만들면 승리합니다.",

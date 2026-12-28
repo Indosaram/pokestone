@@ -528,6 +528,73 @@ body {
   background: url('/ui/mana.webp') center / 100% 100% no-repeat;
 }
 
+.pk-power-preview {
+  cursor: help;
+}
+
+.pk-power-preview__coin {
+  position: absolute;
+  inset: -6%;
+  display: block;
+  filter: brightness(1.12) drop-shadow(0 7px 6px rgba(8, 4, 1, 0.72));
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease;
+}
+
+.pk-power-preview:hover .pk-power-preview__coin,
+.pk-power-preview:focus-visible .pk-power-preview__coin,
+.pk-power-preview:focus .pk-power-preview__coin {
+  transform: scale(1.09);
+  filter: brightness(1.2) drop-shadow(0 0 12px rgba(255, 212, 92, 0.8));
+}
+
+.pk-power-preview__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pk-power-preview__art {
+  position: absolute;
+  inset: 23%;
+  width: 54%;
+  height: 54%;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px #2a1406;
+}
+
+.pk-power-tip {
+  position: absolute;
+  right: 0;
+  z-index: 60;
+  width: 224px;
+  padding: 10px 14px 12px;
+  text-align: left;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+.pk-power-tip--above {
+  bottom: calc(100% + 14px);
+  transform: translateY(4px);
+}
+
+.pk-power-tip--below {
+  top: calc(100% + 10px);
+  transform: translateY(-4px);
+}
+
+.pk-power-preview:hover > .pk-power-tip,
+.pk-power-preview:focus-visible > .pk-power-tip,
+.pk-power-preview:focus > .pk-power-tip {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .pkst-mana-pick {
   border: 0;
   opacity: 0.62;
