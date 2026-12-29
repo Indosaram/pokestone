@@ -70,25 +70,28 @@ pub fn ensure_account_ranked_season<C: DbQuery>(
         return Ok(active_season);
     }
 
-    // Archive completed season and soft-reset RP for the new month!
-    let final_tier = tier_for_rp(rp);
-    tx.execute(
-        "INSERT INTO ranked_season_history (
-            account_id, season_id, final_rp, peak_rp, final_tier_id,
-            wins, losses, reward_claimed, archived_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)
-         ON CONFLICT DO NOTHING;",
-        db_params![
-            account_id,
-            stored_season,
-            rp,
-            peak_rp,
-            final_tier.id,
-            wins,
-            losses,
-            now
-        ],
-    )?;
+    // Archive completed season ONLY if the trainer played at least one ranked game in it,
+    // then soft-reset RP for the new month!
+    if wins + losses > 0 {
+        let final_tier = tier_for_rp(rp);
+        tx.execute(
+            "INSERT INTO ranked_season_history (
+                account_id, season_id, final_rp, peak_rp, final_tier_id,
+                wins, losses, reward_claimed, archived_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)
+             ON CONFLICT DO NOTHING;",
+            db_params![
+                account_id,
+                stored_season,
+                rp,
+                peak_rp,
+                final_tier.id,
+                wins,
+                losses,
+                now
+            ],
+        )?;
+    }
 
     let reset_rp = (1000 + (rp - 1000) / 2).max(950);
     tx.execute(
@@ -558,6 +561,7 @@ pub async fn ranked_status_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let season_id = ensure_account_ranked_season(&tx, account_id, now)?;
             let (rp, peak_rp, wins, losses, win_streak): (i64, i64, i64, i64, i64) = tx
                 .query_row(
@@ -735,7 +739,8 @@ pub async fn leaderboard_handler(
     let resp = state
         .db
         .call(move |conn| {
-            // 1. PvP Ranked board (excluding shadow-restricted / banned accounts)
+            // 1. PvP Ranked board (excluding shadow-restricted / banned accounts and stale prior seasons)
+            let active_season = current_season_id();
             let mut pvp_ranked = Vec::new();
             let pvp_rows = conn.query_map(
                 "SELECT a.nickname, a.equipped_title, a.starter_class,
@@ -743,9 +748,10 @@ pub async fn leaderboard_handler(
                  FROM accounts a
                  LEFT JOIN account_trust tr ON tr.account_id = a.id
                  WHERE COALESCE(tr.trust_state, 'clean') NOT IN ('shadow_restricted', 'pending_wave_ban', 'banned')
+                   AND (a.ranked_season_id = '' OR a.ranked_season_id = ?1)
                  ORDER BY a.ranked_rp DESC, a.ranked_wins DESC, a.id ASC
                  LIMIT 50;",
-                db_params![],
+                db_params![active_season],
                 |r| {
                     Ok((
                         r.get::<String>(0)?,

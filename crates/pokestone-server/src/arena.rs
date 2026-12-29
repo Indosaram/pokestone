@@ -786,7 +786,9 @@ pub async fn abandon_arena_handler(
 
     match res {
         Ok(Ok(resp)) => {
-            state.lobby.abandon_active_match(account_id);
+            state
+                .lobby
+                .abandon_active_match_for_arena_run(account_id, payload.run_id);
             Ok(Json(resp))
         }
         Ok(Err(err)) => Err(err),

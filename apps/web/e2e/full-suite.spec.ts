@@ -3,10 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page, type WebSocket } from '@playwright/test';
 
 const EVIDENCE_DIR =
-  process.env.E2E_EVIDENCE_DIR ??
-  (process.env.CI
-    ? path.resolve(process.cwd(), 'test-results', 'evidence')
-    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
+  process.env.E2E_EVIDENCE_DIR ?? path.resolve(process.cwd(), 'test-results', 'evidence');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-20-pokemon-hearthstone.png');
 const PERF_JSON_PATH = path.join(EVIDENCE_DIR, 'task-20-perf-report.json');
 
@@ -426,12 +423,12 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
           const heroPowerBtn = pageA.getByTestId('hero-power-button');
           const typeBurstBtn = pageA.getByTestId('type-burst-toggle');
 
-          // Type Burst only counts against minions, so Psychic Hero Power (2 mana) needs one to hit
-          const enemyMinion = pageA
+          // Type Burst only counts against targetable (non-Stealthed) enemy minions
+          const anyEnemyMinion = pageA
             .locator('[data-testid="opponent-board-row"] [data-testid^="minion-token-"]')
             .first();
           if (
-            (await enemyMinion.isVisible()) &&
+            (await anyEnemyMinion.isVisible()) &&
             clientATypeBurstActivations < 2 &&
             mana >= 2 &&
             (await heroPowerBtn.isEnabled().catch(() => false))
@@ -445,13 +442,22 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
             await expect(typeBurstBtn).toHaveAttribute('data-active', 'true');
 
             await heroPowerBtn.click();
-            await enemyMinion.click();
+            const targetableEnemyMinion = pageA
+              .locator('[data-testid="opponent-board-row"] [data-targetable="true"]')
+              .first();
+            if (await targetableEnemyMinion.isVisible().catch(() => false)) {
+              await targetableEnemyMinion.click();
 
-            await expect(heroPowerBtn).toHaveAttribute('data-used', 'true', { timeout: 10_000 });
-            await expect(typeBurstBtn).toHaveAttribute('data-charges', expectedAfter, {
-              timeout: 10_000,
-            });
-            clientATypeBurstActivations += 1;
+              await expect(heroPowerBtn).toHaveAttribute('data-used', 'true', { timeout: 10_000 });
+              await expect(typeBurstBtn).toHaveAttribute('data-charges', expectedAfter, {
+                timeout: 10_000,
+              });
+              clientATypeBurstActivations += 1;
+            } else {
+              // All enemy minions are currently Stealthed; cancel Hero Power targeting and disarm Type Burst
+              await heroPowerBtn.click();
+              await typeBurstBtn.click();
+            }
           }
 
           // Play a card if any is playable with remaining mana

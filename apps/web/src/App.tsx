@@ -100,6 +100,7 @@ export default function App() {
 
   useEffect(() => {
     if (isMockup || isCardsPreview) return;
+    let cancelled = false;
     if (isFullyAuthenticated && auth.sessionToken && auth.account) {
       matchClient.connect(auth.sessionToken);
       const saved = loadOnboardingProgress(auth.account.public_id);
@@ -107,10 +108,12 @@ export default function App() {
       setDecksLoaded(false);
       void fetchDecks(auth.sessionToken)
         .then((decks) => {
+          if (cancelled) return;
           setLegalDecks(decks.filter((d) => d.cards.length === DECK_SIZE));
           setDecksLoaded(true);
         })
         .catch(() => {
+          if (cancelled) return;
           setDecksLoaded(true);
         });
     } else {
@@ -118,6 +121,9 @@ export default function App() {
       setLegalDecks([]);
       setDecksLoaded(false);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isMockup, isCardsPreview, isFullyAuthenticated, auth.sessionToken, auth.account?.public_id]);
 
   // Automatically sign out and transition to login when the server rejects the live WS session.
@@ -276,6 +282,7 @@ export default function App() {
   if (matchState.activeMatch) {
     return (
       <MatchPage
+        key={matchState.activeMatch.matchId}
         match={matchState.activeMatch}
         onReturnToLobby={() => setActiveTab('hall')}
         onOpenQuests={(subTab) => {
@@ -464,6 +471,8 @@ export default function App() {
               aria-pressed={activeTab === tab.id}
               onClick={() => {
                 if (activeTab !== tab.id) matchAudio.playUiSelect();
+                if (tab.id === 'hall') setLobbyInitialMode(undefined);
+                if (tab.id === 'quests') setQuestInitialTab('daily');
                 if (tab.id === 'ranks') setRanksInitialTab('pvp');
                 setActiveTab(tab.id);
               }}
@@ -512,6 +521,9 @@ export default function App() {
               matchAudio.playUiClick();
               matchClient.disconnect(true);
               setActiveTab('hall');
+              setLobbyInitialMode(undefined);
+              setQuestInitialTab('daily');
+              setRanksInitialTab('pvp');
               logoutTrainer();
             }}
             className="pk-btn pk-btn--stone pk-btn--small"

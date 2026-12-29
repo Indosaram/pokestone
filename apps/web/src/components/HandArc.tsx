@@ -20,6 +20,8 @@ export interface HandArcProps {
   cards: HandCardEntry[];
   selectedInstanceId?: string | null;
   draggingInstanceId?: string | null;
+  /** Controlled instance ID currently shown in the parent's enlarged hover preview. */
+  previewedInstanceId?: string | null;
   cardSize?: 'sm' | 'md' | 'lg';
   disableHover?: boolean;
   disableKeywordTooltip?: boolean;
@@ -31,7 +33,7 @@ export interface HandArcProps {
     e?: React.MouseEvent<HTMLDivElement>,
   ) => void;
   onCardHover?: (entry: HandCardEntry | null) => void;
-  onDragStart?: (entry: HandCardEntry, origin: ScreenPoint) => void;
+  onDragStart?: (entry: HandCardEntry, origin: ScreenPoint) => boolean | void;
   onDragMove?: (entry: HandCardEntry, point: ScreenPoint) => void;
   onDragEnd?: (entry: HandCardEntry, point: ScreenPoint, gesture?: GestureMeta) => void;
   onDragCancel?: () => void;
@@ -42,6 +44,7 @@ export const HandArc: React.FC<HandArcProps> = ({
   cards,
   selectedInstanceId = null,
   draggingInstanceId = null,
+  previewedInstanceId,
   cardSize = 'sm',
   disableHover = false,
   disableKeywordTooltip = false,
@@ -56,9 +59,11 @@ export const HandArc: React.FC<HandArcProps> = ({
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const suppressClickIdRef = useRef<string | null>(null);
   const suppressContextMenuRef = useRef(false);
   const activeDragRef = useRef<{
+    pointerId: number;
     entry: HandCardEntry;
     sourceEl: HTMLElement | null;
     startPoint: ScreenPoint;
@@ -70,9 +75,16 @@ export const HandArc: React.FC<HandArcProps> = ({
   } | null>(null);
 
   useEffect(() => {
+    if (disableHover || draggingInstanceId !== null || selectedInstanceId !== null) {
+      hoveredIdRef.current = null;
+      setHoveredId(null);
+    }
+  }, [disableHover, draggingInstanceId, selectedInstanceId]);
+
+  useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const current = activeDragRef.current;
-      if (!current) return;
+      if (!current || (e.pointerId ?? 0) !== current.pointerId) return;
       current.pointerSamples += 1;
       current.isTrusted = current.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
@@ -82,7 +94,11 @@ export const HandArc: React.FC<HandArcProps> = ({
       );
       if (!current.started && dist >= 8) {
         current.started = true;
-        onDragStart?.(current.entry, current.startPoint);
+        const accepted = onDragStart?.(current.entry, current.startPoint);
+        if (accepted === false) {
+          activeDragRef.current = null;
+          return;
+        }
       }
       if (current.started) {
         onDragMove?.(current.entry, point);
@@ -91,7 +107,7 @@ export const HandArc: React.FC<HandArcProps> = ({
 
     const handlePointerUp = (e: PointerEvent) => {
       const current = activeDragRef.current;
-      if (!current) return;
+      if (!current || (e.pointerId ?? 0) !== current.pointerId) return;
       activeDragRef.current = null;
       if (current.started) {
         if (
@@ -116,7 +132,16 @@ export const HandArc: React.FC<HandArcProps> = ({
       }
     };
 
-    const handleRightPointerDown = (e: PointerEvent) => {
+    const handleWindowPointerDown = (e: PointerEvent) => {
+      if (
+        hoveredIdRef.current !== null &&
+        e.target instanceof Node &&
+        !rootRef.current?.contains(e.target)
+      ) {
+        hoveredIdRef.current = null;
+        setHoveredId(null);
+        onCardHover?.(null);
+      }
       if (e.button === 0) {
         suppressContextMenuRef.current = false;
         return;
@@ -147,19 +172,42 @@ export const HandArc: React.FC<HandArcProps> = ({
       }
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const current = activeDragRef.current;
+      if (!current) return;
+      activeDragRef.current = null;
+      if (current.started) {
+        onDragCancel?.();
+      }
+    };
+
+    const handleBlur = () => {
+      const current = activeDragRef.current;
+      if (!current) return;
+      activeDragRef.current = null;
+      if (current.started) {
+        onDragCancel?.();
+      }
+    };
+
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
-    window.addEventListener('pointerdown', handleRightPointerDown);
+    window.addEventListener('pointerdown', handleWindowPointerDown);
     window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
-      window.removeEventListener('pointerdown', handleRightPointerDown);
+      window.removeEventListener('pointerdown', handleWindowPointerDown);
       window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleBlur);
     };
-  }, [onDragCancel, onDragEnd, onDragMove, onDragStart]);
+  }, [onCardHover, onDragCancel, onDragEnd, onDragMove, onDragStart]);
 
   const count = cards.length;
   const maxSpreadDeg = Math.min(28, Math.max(8, count * 4.4));
@@ -167,6 +215,7 @@ export const HandArc: React.FC<HandArcProps> = ({
 
   return (
     <div
+      ref={rootRef}
       data-testid="hand-arc"
       className={[
         'pointer-events-none relative flex items-end justify-center px-3 select-none',
@@ -185,6 +234,11 @@ export const HandArc: React.FC<HandArcProps> = ({
           // Once a card is chosen or targeting is active nothing enlarges, so the hand never covers the board.
           const isHovered =
             !disableHover && hoveredId === entry.instanceId && selectedInstanceId === null;
+          const isExternallyPreviewed =
+            externalHoverPreview &&
+            (previewedInstanceId !== undefined
+              ? previewedInstanceId === entry.instanceId
+              : isHovered);
           const isSelected = selectedInstanceId === entry.instanceId;
           const isDragging = draggingInstanceId === entry.instanceId;
 
@@ -203,7 +257,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                 marginLeft: idx === 0 ? 0 : overlapPx,
                 transform,
                 zIndex: isHovered ? 80 : isSelected ? 65 : idx + 1,
-                opacity: isDragging || (externalHoverPreview && isHovered) ? 0 : 1,
+                opacity: isDragging || isExternallyPreviewed ? 0 : 1,
                 transformOrigin: 'bottom center',
                 transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 110ms ease',
               }}
@@ -256,6 +310,7 @@ export const HandArc: React.FC<HandArcProps> = ({
                   if (!entry.playable) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   activeDragRef.current = {
+                    pointerId: e.pointerId ?? 0,
                     entry,
                     sourceEl: e.currentTarget,
                     startPoint: {

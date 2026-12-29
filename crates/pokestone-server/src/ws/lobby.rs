@@ -16,10 +16,12 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::anticheat::{
     count_completed_legit_matches, get_account_trust_state, is_shadow_or_worse,
-    played_ranked_recently, queue_activity_bucket,
+    played_ranked_recently, queue_activity_bucket, TRUST_BANNED,
 };
 use crate::arena::load_arena_run_for_match;
 use crate::auth::AccountSummary;
+use crate::db::{DbQuery, OptionalExt};
+use crate::db_params;
 use crate::decks::{
     deck_error_code, load_and_validate_deck, parse_hero_class, DeckApiError, ValidatedDeck,
 };
@@ -122,13 +124,20 @@ struct OnlineConn {
     kick_tx: Option<oneshot::Sender<()>>,
 }
 
+#[derive(Clone)]
+struct ActiveMatchEntry {
+    tx: mpsc::Sender<MatchCommand>,
+    tower_run_id: Option<i64>,
+    arena_run_ids: (Option<i64>, Option<i64>),
+}
+
 #[derive(Default)]
 struct LobbyInner {
     rooms: HashMap<String, WaitingRoom>,
     quick_match_queue: VecDeque<QueuedPlayer>,
     ranked_match_queue: VecDeque<QueuedPlayer>,
     arena_match_queue: VecDeque<QueuedPlayer>,
-    active_matches: HashMap<String, mpsc::Sender<MatchCommand>>,
+    active_matches: HashMap<String, ActiveMatchEntry>,
     account_matches: HashMap<i64, String>,
     online_conns: HashMap<u64, OnlineConn>,
 }
@@ -207,15 +216,113 @@ impl Lobby {
             .unwrap_or_default()
     }
 
-    /// Forces abandonment of any active match owned by `account_id` (used when retiring
-    /// Tower/Arena runs mid-battle via HTTP API).
+    /// Returns the number of currently connected WebSocket sessions for `account_id`.
+    pub fn count_connections(&self, account_id: i64) -> usize {
+        let inner = self.lock_inner();
+        inner
+            .online_conns
+            .values()
+            .filter(|c| c.account_id == account_id)
+            .count()
+    }
+
+    /// Evicts all active WebSocket connections for `account_id`, purges rooms/queues,
+    /// and abandons any live match (used when an admin bans an account).
+    pub fn disconnect_account(&self, account_id: i64) {
+        let (kicks, actor_tx) = {
+            let mut inner = self.lock_inner();
+            let mut kicks = Vec::new();
+            let conn_ids: Vec<u64> = inner
+                .online_conns
+                .iter()
+                .filter(|(_, c)| c.account_id == account_id)
+                .map(|(&cid, _)| cid)
+                .collect();
+            for cid in conn_ids {
+                if let Some(mut conn) = inner.online_conns.remove(&cid) {
+                    if let Some(k) = conn.kick_tx.take() {
+                        kicks.push(k);
+                    }
+                }
+            }
+            inner.rooms.retain(|_, r| r.host_account_id != account_id);
+            inner.quick_match_queue.retain(|q| q.account_id != account_id);
+            inner.ranked_match_queue.retain(|q| q.account_id != account_id);
+            inner.arena_match_queue.retain(|q| q.account_id != account_id);
+            let actor_tx = inner
+                .account_matches
+                .remove(&account_id)
+                .and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()));
+            (kicks, actor_tx)
+        };
+        for kick in kicks {
+            let _ = kick.send(());
+        }
+        if let Some(tx) = actor_tx {
+            let _ = tx.try_send(MatchCommand::Abandoned { account_id });
+        }
+    }
+
+    /// Forces abandonment of any active match owned by `account_id`.
     pub fn abandon_active_match(&self, account_id: i64) {
         let actor_tx = {
             let mut inner = self.lock_inner();
             inner
                 .account_matches
                 .remove(&account_id)
-                .and_then(|mid| inner.active_matches.get(&mid).cloned())
+                .and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()))
+        };
+        if let Some(tx) = actor_tx {
+            let _ = tx.try_send(MatchCommand::Abandoned { account_id });
+        }
+    }
+
+    /// Abandons `account_id`'s active match ONLY if it belongs to Tower `run_id`.
+    pub fn abandon_active_match_for_tower_run(&self, account_id: i64, run_id: i64) {
+        let actor_tx = {
+            let mut inner = self.lock_inner();
+            let matches_run = inner
+                .account_matches
+                .get(&account_id)
+                .and_then(|mid| inner.active_matches.get(mid))
+                .is_some_and(|e| e.tower_run_id == Some(run_id));
+            if matches_run {
+                inner
+                    .account_matches
+                    .remove(&account_id)
+                    .and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()))
+            } else {
+                None
+            }
+        };
+        if let Some(tx) = actor_tx {
+            let _ = tx.try_send(MatchCommand::Abandoned { account_id });
+        }
+    }
+
+    /// Removes `account_id` from the Arena matchmaking queue and abandons an active match
+    /// ONLY if it belongs to Arena `run_id`.
+    pub fn abandon_active_match_for_arena_run(&self, account_id: i64, run_id: i64) {
+        let actor_tx = {
+            let mut inner = self.lock_inner();
+            inner
+                .arena_match_queue
+                .retain(|q| q.account_id != account_id);
+            let matches_run = inner
+                .account_matches
+                .get(&account_id)
+                .and_then(|mid| inner.active_matches.get(mid))
+                .is_some_and(|e| {
+                    e.arena_run_ids.0 == Some(run_id) || e.arena_run_ids.1 == Some(run_id)
+                });
+            if matches_run {
+                inner
+                    .account_matches
+                    .remove(&account_id)
+                    .and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()))
+            } else {
+                None
+            }
         };
         if let Some(tx) = actor_tx {
             let _ = tx.try_send(MatchCommand::Abandoned { account_id });
@@ -273,7 +380,7 @@ impl Lobby {
             inner
                 .account_matches
                 .get(&account_id)
-                .and_then(|mid| inner.active_matches.get(mid).cloned())
+                .and_then(|mid| inner.active_matches.get(mid).map(|e| e.tx.clone()))
         };
 
         if let Some(match_tx) = active_match_tx {
@@ -298,7 +405,7 @@ impl Lobby {
                 Some(id) => Some(id.to_string()),
                 None => inner.account_matches.get(&account_id).cloned(),
             };
-            resolved_id.and_then(|mid| inner.active_matches.get(&mid).cloned())
+            resolved_id.and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()))
         };
 
         let Some(match_tx) = target_tx else {
@@ -574,6 +681,16 @@ impl Lobby {
         };
         let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let trust_state = get_account_trust_state(&state.db, account.id).await;
+        if trust_state == TRUST_BANNED {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "account_suspended",
+                    "This trainer account has been suspended for fair-play violations.",
+                ),
+            );
+            return;
+        }
         let is_shadow = is_shadow_or_worse(&trust_state);
 
         let paired_opponent = {
@@ -596,6 +713,9 @@ impl Lobby {
                 );
                 return;
             }
+            inner.ranked_match_queue.retain(|q| q.account_id != account.id);
+            inner.arena_match_queue.retain(|q| q.account_id != account.id);
+            inner.rooms.retain(|_, r| r.host_account_id != account.id);
 
             let match_idx = inner
                 .quick_match_queue
@@ -704,10 +824,34 @@ impl Lobby {
         };
         let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let trust_state = get_account_trust_state(&state.db, account.id).await;
+        if trust_state == TRUST_BANNED {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "account_suspended",
+                    "This trainer account has been suspended for fair-play violations.",
+                ),
+            );
+            return;
+        }
         let is_shadow = is_shadow_or_worse(&trust_state);
         let block_same_ip = state.config.anticheat.block_same_ip_ranked;
         let rematch_cooldown = state.config.anticheat.recent_opponent_cooldown_secs;
-        let my_rp = account.ranked_rp;
+        let acct_id_for_rp = account.id;
+        let my_rp: i64 = state
+            .db
+            .call(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT ranked_rp FROM accounts WHERE id = ?1;",
+                        db_params![acct_id_for_rp],
+                        |r| r.get::<i64>(0),
+                    )
+                    .optional()?
+                    .unwrap_or(1000))
+            })
+            .await
+            .unwrap_or(account.ranked_rp);
         let now = Instant::now();
 
         // Snapshot eligible candidate account IDs under lock, then verify DB rematch cooldown async.
@@ -743,10 +887,7 @@ impl Lobby {
                     if q.is_shadow != is_shadow {
                         return None;
                     }
-                    if block_same_ip
-                        && ((!ip_hash.is_empty() && q.ip_hash == ip_hash)
-                            || (!subnet_hash.is_empty() && q.subnet_hash == subnet_hash))
-                    {
+                    if block_same_ip && !ip_hash.is_empty() && q.ip_hash == ip_hash {
                         return None;
                     }
                     let diff = (q.ranked_rp - my_rp).abs();
@@ -780,6 +921,20 @@ impl Lobby {
         let paired_opponent = {
             let mut inner = self.lock_inner();
             inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
+            if inner
+                .ranked_match_queue
+                .iter()
+                .any(|q| q.account_id == account.id)
+            {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "already_queued",
+                        "You are already in the Ranked PvP queue.",
+                    ),
+                );
+                return;
+            }
             if let Some(target_id) = chosen_opp_account_id {
                 if let Some(idx) = inner
                     .ranked_match_queue
@@ -955,6 +1110,34 @@ impl Lobby {
         run_id: i64,
         tx: &WsOutTx,
     ) {
+        if get_account_trust_state(&state.db, account.id).await == TRUST_BANNED {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "account_suspended",
+                    "This trainer account has been suspended for fair-play violations.",
+                ),
+            );
+            return;
+        }
+        {
+            let inner = self.lock_inner();
+            let already_in_same_run = inner
+                .account_matches
+                .get(&account.id)
+                .and_then(|mid| inner.active_matches.get(mid))
+                .is_some_and(|e| e.tower_run_id == Some(run_id));
+            if already_in_same_run {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "active_match_exists",
+                        "This Battle Tower floor is already in progress.",
+                    ),
+                );
+                return;
+            }
+        }
         let loaded = match load_run_for_match(&state.db, account.id, run_id).await {
             Ok(Ok(pair)) => pair,
             Ok(Err(_)) => {
@@ -1078,6 +1261,36 @@ impl Lobby {
         run_id: i64,
         tx: &WsOutTx,
     ) {
+        if get_account_trust_state(&state.db, account.id).await == TRUST_BANNED {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "account_suspended",
+                    "This trainer account has been suspended for fair-play violations.",
+                ),
+            );
+            return;
+        }
+        {
+            let inner = self.lock_inner();
+            let already_in_same_run = inner
+                .account_matches
+                .get(&account.id)
+                .and_then(|mid| inner.active_matches.get(mid))
+                .is_some_and(|e| {
+                    e.arena_run_ids.0 == Some(run_id) || e.arena_run_ids.1 == Some(run_id)
+                });
+            if already_in_same_run {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "active_match_exists",
+                        "This Draft Arena battle is already in progress.",
+                    ),
+                );
+                return;
+            }
+        }
         let run = match load_arena_run_for_match(&state.db, account.id, run_id).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => {
@@ -1207,12 +1420,39 @@ impl Lobby {
 
         let (ip_hash, subnet_hash) = self.conn_network_hashes(conn_id);
         let trust_state = get_account_trust_state(&state.db, account.id).await;
+        if trust_state == TRUST_BANNED {
+            let _ = send_ws(
+                tx,
+                ServerMessage::error(
+                    "account_suspended",
+                    "This trainer account has been suspended for fair-play violations.",
+                ),
+            );
+            return;
+        }
         let is_shadow = is_shadow_or_worse(&trust_state);
         let block_same_ip = state.config.anticheat.block_same_ip_ranked;
 
         let paired_opponent = {
             let mut inner = self.lock_inner();
             inner.arena_match_queue.retain(|q| !q.tx.is_closed());
+            let already_in_same_run = inner
+                .account_matches
+                .get(&account.id)
+                .and_then(|mid| inner.active_matches.get(mid))
+                .is_some_and(|e| {
+                    e.arena_run_ids.0 == Some(run.id) || e.arena_run_ids.1 == Some(run.id)
+                });
+            if already_in_same_run {
+                let _ = send_ws(
+                    tx,
+                    ServerMessage::error(
+                        "active_match_exists",
+                        "This Draft Arena battle is already in progress.",
+                    ),
+                );
+                return;
+            }
             if inner
                 .arena_match_queue
                 .iter()
@@ -1233,9 +1473,7 @@ impl Lobby {
 
             let match_idx = inner.arena_match_queue.iter().position(|q| {
                 q.is_shadow == is_shadow
-                    && (!block_same_ip
-                        || ((ip_hash.is_empty() || q.ip_hash != ip_hash)
-                            && (subnet_hash.is_empty() || q.subnet_hash != subnet_hash)))
+                    && (!block_same_ip || ip_hash.is_empty() || q.ip_hash != ip_hash)
             });
             if let Some(idx) = match_idx {
                 inner.arena_match_queue.remove(idx)
@@ -1367,7 +1605,7 @@ impl Lobby {
     ) {
         let target_tx = {
             let inner = self.lock_inner();
-            inner.active_matches.get(match_id).cloned()
+            inner.active_matches.get(match_id).map(|e| e.tx.clone())
         };
 
         let Some(match_tx) = target_tx else {
@@ -1406,7 +1644,7 @@ impl Lobby {
     ) {
         let target_tx = {
             let inner = self.lock_inner();
-            inner.active_matches.get(match_id).cloned()
+            inner.active_matches.get(match_id).map(|e| e.tx.clone())
         };
 
         let Some(match_tx) = target_tx else {
@@ -1462,8 +1700,16 @@ impl Lobby {
             board_theme
         };
 
-        let p1_acct = p1.human().map(|h| h.account_id);
-        let p2_acct = p2.human().map(|h| h.account_id);
+        let p1_info = p1.human().map(|h| (h.account_id, h.conn_id, h.tx.is_closed()));
+        let p2_info = p2.human().map(|h| (h.account_id, h.conn_id, h.tx.is_closed()));
+        let (tower_run_id, arena_run_ids) = match &meta_context {
+            MatchMetaContext::Tower { run_id, .. } => (Some(*run_id), (None, None)),
+            MatchMetaContext::Arena {
+                p1_run_id,
+                p2_run_id,
+            } => (None, (Some(*p1_run_id), *p2_run_id)),
+            _ => (None, (None, None)),
+        };
 
         let cmd_tx = spawn_match_actor(
             match_id.clone(),
@@ -1481,20 +1727,150 @@ impl Lobby {
             state.replay_tx.clone(),
         )?;
 
-        let mut inner = self.lock_inner();
-        inner.active_matches.insert(match_id.clone(), cmd_tx);
-        for account_id in [p1_acct, p2_acct].into_iter().flatten() {
-            // One seat per account: other waiting spots close, and an earlier match is given up.
-            inner.rooms.retain(|_, r| r.host_account_id != account_id);
-            inner.quick_match_queue.retain(|q| q.account_id != account_id);
-            inner.ranked_match_queue.retain(|q| q.account_id != account_id);
-            inner.arena_match_queue.retain(|q| q.account_id != account_id);
-            let previous = inner.account_matches.insert(account_id, match_id.clone());
-            if let Some(actor) = previous.and_then(|mid| inner.active_matches.get(&mid).cloned()) {
-                let _ = actor.try_send(MatchCommand::Abandoned { account_id });
+        let mut already_disconnected: Vec<(i64, u64)> = Vec::new();
+        {
+            let mut inner = self.lock_inner();
+            inner.active_matches.insert(
+                match_id.clone(),
+                ActiveMatchEntry {
+                    tx: cmd_tx.clone(),
+                    tower_run_id,
+                    arena_run_ids,
+                },
+            );
+            for (account_id, conn_id, tx_closed) in [p1_info, p2_info].into_iter().flatten() {
+                // One seat per account: other waiting spots close, and an earlier match is given up.
+                inner.rooms.retain(|_, r| r.host_account_id != account_id);
+                inner.quick_match_queue.retain(|q| q.account_id != account_id);
+                inner.ranked_match_queue.retain(|q| q.account_id != account_id);
+                inner.arena_match_queue.retain(|q| q.account_id != account_id);
+                let previous = inner.account_matches.insert(account_id, match_id.clone());
+                if let Some(actor) = previous
+                    .and_then(|mid| inner.active_matches.get(&mid).map(|e| e.tx.clone()))
+                {
+                    let _ = actor.try_send(MatchCommand::Abandoned { account_id });
+                }
+                if tx_closed || !inner.online_conns.contains_key(&conn_id) {
+                    already_disconnected.push((account_id, conn_id));
+                }
             }
         }
+        for (account_id, conn_id) in already_disconnected {
+            let _ = cmd_tx.try_send(MatchCommand::PlayerDisconnected {
+                account_id,
+                conn_id,
+            });
+        }
         Ok(match_id)
+    }
+
+    /// Periodic sweep for waiting Ranked PvP players whose RP gap window has expanded
+    /// (15s -> 350 RP, 30s -> unrestricted) or whose rematch cooldown has elapsed.
+    pub async fn sweep_ranked_queue(&self, state: &AppState) {
+        let block_same_ip = state.config.anticheat.block_same_ip_ranked;
+        let rematch_cooldown = state.config.anticheat.recent_opponent_cooldown_secs;
+        let now = Instant::now();
+
+        let candidate_pairs: Vec<(i64, i64)> = {
+            let mut inner = self.lock_inner();
+            inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
+            if inner.ranked_match_queue.len() < 2 {
+                return;
+            }
+            let mut pairs = Vec::new();
+            let q = &inner.ranked_match_queue;
+            for i in 0..q.len() {
+                for j in (i + 1)..q.len() {
+                    let a = &q[i];
+                    let b = &q[j];
+                    if a.account_id == b.account_id || a.is_shadow != b.is_shadow {
+                        continue;
+                    }
+                    if block_same_ip && !a.ip_hash.is_empty() && a.ip_hash == b.ip_hash {
+                        continue;
+                    }
+                    let waited = now
+                        .saturating_duration_since(a.queued_at)
+                        .max(now.saturating_duration_since(b.queued_at))
+                        .as_secs();
+                    let allowed_gap = if waited >= 30 {
+                        i64::MAX
+                    } else if waited >= 15 {
+                        350
+                    } else {
+                        150
+                    };
+                    if (a.ranked_rp - b.ranked_rp).abs() <= allowed_gap {
+                        pairs.push((a.account_id, b.account_id));
+                    }
+                }
+            }
+            pairs
+        };
+
+        for (a_id, b_id) in candidate_pairs {
+            if played_ranked_recently(&state.db, a_id, b_id, rematch_cooldown).await {
+                continue;
+            }
+            let popped = {
+                let mut inner = self.lock_inner();
+                inner.ranked_match_queue.retain(|q| !q.tx.is_closed());
+                let pos_a = inner
+                    .ranked_match_queue
+                    .iter()
+                    .position(|q| q.account_id == a_id);
+                let pos_b = inner
+                    .ranked_match_queue
+                    .iter()
+                    .position(|q| q.account_id == b_id);
+                if let (Some(ia), Some(ib)) = (pos_a, pos_b) {
+                    if ia > ib {
+                        let qa = inner.ranked_match_queue.remove(ia).unwrap();
+                        let qb = inner.ranked_match_queue.remove(ib).unwrap();
+                        Some((qb, qa))
+                    } else {
+                        let qb = inner.ranked_match_queue.remove(ib).unwrap();
+                        let qa = inner.ranked_match_queue.remove(ia).unwrap();
+                        Some((qa, qb))
+                    }
+                } else {
+                    None
+                }
+            };
+
+            if let Some((q1, q2)) = popped {
+                let p1 = MatchSeat::Human(HumanSeat {
+                    conn_id: q1.conn_id,
+                    account_id: q1.account_id,
+                    nickname: q1.nickname,
+                    deck: q1.deck,
+                    tx: q1.tx.clone(),
+                    ip_hash: q1.ip_hash,
+                    subnet_hash: q1.subnet_hash,
+                });
+                let p2 = MatchSeat::Human(HumanSeat {
+                    conn_id: q2.conn_id,
+                    account_id: q2.account_id,
+                    nickname: q2.nickname,
+                    deck: q2.deck,
+                    tx: q2.tx.clone(),
+                    ip_hash: q2.ip_hash,
+                    subnet_hash: q2.subnet_hash,
+                });
+                if let Err(err) = self.launch_match_with_meta(
+                    state,
+                    MatchMode::Ranked,
+                    random_board_theme(),
+                    p1,
+                    p2,
+                    MatchModifiers::default(),
+                    MatchMetaContext::Ranked,
+                ) {
+                    let _ = send_ws(&q1.tx, ServerMessage::error("match_init_failed", err.clone()));
+                    let _ = send_ws(&q2.tx, ServerMessage::error("match_init_failed", err));
+                }
+            }
+        }
     }
 
     fn lock_inner(&self) -> std::sync::MutexGuard<'_, LobbyInner> {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchAudio } from '../audio/matchAudio';
 import type { CardViewData } from '../components/CardView';
 import { PackOpener } from '../components/PackOpener';
@@ -194,8 +194,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     }
   };
 
+  const openingRef = useRef(false);
+  const collectionReqSeqRef = useRef(0);
+
   const handleOpenPack = async (packType: PackType) => {
-    if (!sessionToken || isOpening) return;
+    if (!sessionToken || isOpening || openingRef.current) return;
     if (packType === 'standard' && gold < PACK_COST_GOLD) {
       matchAudio.playUiError();
       setError(t('You need at least {0}G to buy a Standard Pack.', PACK_COST_GOLD));
@@ -218,6 +221,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       matchAudio.playPackGrab();
     }
 
+    openingRef.current = true;
     setIsOpening(true);
     setError(null);
     setLastPackNotice(null);
@@ -234,17 +238,26 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
       const viewCards = res.cards.map((pulled, idx) => pulledCardToCardViewData(pulled, idx));
 
-      setCollection((prev) =>
-        prev
-          ? {
-              ...prev,
-              gold: res.gold_balance,
-              ...(typeof res.dust_balance === 'number' ? { dust: res.dust_balance } : {}),
-              welcome_packs_remaining: res.welcome_packs_remaining,
-              pity_counter: res.pity_counter,
-            }
-          : prev,
-      );
+      const refreshSeq = ++collectionReqSeqRef.current;
+      setCollection((prev) => {
+        if (!prev) return prev;
+        let nextTickets = prev.class_pack_tickets;
+        if (res.free_class_pack_used && res.target_class && prev.class_pack_tickets) {
+          const cur = prev.class_pack_tickets[res.target_class] ?? 0;
+          nextTickets = {
+            ...prev.class_pack_tickets,
+            [res.target_class]: Math.max(0, cur - 1),
+          };
+        }
+        return {
+          ...prev,
+          gold: res.gold_balance,
+          ...(typeof res.dust_balance === 'number' ? { dust: res.dust_balance } : {}),
+          welcome_packs_remaining: res.welcome_packs_remaining,
+          pity_counter: res.pity_counter,
+          ...(nextTickets ? { class_pack_tickets: nextTickets } : {}),
+        };
+      });
       syncAccountEconomy({
         gold: res.gold_balance,
         ...(typeof res.dust_balance === 'number' ? { dust: res.dust_balance } : {}),
@@ -277,9 +290,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         setRefundToast(null);
       }
 
-      // Refresh collection counts in background so owned summary stays exact.
+      // Refresh collection counts in background so owned summary stays exact without
+      // overwriting newer pack results if another pack opens before this completes.
       void fetchCollection(sessionToken, fetchImpl)
         .then((fresh) => {
+          if (collectionReqSeqRef.current !== refreshSeq) return;
           setCollection(fresh);
           syncAccountEconomy({
             gold: fresh.gold,
@@ -299,12 +314,13 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         setError(t('Could not open pack right now. Please try again.'));
       }
     } finally {
+      openingRef.current = false;
       setIsOpening(false);
     }
   };
 
   const handleOpenBulkPacks = async (packType: PackType, count: number) => {
-    if (!sessionToken || isOpening || count < 2) return;
+    if (!sessionToken || isOpening || openingRef.current || count < 2) return;
     if (packType === 'standard' && gold < count * PACK_COST_GOLD) {
       matchAudio.playUiError();
       setError(t('You need at least {0}G to open {1} packs.', count * PACK_COST_GOLD, count));
@@ -331,6 +347,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
       matchAudio.playPackGrab();
     }
 
+    openingRef.current = true;
     setIsOpening(true);
     setError(null);
     setLastPackNotice(null);
@@ -348,6 +365,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
       const viewCards = res.cards.map((pulled, idx) => pulledCardToCardViewData(pulled, idx));
 
+      const refreshSeq = ++collectionReqSeqRef.current;
       setCollection((prev) =>
         prev
           ? {
@@ -400,6 +418,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
       void fetchCollection(sessionToken, fetchImpl)
         .then((fresh) => {
+          if (collectionReqSeqRef.current !== refreshSeq) return;
           setCollection(fresh);
           syncAccountEconomy({
             gold: fresh.gold,
@@ -419,6 +438,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         setError(t('Could not open pack right now. Please try again.'));
       }
     } finally {
+      openingRef.current = false;
       setIsOpening(false);
     }
   };

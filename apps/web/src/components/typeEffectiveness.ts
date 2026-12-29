@@ -182,6 +182,7 @@ export interface TypeDamageOptions {
   inverted?: boolean;
   targetGuarded?: boolean;
   weaknessNegated?: boolean;
+  weaknessOverkillBurst?: boolean;
 }
 
 /**
@@ -191,7 +192,7 @@ export interface TypeDamageOptions {
  * - If total === 0 => finalDamage = 0
  * - Guarded target cancels SuperEffective burst to x1 Neutral, activates x0.5 / x0, or -1 (min 1)
  * - Solid Rock aura (`weaknessNegated`) cancels SuperEffective to x1 Neutral
- * - SuperEffective => total * 2
+ * - SuperEffective => total * 2 (+50% when `weaknessOverkillBurst` relic is active)
  * - Neutral => total
  * - NotVeryEffective => Math.max(1, Math.floor(total / 2)) (floor min 1)
  * - Immune => 0
@@ -228,6 +229,9 @@ export function calculateTypeDamage(
     switch (rawEff) {
       case 'SuperEffective':
         finalDamage = total * 2;
+        if (options.weaknessOverkillBurst && finalDamage > 0) {
+          finalDamage += Math.max(1, Math.floor(finalDamage / 2));
+        }
         break;
       case 'Neutral':
         finalDamage = total;

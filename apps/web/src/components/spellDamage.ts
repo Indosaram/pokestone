@@ -20,17 +20,26 @@ export interface SpellDamageTextResult {
 }
 
 export interface SpellDamagePlayerLike {
-  board: readonly { spell_damage?: number; silenced?: boolean }[];
+  board: readonly {
+    spell_damage?: number;
+    silenced?: boolean;
+    health?: number;
+    status?: { kind: string } | null;
+  }[];
   active_passives?: readonly PassiveEffect[];
 }
 
 /**
  * Mirrors `pokestone_core::keywords::total_spell_damage`:
- * sums non-silenced friendly board minions' `spell_damage` plus all `passive_spell_damage` modifiers.
+ * sums living, awake, non-silenced friendly board minions' `spell_damage` plus all `passive_spell_damage` modifiers.
  */
 export function computeSpellDamageBreakdown(player: SpellDamagePlayerLike): SpellDamageBreakdown {
   const board = player.board.reduce(
-    (sum, m) => sum + (m.silenced ? 0 : Math.max(0, m.spell_damage ?? 0)),
+    (sum, m) =>
+      sum +
+      (m.silenced || m.status?.kind === 'Sleep' || (typeof m.health === 'number' && m.health <= 0)
+        ? 0
+        : Math.max(0, m.spell_damage ?? 0)),
     0,
   );
   const passive = (player.active_passives ?? []).reduce(

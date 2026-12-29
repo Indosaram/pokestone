@@ -458,6 +458,7 @@ pub async fn cosmetics_status_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let out = sync_and_load_cosmetics(&tx, account_id, now)?;
             tx.commit()?;
             Ok(out)
@@ -482,6 +483,7 @@ pub async fn equip_cosmetic_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let current = sync_and_load_cosmetics(&tx, account_id, now)?;
 
             if let Some(ref title_id) = payload.title {

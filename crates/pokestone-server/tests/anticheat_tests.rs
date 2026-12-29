@@ -1512,3 +1512,91 @@ async fn layer5_ranked_gates_wintrade_shadow_pool_presence_and_admin_ban_lifecyc
     assert_eq!(st_login, StatusCode::FORBIDDEN);
     assert_eq!(login_val["error"].as_str(), Some("account_suspended"));
 }
+
+#[tokio::test]
+async fn review_regressions_mulligan_nonce_pow_replay_and_api_404() {
+    // 1. Concurrent PvP Mulligan must accept a client_state_nonce >= 1 && <= current_nonce
+    //    even after the opponent's Mulligan already incremented server state_nonce from 1 -> 2.
+    let mut tracker = MatchTelemetryTracker::new(AntiCheatConfig::production());
+    tracker.set_initial_prompts([1, 1]);
+    assert_eq!(tracker.current_nonce(), 1);
+    let p1_mulligan = GameAction::Mulligan {
+        player: PlayerId::P1,
+        replace_indices: vec![],
+    };
+    assert_eq!(
+        tracker.check_human_action(PlayerId::P1, &p1_mulligan, Some(1)),
+        ActionCheckResult::Allowed
+    );
+    assert_eq!(tracker.on_state_broadcast([0, 1]), 2);
+    let p2_mulligan = GameAction::Mulligan {
+        player: PlayerId::P2,
+        replace_indices: vec![0],
+    };
+    assert_eq!(
+        tracker.check_human_action(PlayerId::P2, &p2_mulligan, Some(1)),
+        ActionCheckResult::Allowed,
+        "P2 Mulligan submitted with initial nonce=1 after P1 advanced nonce->2 must be allowed"
+    );
+
+    // 2. PoW challenge replay must be rejected on second registration attempt,
+    //    admin review on nonexistent account returns 404 (not 500), and unknown /api/* returns 404 JSON.
+    let mut ac = AntiCheatConfig::production();
+    ac.register_pow_bits = 8;
+    ac.admin_token = Some("review-admin-secret".to_string());
+    let srv = spawn_test_server(ac, MatchConfig::default()).await;
+
+    let (st_ch, ch_val) = http_json(&srv.app, Method::GET, "/api/auth/challenge", None, None).await;
+    assert_eq!(st_ch, StatusCode::OK);
+    let ch: PowChallengeResponse = serde_json::from_value(ch_val).unwrap();
+    let nonce = solve_pow(&ch.challenge, ch.difficulty_bits);
+
+    let (st1, _) = http_json(
+        &srv.app,
+        Method::POST,
+        "/api/auth/register",
+        None,
+        Some(json!({
+            "nickname": "PowFirst",
+            "starter_class": "fire",
+            "pow_challenge": ch.challenge,
+            "pow_nonce": nonce
+        })),
+    )
+    .await;
+    assert_eq!(st1, StatusCode::CREATED);
+
+    let (st2, val2) = http_json(
+        &srv.app,
+        Method::POST,
+        "/api/auth/register",
+        None,
+        Some(json!({
+            "nickname": "PowReplay",
+            "starter_class": "water",
+            "pow_challenge": ch.challenge,
+            "pow_nonce": nonce
+        })),
+    )
+    .await;
+    assert_eq!(st2, StatusCode::BAD_REQUEST);
+    assert_eq!(val2["error"].as_str(), Some("invalid_pow_challenge"));
+
+    let (st_missing, _) = http_json(
+        &srv.app,
+        Method::POST,
+        "/api/admin/anticheat/review",
+        Some("review-admin-secret"),
+        Some(json!({
+            "account_id": 999999,
+            "trust_state": TRUST_SHADOW_RESTRICTED,
+            "reason": "nonexistent_check"
+        })),
+    )
+    .await;
+    assert_eq!(st_missing, StatusCode::NOT_FOUND);
+
+    let (st_404, val_404) = http_json(&srv.app, Method::GET, "/api/does-not-exist", None, None).await;
+    assert_eq!(st_404, StatusCode::NOT_FOUND);
+    assert_eq!(val_404["error"].as_str(), Some("not_found"));
+}

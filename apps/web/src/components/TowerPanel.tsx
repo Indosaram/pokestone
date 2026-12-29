@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { assetManifest, getAssetsByDexId } from '../assets/manifest';
 import { CardRowList } from './CardRow';
 import { GameIcon } from './GameIcon';
@@ -109,6 +109,16 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
   const [pickedRelic, setPickedRelic] = useState<number>(0);
   const [campAction, setCampAction] = useState<'none' | 'trim' | 'forge'>('none');
   const [campCardIndex, setCampCardIndex] = useState<number>(0);
+
+  const activeRunIdForReset = status?.active_run?.id;
+  const draftClearedFloor = status?.active_run?.pending_draft?.cleared_floor;
+  const draftRerollCount = status?.active_run?.pending_draft?.reroll_count;
+  useEffect(() => {
+    setPickedBucket(0);
+    setPickedRelic(0);
+    setCampAction('none');
+    setCampCardIndex(0);
+  }, [activeRunIdForReset, draftClearedFloor, draftRerollCount]);
 
   const starterBudget = status?.starter_budget ?? 10;
   const maxStarters = status?.max_starters ?? 6;
@@ -647,8 +657,11 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
   if (activeRun.status === 'awaiting_draft' && draft) {
     const hasRelics = draft.relic_choices.length > 0;
     const shinySet = new Set(activeRun.shiny_indices ?? []);
-    const canTrim = activeRun.deck.length > 6;
+    const canTrim = activeRun.deck.length > 8;
+    const canForge = activeRun.deck.some((_, i) => !shinySet.has(i));
     const campStepNum = hasRelics ? 3 : 2;
+    const safeBucket = Math.min(pickedBucket, Math.max(0, draft.card_buckets.length - 1));
+    const safeRelic = Math.min(pickedRelic, Math.max(0, draft.relic_choices.length - 1));
     const safeCardIndex = Math.min(campCardIndex, Math.max(0, activeRun.deck.length - 1));
     const forgeAlreadyShiny = campAction === 'forge' && shinySet.has(safeCardIndex);
 
@@ -847,13 +860,14 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
                 type="button"
                 data-testid="tower-camp-forge"
                 aria-pressed={campAction === 'forge'}
+                disabled={!canForge}
                 onClick={() => {
                   matchAudio.playUiSelect();
                   setCampAction('forge');
                   const firstNonShiny = activeRun.deck.findIndex((_, i) => !shinySet.has(i));
                   if (firstNonShiny >= 0) setCampCardIndex(firstNonShiny);
                 }}
-                className="pk-tab"
+                className="pk-tab disabled:opacity-45"
               >
                 {t('Shiny Forge (+1/+1)')}
               </button>
@@ -904,17 +918,16 @@ export const TowerPanel: React.FC<TowerPanelProps> = ({
             onClick={() => {
               matchAudio.playCardFlip();
               if (campAction === 'none') {
-                onSubmitDraft(activeRun.id, pickedBucket, hasRelics ? pickedRelic : undefined);
+                onSubmitDraft(activeRun.id, safeBucket, hasRelics ? safeRelic : undefined);
               } else {
                 onSubmitDraft(
                   activeRun.id,
-                  pickedBucket,
-                  hasRelics ? pickedRelic : undefined,
+                  safeBucket,
+                  hasRelics ? safeRelic : undefined,
                   campAction,
                   safeCardIndex,
                 );
               }
-              setCampAction('none');
             }}
             className="pk-btn min-w-[210px] text-[18px]"
           >

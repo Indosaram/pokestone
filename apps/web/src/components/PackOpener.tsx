@@ -406,6 +406,17 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     rootRef.current?.scrollIntoView({ block: 'start' });
   }, []);
 
+  const flipTimersRef = useRef<number[]>([]);
+  const revealedSetRef = useRef<Set<number>>(new Set());
+  const [isRevealingAll, setIsRevealingAll] = useState(false);
+
+  const clearFlipTimers = () => {
+    for (const id of flipTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    flipTimersRef.current = [];
+  };
+
   useEffect(() => {
     return () => {
       if (burstTimerRef.current !== null) {
@@ -414,12 +425,16 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
       if (revealFanfareTimerRef.current !== null) {
         window.clearTimeout(revealFanfareTimerRef.current);
       }
+      clearFlipTimers();
     };
   }, []);
 
   // Reset reveal state when external cards prop changes
   useEffect(() => {
     if (cards && cards.length > 0) {
+      clearFlipTimers();
+      revealedSetRef.current.clear();
+      setIsRevealingAll(false);
       setStage('sealed');
       setRevealedIndices([]);
       setMassFilter('all');
@@ -488,17 +503,27 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   };
 
   const handleFlipCard = (index: number) => {
-    if (stage !== 'revealing' || revealedIndices.includes(index)) return;
-    const at = pointOf(rootRef.current?.querySelector(`[data-testid="pack-card-back-${index}"]`));
+    if (stage !== 'revealing' || revealedSetRef.current.has(index)) return;
     const card = activeCards[index];
+    if (!card) return;
+    revealedSetRef.current.add(index);
+    const at = pointOf(rootRef.current?.querySelector(`[data-testid="pack-card-back-${index}"]`));
     audio.playPackReveal(card.rarity, card.finish === 'golden');
     if (at && fxRef.current) cardReveal(fxRef.current, at, card.rarity, card.finish === 'golden');
     setRevealedIndices((prev) => (prev.includes(index) ? prev : [...prev, index]));
   };
 
   const handleFlipAll = () => {
-    const hidden = activeCards.map((_, index) => index).filter((i) => !revealedIndices.includes(i));
-    hidden.forEach((index, order) => window.setTimeout(() => handleFlipCard(index), order * 130));
+    if (isRevealingAll) return;
+    const hidden = activeCards
+      .map((_, index) => index)
+      .filter((i) => !revealedSetRef.current.has(i));
+    if (hidden.length === 0) return;
+    setIsRevealingAll(true);
+    hidden.forEach((index, order) => {
+      const id = window.setTimeout(() => handleFlipCard(index), order * 130);
+      flipTimersRef.current.push(id);
+    });
   };
 
   const allRevealed =
@@ -514,6 +539,9 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
 
   const handleResetDemoPack = () => {
     audio.playPackGrab();
+    clearFlipTimers();
+    revealedSetRef.current.clear();
+    setIsRevealingAll(false);
     if (burstTimerRef.current !== null) {
       window.clearTimeout(burstTimerRef.current);
       burstTimerRef.current = null;
@@ -1060,8 +1088,9 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
               <button
                 type="button"
                 data-testid="pack-reveal-all-button"
+                disabled={isRevealingAll}
                 onClick={handleFlipAll}
-                className="pk-btn whitespace-nowrap text-[20px]"
+                className="pk-btn whitespace-nowrap text-[20px] disabled:opacity-50"
               >
                 {t('Reveal All')}
               </button>

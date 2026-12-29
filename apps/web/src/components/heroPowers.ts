@@ -43,7 +43,7 @@ export const HERO_POWER_META: Record<HeroClass, HeroPowerUiMeta> = {
   },
   Water: {
     name: t('Water Totem'),
-    description: t('Summon a 1/1 Water Totem.'),
+    description: t('Summon a random non-duplicate Water Totem.'),
     cost: 2,
   },
   Ghost: {

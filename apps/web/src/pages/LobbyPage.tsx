@@ -236,14 +236,27 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
   const handleCopyRoomCode = async (code: string) => {
     matchAudio.playUiClick();
+    let copied = false;
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(code);
+        copied = true;
+      } else if (typeof document !== 'undefined') {
+        const textarea = document.createElement('textarea');
+        textarea.value = code;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
       }
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 1800);
     } catch {
-      setCopiedCode(false);
+      copied = false;
+    }
+    setCopiedCode(copied);
+    if (copied) {
+      setTimeout(() => setCopiedCode(false), 1800);
     }
   };
 
@@ -514,11 +527,15 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     { id: 'ai', label: t('Practice') },
   ];
 
-  // Tower and Arena bring their own deck, and nothing launches without one, so the launch panel stays away.
-  const usesOwnDeck = mode !== 'tower' && mode !== 'arena';
-  const showSidePanel = isBusyWaiting || (usesOwnDeck && (isLoadingDecks || validDecks.length > 0));
-
   const unclaimedSeason = rankedStatus?.season_history?.find((s) => !s.reward_claimed) ?? null;
+
+  // Tower and Arena bring their own deck, and nothing launches without one, so the launch panel stays away
+  // unless an unclaimed Ranked season reward is waiting.
+  const usesOwnDeck = mode !== 'tower' && mode !== 'arena';
+  const showSidePanel =
+    isBusyWaiting ||
+    (mode === 'ranked' && unclaimedSeason !== null) ||
+    (usesOwnDeck && (isLoadingDecks || validDecks.length > 0));
 
   return (
     <main data-testid="lobby-page" className="pk-stage flex flex-col gap-2.5 px-4 pb-4 pt-3">

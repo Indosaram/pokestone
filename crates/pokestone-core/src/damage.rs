@@ -101,8 +101,8 @@ pub fn ensure_type_burst_available(
     Ok(())
 }
 
-/// Consumes exactly one Type Effectiveness burst charge from `player` and returns
-/// the number of charges remaining.
+/// Consumes exactly one Type Effectiveness burst charge from `player` for a Type Burst attack/spell
+/// and returns the number of charges remaining.
 pub fn consume_type_burst_charge(
     state: &mut GameState,
     player: PlayerId,
@@ -111,6 +111,19 @@ pub fn consume_type_burst_charge(
     let p = state.player_mut(player);
     p.hero.type_burst_charges -= 1;
     p.battle_stats.type_bursts_used = p.battle_stats.type_bursts_used.saturating_add(1);
+    Ok(p.hero.type_burst_charges)
+}
+
+/// Consumes exactly one Type Energy charge from `player` for Type Guard (does not count as a
+/// Type Burst attack/spell in `battle_stats.type_bursts_used`).
+pub(crate) fn consume_type_guard_charge(
+    state: &mut GameState,
+    player: PlayerId,
+) -> Result<u8, EngineError> {
+    ensure_type_burst_available(state, player)?;
+    let p = state.player_mut(player);
+    p.hero.type_burst_charges -= 1;
+    p.battle_stats.type_guards_used = p.battle_stats.type_guards_used.saturating_add(1);
     Ok(p.hero.type_burst_charges)
 }
 
@@ -388,14 +401,18 @@ pub fn apply_damage(
                 if let Some(armor_gain) = passive_focus_sash_armor(&p.active_passives) {
                     p.hero.hp = 1;
                     p.hero.armor = p.hero.armor.saturating_add(armor_gain);
+                    p.battle_stats.armor_gained =
+                        p.battle_stats.armor_gained.saturating_add(armor_gain);
                     p.focus_sash_used = true;
                 }
             }
             outcome.actual_damage = raw_damage;
 
+            let mut hero_frozen_now = false;
             if modifiers.freeze {
                 p.hero.frozen = true;
                 outcome.target_frozen = true;
+                hero_frozen_now = true;
             }
 
             if let Some(attacker_owner) =
@@ -414,6 +431,12 @@ pub fn apply_damage(
                 amount: outcome.actual_damage,
                 effectiveness,
             });
+            if hero_frozen_now {
+                state.event_queue.push(GameEvent::StatusApplied {
+                    target,
+                    status: StatusKind::Freeze,
+                });
+            }
         }
         TargetRef::Minion(eid) => {
             let mut found = false;
@@ -444,18 +467,19 @@ pub fn apply_damage(
                     m.health -= raw_damage;
                     outcome.actual_damage = raw_damage;
 
-                    // Any actual damage wakes a sleeping minion immediately.
-                    if m.is_asleep() && m.health > 0 {
-                        m.status = None;
-                        woke_from_sleep = true;
-                    }
-
                     if modifiers.poisonous {
                         // Destroy minion during Death Processing Phase regardless of remaining HP.
                         m.health = m.health.min(0);
                         outcome.killed_by_poisonous = true;
                     }
-                    if modifiers.freeze {
+
+                    // Any actual non-lethal damage wakes a sleeping minion immediately.
+                    if m.is_asleep() && m.health > 0 {
+                        m.status = None;
+                        woke_from_sleep = true;
+                    }
+
+                    if modifiers.freeze && m.health > 0 {
                         if is_immune_to_status(m.pokemon_type, StatusKind::Freeze) {
                             freeze_immune_type = Some(m.pokemon_type);
                         } else if m.status.is_none() {

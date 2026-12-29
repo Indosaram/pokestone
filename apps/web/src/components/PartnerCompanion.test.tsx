@@ -272,4 +272,46 @@ describe('PartnerCompanion', () => {
       window.matchMedia = prevMatchMedia;
     }
   });
+
+  it('keeps manual 18-type selection across parent re-renders with new enemyTargets arrays', () => {
+    const onTab = vi.fn();
+    const onClose = vi.fn();
+    const onEmote = vi.fn();
+
+    const { rerender } = render(
+      <PartnerQuickMenu
+        open={true}
+        activeTab="types"
+        onSelectTab={onTab}
+        onClose={onClose}
+        enemyTargets={[{ label: 'Red', pokemonType: 'Fire' }]}
+        inverseRoomActive={false}
+        quests={SAMPLE_QUESTS}
+        questsLoading={false}
+        emoteCooldownMs={0}
+        onSendEmote={onEmote}
+      />,
+    );
+
+    const dragonChip = screen.getByRole('button', { name: 'Dragon' });
+    fireEvent.click(dragonChip);
+    expect(dragonChip.getAttribute('aria-pressed')).toBe('true');
+
+    // Re-render with a new enemyTargets array reference (as MatchPage does on every state update)
+    rerender(
+      <PartnerQuickMenu
+        open={true}
+        activeTab="types"
+        onSelectTab={onTab}
+        onClose={onClose}
+        enemyTargets={[{ label: 'Red', pokemonType: 'Fire' }]}
+        inverseRoomActive={false}
+        quests={SAMPLE_QUESTS}
+        questsLoading={false}
+        emoteCooldownMs={0}
+        onSendEmote={onEmote}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Dragon' }).getAttribute('aria-pressed')).toBe('true');
+  });
 });

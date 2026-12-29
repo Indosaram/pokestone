@@ -307,21 +307,22 @@ pub fn translate_placeholders_to_pg(sql: &str) -> String {
     let mut next_positional: usize = 1;
 
     while i < bytes.len() {
-        let ch = bytes[i] as char;
         if in_single_quote {
-            out.push(ch);
-            if ch == '\'' {
-                if i + 1 < bytes.len() && bytes[i + 1] as char == '\'' {
+            let scalar = sql[i..].chars().next().unwrap();
+            out.push(scalar);
+            if scalar == '\'' {
+                if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
                     out.push('\'');
                     i += 2;
                     continue;
                 }
                 in_single_quote = false;
             }
-            i += 1;
+            i += scalar.len_utf8();
             continue;
         }
 
+        let ch = bytes[i] as char;
         if ch == '\'' {
             in_single_quote = true;
             out.push(ch);
@@ -741,7 +742,7 @@ impl Db {
         })
     }
 
-    fn configure_and_migrate_sqlite(conn: Connection) -> Result<Self, DbError> {
+    fn configure_and_migrate_sqlite(mut conn: Connection) -> Result<Self, DbError> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA busy_timeout = 5000;
@@ -752,50 +753,59 @@ impl Db {
         let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
         if user_version < 2 {
             // Guard against partially-migrated DBs that already have `dust` on `accounts`.
-            let has_dust: bool = conn
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let has_dust: bool = tx
                 .prepare("PRAGMA table_info(accounts);")?
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(Result::ok)
                 .any(|col| col == "dust");
             if !has_dust {
-                conn.execute_batch(MIGRATION_002_META)?;
+                tx.execute_batch(MIGRATION_002_META)?;
             }
-            conn.execute_batch("PRAGMA user_version = 2;")?;
+            tx.execute_batch("PRAGMA user_version = 2;")?;
+            tx.commit()?;
         }
         if user_version < 3 {
-            let has_title: bool = conn
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let has_title: bool = tx
                 .prepare("PRAGMA table_info(accounts);")?
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(Result::ok)
                 .any(|col| col == "equipped_title");
             if !has_title {
-                conn.execute_batch(MIGRATION_003_EXPANSIONS)?;
+                tx.execute_batch(MIGRATION_003_EXPANSIONS)?;
             }
-            conn.execute_batch("PRAGMA user_version = 3;")?;
+            tx.execute_batch("PRAGMA user_version = 3;")?;
+            tx.commit()?;
         }
         if user_version < 4 {
-            let has_partner: bool = conn
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let has_partner: bool = tx
                 .prepare("PRAGMA table_info(accounts);")?
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(Result::ok)
                 .any(|col| col == "equipped_partner_dex_id");
             if !has_partner {
-                conn.execute_batch(MIGRATION_004_PARTNER)?;
+                tx.execute_batch(MIGRATION_004_PARTNER)?;
             }
-            conn.execute_batch("PRAGMA user_version = 4;")?;
+            tx.execute_batch("PRAGMA user_version = 4;")?;
+            tx.commit()?;
         }
         if user_version < 5 {
-            conn.execute_batch(MIGRATION_005_ANTICHEAT)?;
-            conn.execute_batch("PRAGMA user_version = 5;")?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            tx.execute_batch(MIGRATION_005_ANTICHEAT)?;
+            tx.execute_batch("PRAGMA user_version = 5;")?;
+            tx.commit()?;
         }
         if user_version < 6 {
-            let has_params_json: bool = conn
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let has_params_json: bool = tx
                 .prepare("PRAGMA table_info(challenge_quests);")?
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(Result::ok)
                 .any(|col| col == "params_json");
             if !has_params_json {
-                conn.execute_batch(MIGRATION_006_QUESTS)?;
+                tx.execute_batch(MIGRATION_006_QUESTS)?;
             } else {
                 // Apply CREATE TABLE IF NOT EXISTS statements idempotently without duplicate ALTER.
                 let without_alter = MIGRATION_006_QUESTS
@@ -803,27 +813,30 @@ impl Db {
                     .filter(|l| !l.trim_start().starts_with("ALTER TABLE challenge_quests"))
                     .collect::<Vec<_>>()
                     .join("\n");
-                conn.execute_batch(&without_alter)?;
+                tx.execute_batch(&without_alter)?;
             }
-            conn.execute_batch("PRAGMA user_version = 6;")?;
+            tx.execute_batch("PRAGMA user_version = 6;")?;
+            tx.commit()?;
         }
         if user_version < 7 {
-            let has_starters_json: bool = conn
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let has_starters_json: bool = tx
                 .prepare("PRAGMA table_info(tower_runs);")?
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(Result::ok)
                 .any(|col| col == "starters_json");
             if !has_starters_json {
-                conn.execute_batch(MIGRATION_007_TOWER_META)?;
+                tx.execute_batch(MIGRATION_007_TOWER_META)?;
             } else {
                 let without_alter = MIGRATION_007_TOWER_META
                     .lines()
                     .filter(|l| !l.trim_start().starts_with("ALTER TABLE tower_runs"))
                     .collect::<Vec<_>>()
                     .join("\n");
-                conn.execute_batch(&without_alter)?;
+                tx.execute_batch(&without_alter)?;
             }
-            conn.execute_batch("PRAGMA user_version = 7;")?;
+            tx.execute_batch("PRAGMA user_version = 7;")?;
+            tx.commit()?;
         }
         // Idempotent guard for local DBs that reached v5 before 004_partner_pokemon was applied.
         let has_partner_post: bool = conn

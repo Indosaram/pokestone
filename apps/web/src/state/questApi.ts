@@ -1,5 +1,10 @@
 import { serverText, t } from '../i18n';
-import { getApiBase, handleSessionExpired } from './authStore';
+import {
+  getApiBase,
+  getAuthState,
+  handleAccountSuspended,
+  handleSessionExpired,
+} from './authStore';
 import type { PokedexSummary, QuestSummary } from './collectionApi';
 
 export interface WeeklyQuestItem {
@@ -174,8 +179,14 @@ async function requestQuestJson<T>(
     } catch {
       // ignore non-json error response
     }
-    if (response.status === 401) {
+    if (response.status === 401 && getAuthState().sessionToken === sessionToken) {
       handleSessionExpired(message);
+    } else if (
+      response.status === 403 &&
+      code === 'account_suspended' &&
+      getAuthState().sessionToken === sessionToken
+    ) {
+      handleAccountSuspended(message);
     }
     throw new QuestApiError(response.status, code, message);
   }

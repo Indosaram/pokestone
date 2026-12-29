@@ -149,9 +149,15 @@ async function main() {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        POKESTONE_HOST: '127.0.0.1',
         POKESTONE_PORT: String(SERVER_PORT),
         POKESTONE_DB_PATH: tmpDbPath,
+        DATABASE_URL: '',
+        POKESTONE_STATIC_DIR: '',
         POKESTONE_REGISTER_MAX: process.env.POKESTONE_REGISTER_MAX ?? '500',
+        POKESTONE_REGISTER_POW_BITS: process.env.POKESTONE_REGISTER_POW_BITS ?? '0',
+        POKESTONE_QUEST_REROLL_COOLDOWN_SECS: process.env.POKESTONE_QUEST_REROLL_COOLDOWN_SECS ?? '0',
+        POKESTONE_API_MAX_REQUESTS_PER_MIN: process.env.POKESTONE_API_MAX_REQUESTS_PER_MIN ?? '0',
       },
     });
     children.push(serverProc);

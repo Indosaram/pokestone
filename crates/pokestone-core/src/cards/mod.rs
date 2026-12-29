@@ -334,6 +334,17 @@ impl CardEffect {
     /// True when this effect can deal damage to at least one Minion for the chosen `target`.
     /// Heroes are defensively typeless (always x1), so hero-only effects cannot spend Type Burst.
     pub fn deals_minion_damage(&self, target: Option<TargetRef>) -> bool {
+        self.deals_minion_damage_with_context(target, None, true)
+    }
+
+    /// Context-aware version of [`Self::deals_minion_damage`] that inspects only the active
+    /// `ChooseOne` / `Combo` branch.
+    pub fn deals_minion_damage_with_context(
+        &self,
+        target: Option<TargetRef>,
+        choose_one_index: Option<usize>,
+        combo_active: bool,
+    ) -> bool {
         match self {
             CardEffect::DealDamage { .. }
             | CardEffect::DealDamageToMinion { .. }
@@ -341,14 +352,33 @@ impl CardEffect {
             CardEffect::DealDamageToEnemyHero { .. } => false,
             CardEffect::DealDamageAoe { .. } | CardEffect::DealDamageAllMinions { .. } => true,
             CardEffect::Combo { base, bonus } => {
-                base.deals_minion_damage(target) || bonus.deals_minion_damage(target)
+                base.deals_minion_damage_with_context(target, choose_one_index, combo_active)
+                    || (combo_active
+                        && bonus.deals_minion_damage_with_context(
+                            target,
+                            choose_one_index,
+                            combo_active,
+                        ))
             }
-            CardEffect::ChooseOne { option_a, option_b } => {
-                option_a.deals_minion_damage(target) || option_b.deals_minion_damage(target)
-            }
-            CardEffect::Compound(steps) => {
-                steps.iter().any(|s| s.deals_minion_damage(target))
-            }
+            CardEffect::ChooseOne { option_a, option_b } => match choose_one_index {
+                Some(0) => {
+                    option_a.deals_minion_damage_with_context(target, choose_one_index, combo_active)
+                }
+                Some(1) => {
+                    option_b.deals_minion_damage_with_context(target, choose_one_index, combo_active)
+                }
+                _ => {
+                    option_a.deals_minion_damage_with_context(target, choose_one_index, combo_active)
+                        || option_b.deals_minion_damage_with_context(
+                            target,
+                            choose_one_index,
+                            combo_active,
+                        )
+                }
+            },
+            CardEffect::Compound(steps) => steps
+                .iter()
+                .any(|s| s.deals_minion_damage_with_context(target, choose_one_index, combo_active)),
             _ => false,
         }
     }
@@ -1435,14 +1465,20 @@ pub(crate) fn execute_inflict_status(
     match scope {
         StatusTargetScope::TargetEnemyMinion => {
             let target_eid = match target {
-                Some(TargetRef::Minion(eid)) => Some(eid),
+                Some(TargetRef::Minion(eid)) => state
+                    .player(opponent)
+                    .board
+                    .iter()
+                    .find(|m| m.entity_id == eid && m.health > 0)
+                    .map(|m| m.entity_id),
                 // Explicit Hero target never falls back to a minion.
                 Some(TargetRef::Hero(_)) => None,
+                // Never bypass Stealth when no explicit target was supplied.
                 None => state
                     .player(opponent)
                     .board
                     .iter()
-                    .find(|m| m.health > 0)
+                    .find(|m| m.health > 0 && !m.stealth)
                     .map(|m| m.entity_id),
             };
             if let Some(eid) = target_eid {

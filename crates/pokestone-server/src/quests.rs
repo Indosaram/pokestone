@@ -25,7 +25,7 @@ use pokestone_core::{HeroClass, MatchBattleStats};
 use rand::{rngs::OsRng, Rng};
 use serde::{Deserialize, Serialize};
 
-use crate::anticheat::{add_daily_usage, load_daily_usage, TRUST_SHADOW_RESTRICTED};
+use crate::anticheat::{add_daily_usage, is_shadow_or_worse, load_daily_usage};
 use crate::auth::{authenticate_bearer, AuthError};
 use crate::db::{Db, DbError, DbQuery, OptionalExt};
 use crate::db_params;
@@ -2049,7 +2049,7 @@ fn load_achievements<C: DbQuery>(
         let progress = raw_prog.min(def.target_count).max(0);
         let completed = progress >= def.target_count;
         let claimed = claimed_ids.contains(&def.id);
-        let held_by_review = def.pvp_gated && snap.trust_state == TRUST_SHADOW_RESTRICTED;
+        let held_by_review = def.pvp_gated && is_shadow_or_worse(&snap.trust_state);
         if completed {
             earned_points += def.points;
         }
@@ -2890,35 +2890,47 @@ pub async fn claim_all_quests_handler(
             let mut total_bundle = ClaimedRewardBundle::default();
             let mut claimed_count = 0_i64;
 
-            let merge = |dst: &mut ClaimedRewardBundle, src: ClaimedRewardBundle| {
-                dst.gold += src.gold;
-                dst.dust += src.dust;
-                for (cls, cnt) in src.class_packs {
-                    *dst.class_packs.entry(cls).or_insert(0) += cnt;
-                }
-                dst.cosmetics.extend(src.cosmetics);
-            };
-
             if filter_cat == "all" || filter_cat == "weekly" {
                 for q in &initial.weekly_quests {
                     if q.completed && !q.claimed {
-                        if let Ok(b) =
-                            claim_single_in_tx(&tx, account_id, "weekly", &q.id.to_string(), now)?
-                        {
-                            merge(&mut total_bundle, b);
+                        let updated = tx.execute(
+                            "UPDATE weekly_quests
+                             SET claimed = 1, claimed_at = ?1, updated_at = ?1
+                             WHERE id = ?2 AND account_id = ?3 AND completed = 1 AND claimed = 0;",
+                            db_params![now, q.id, account_id],
+                        )?;
+                        if updated == 1 {
+                            total_bundle.gold += q.reward_gold;
+                            total_bundle.dust += q.reward_dust;
+                            if let Some(ref cls) = q.reward_class_pack_class {
+                                *total_bundle.class_packs.entry(cls.clone()).or_insert(0) += 1;
+                            }
                             claimed_count += 1;
                         }
                     }
                 }
                 if initial.weekly_chest.claimable {
-                    if let Ok(b) = claim_single_in_tx(
-                        &tx,
-                        account_id,
-                        "weekly_chest",
-                        &initial.week_key,
-                        now,
-                    )? {
-                        merge(&mut total_bundle, b);
+                    let inserted = tx.execute(
+                        "INSERT INTO weekly_chest_claims (
+                            account_id, week_key, reward_gold, reward_dust, reward_class_pack_class, claimed_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                         ON CONFLICT(account_id, week_key) DO NOTHING;",
+                        db_params![
+                            account_id,
+                            initial.week_key,
+                            WEEKLY_CHEST_REWARD_GOLD,
+                            WEEKLY_CHEST_REWARD_DUST,
+                            initial.starter_class,
+                            now
+                        ],
+                    )?;
+                    if inserted == 1 {
+                        total_bundle.gold += WEEKLY_CHEST_REWARD_GOLD;
+                        total_bundle.dust += WEEKLY_CHEST_REWARD_DUST;
+                        *total_bundle
+                            .class_packs
+                            .entry(initial.starter_class.clone())
+                            .or_insert(0) += 1;
                         claimed_count += 1;
                     }
                 }
@@ -2928,10 +2940,24 @@ pub async fn claim_all_quests_handler(
                 for ch in &initial.story_chapters {
                     for s in &ch.steps {
                         if s.claimable {
-                            if let Ok(b) =
-                                claim_single_in_tx(&tx, account_id, "story", &s.id, now)?
-                            {
-                                merge(&mut total_bundle, b);
+                            let updated = tx.execute(
+                                "UPDATE story_quest_progress
+                                 SET claimed = 1, claimed_at = ?1, updated_at = ?1
+                                 WHERE account_id = ?2 AND quest_id = ?3 AND completed = 1 AND claimed = 0;",
+                                db_params![now, account_id, s.id],
+                            )?;
+                            if updated == 1 {
+                                total_bundle.gold += s.reward_gold;
+                                total_bundle.dust += s.reward_dust;
+                                if s.reward_class_packs > 0 {
+                                    *total_bundle
+                                        .class_packs
+                                        .entry(initial.starter_class.clone())
+                                        .or_insert(0) += s.reward_class_packs;
+                                }
+                                if let Some(ref cos) = s.reward_cosmetic_id {
+                                    total_bundle.cosmetics.push(cos.clone());
+                                }
                                 claimed_count += 1;
                             }
                         }
@@ -2945,10 +2971,31 @@ pub async fn claim_all_quests_handler(
             {
                 for a in &initial.achievements {
                     if a.claimable {
-                        if let Ok(b) =
-                            claim_single_in_tx(&tx, account_id, "achievement", &a.id, now)?
-                        {
-                            merge(&mut total_bundle, b);
+                        let inserted = tx.execute(
+                            "INSERT INTO achievement_claims (
+                                account_id, achievement_id, reward_gold, reward_dust,
+                                reward_class_pack_class, reward_cosmetic_id, claimed_at
+                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                             ON CONFLICT(account_id, achievement_id) DO NOTHING;",
+                            db_params![
+                                account_id,
+                                a.id,
+                                a.reward_gold,
+                                a.reward_dust,
+                                a.reward_class_pack_class,
+                                a.reward_cosmetic_id,
+                                now
+                            ],
+                        )?;
+                        if inserted == 1 {
+                            total_bundle.gold += a.reward_gold;
+                            total_bundle.dust += a.reward_dust;
+                            if let Some(ref cls) = a.reward_class_pack_class {
+                                *total_bundle.class_packs.entry(cls.clone()).or_insert(0) += 1;
+                            }
+                            if let Some(ref cos) = a.reward_cosmetic_id {
+                                total_bundle.cosmetics.push(cos.clone());
+                            }
                             claimed_count += 1;
                         }
                     }
@@ -2962,14 +3009,23 @@ pub async fn claim_all_quests_handler(
             {
                 for m in &initial.pokedex.milestones {
                     if m.claimable {
-                        if let Ok(b) =
-                            claim_single_in_tx(&tx, account_id, "pokedex", &m.id, now)?
-                        {
-                            merge(&mut total_bundle, b);
+                        let inserted = tx.execute(
+                            "INSERT INTO pokedex_claims (account_id, milestone_id, claimed_at)
+                             VALUES (?1, ?2, ?3)
+                             ON CONFLICT(account_id, milestone_id) DO NOTHING;",
+                            db_params![account_id, m.id, now],
+                        )?;
+                        if inserted == 1 {
+                            total_bundle.gold += m.reward_gold;
+                            total_bundle.dust += m.reward_dust;
                             claimed_count += 1;
                         }
                     }
                 }
+            }
+
+            if claimed_count > 0 {
+                apply_reward_bundle_in_tx(&tx, account_id, &total_bundle, now)?;
             }
 
             let hub = load_quest_hub_in_tx(&tx, account_id, daily_cap, weekly_cap, now)?;

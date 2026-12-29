@@ -1791,4 +1791,185 @@ describe('MatchPage & MatchAudioEngine (Todo 19)', () => {
     expect(screen.getByTestId('player-hero-medallion-hp')).toHaveTextContent('0/30');
     expect(screen.getByTestId('player-hero-medallion-hp-fill')).toHaveStyle({ transform: 'scaleX(0)' });
   });
+
+  it('deduplicates innate-and-afflicted status tooltip keys and blanks silenced minion rules text', () => {
+    const { client } = createMockClient();
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const match = createMockMatch();
+      match.state.players[1].board = [
+        {
+          entity_id: 305,
+          card_id: 'dark_poison_14',
+          owner: 'P2',
+          finish: 'Normal',
+          pokemon_type: 'Dark',
+          attack: 7,
+          health: 7,
+          max_health: 7,
+          keywords: ['Battlecry', 'Sleep'],
+          spell_damage: 0,
+          divine_shield: false,
+          stealth: false,
+          frozen: false,
+          status: { kind: 'Sleep', turns_left: 2 },
+          silenced: false,
+          summoning_sick: false,
+          attacks_this_turn: 0,
+          summon_seq: 2,
+        },
+        {
+          entity_id: 306,
+          card_id: 'grass_03',
+          owner: 'P2',
+          finish: 'Normal',
+          pokemon_type: 'Grass',
+          attack: 2,
+          health: 4,
+          max_health: 4,
+          keywords: ['Taunt'],
+          spell_damage: 0,
+          divine_shield: false,
+          stealth: false,
+          frozen: false,
+          silenced: true,
+          summoning_sick: false,
+          attacks_this_turn: 0,
+          summon_seq: 3,
+        },
+      ];
+
+      render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+      // Hover Darkrai afflicted with Sleep (same keyword as innate Sleep) -> no duplicate React key error
+      fireEvent.mouseEnter(screen.getByTestId('minion-token-305'));
+      const inspector = screen.getByTestId('battle-card-inspector');
+      expect(inspector).toBeInTheDocument();
+      const dupKeyErrors = consoleErrorSpy.mock.calls.filter((args) =>
+        args.some((a) => typeof a === 'string' && a.includes('same key')),
+      );
+      expect(dupKeyErrors).toHaveLength(0);
+
+      // Hover silenced minion -> Silence note shown, original rules text hidden
+      fireEvent.mouseLeave(screen.getByTestId('minion-token-305'));
+      fireEvent.mouseEnter(screen.getByTestId('minion-token-306'));
+      expect(screen.getByTestId('battle-card-inspector')).toBeInTheDocument();
+      expect(screen.getByTestId('battle-card-inspector').textContent).not.toContain('Divine Shield');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('preserves Evolve targeted-Battlecry selection when a trailing stage click follows drag release', () => {
+    const { client, sent } = createMockClient();
+    const silentAudio = new MatchAudioEngine({ factory: () => null });
+    const match = createMockMatch();
+    match.state.players[0].mana = 6;
+    match.state.players[0].hand = [
+      { entity_id: 110, card_id: 'fire_02', finish: 'Normal', cost: 4, owner: 'P1' },
+    ];
+    match.validActions = [
+      {
+        action: {
+          Evolve: {
+            player: 'P1',
+            hand_index: 0,
+            onto: 201,
+            target: { Minion: 201 },
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: false,
+      },
+      {
+        action: {
+          Evolve: {
+            player: 'P1',
+            hand_index: 0,
+            onto: 201,
+            target: { Minion: 301 },
+            choose_one_index: null,
+            apply_type_effectiveness: false,
+          },
+        },
+        can_apply_type_effectiveness: true,
+      },
+      { action: { EndTurn: { player: 'P1' } }, can_apply_type_effectiveness: false },
+    ];
+
+    render(<MatchPage match={match} client={client} audio={silentAudio} />);
+
+    const handCard = screen.getByTestId('card-view-fire_02');
+    const baseMinion = screen.getByTestId('minion-token-201');
+    const stage = screen.getByTestId('active-match-stage');
+
+    vi.spyOn(handCard, 'getBoundingClientRect').mockReturnValue({
+      x: 500,
+      y: 620,
+      left: 500,
+      top: 620,
+      right: 600,
+      bottom: 700,
+      width: 100,
+      height: 80,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(baseMinion.parentElement!, 'getBoundingClientRect').mockReturnValue({
+      x: 500,
+      y: 400,
+      left: 500,
+      top: 400,
+      right: 600,
+      bottom: 500,
+      width: 100,
+      height: 100,
+      toJSON: () => ({}),
+    });
+
+    const dispatchPointer = (
+      target: Window | Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      coords: { clientX: number; clientY: number; button?: number },
+    ) => {
+      fireEvent(
+        target,
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: coords.button ?? 0,
+          clientX: coords.clientX,
+          clientY: coords.clientY,
+        }),
+      );
+    };
+
+    // Drag card onto friendly base minion (201) -> enters Evolve Battlecry targeting mode
+    dispatchPointer(handCard, 'pointerdown', { button: 0, clientX: 550, clientY: 660 });
+    dispatchPointer(window, 'pointermove', { clientX: 550, clientY: 450 });
+    dispatchPointer(window, 'pointerup', { clientX: 550, clientY: 450 });
+
+    // Synthetic trailing click dispatched by browser on LCA stage at drop coordinates
+    fireEvent.click(stage, { clientX: 550, clientY: 450 });
+
+    // Must NOT have self-targeted minion 201 or cancelled targeting!
+    expect(sent).toHaveLength(0);
+    expect(stage).toHaveAttribute('data-targeting', 'true');
+
+    // Now explicit user click on enemy minion 301 dispatches the Evolve onto 201 targeting 301
+    fireEvent.click(screen.getByTestId('minion-token-301'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      Evolve: {
+        player: 'P1',
+        hand_index: 0,
+        onto: 201,
+        target: { Minion: 301 },
+        choose_one_index: null,
+        apply_type_effectiveness: false,
+      },
+    });
+  });
 });

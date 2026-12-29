@@ -13,8 +13,7 @@ FROM rust:1.92-slim-bookworm AS rust-builder
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY apps/web/src/assets/manifest.json ./apps/web/src/assets/manifest.json
-RUN cargo build --release --jobs 2 --bin pokestone-server
+RUN cargo build --release --locked --jobs 2 --bin pokestone-server
 
 # --- Stage 3: Minimal runtime image for Render ---
 FROM debian:bookworm-slim AS runtime

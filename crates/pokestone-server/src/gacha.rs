@@ -835,7 +835,8 @@ pub async fn open_pack_for_account_with_class(
                 else {
                     return Ok(Err(GachaError::AccountNotFound));
                 };
-                let replay_dust = BASE_PACK_DUST
+                let packs_in_row = (cards.len() / CARDS_PER_PACK).max(1) as i64;
+                let replay_dust = BASE_PACK_DUST * packs_in_row
                     + cards
                         .iter()
                         .filter(|c| c.is_duplicate_refund)
@@ -1018,7 +1019,9 @@ pub async fn open_pack_for_account_with_class(
                 db_params![gold_refunded, dust_earned, new_pity_counter, account_id],
             )?;
 
-            // 8. Record pack opening for idempotency and audit trail.
+            // 8. Record career stats before inserting pack_openings so first-pack backfill
+            //    does not double-count, then save pack_openings for idempotency and audit trail.
+            crate::quests::record_pack_opened_in_tx(&tx, account_id, 1, now)?;
             let cards_json = match serde_json::to_string(&pulled_cards) {
                 Ok(s) => s,
                 Err(_) => return Ok(Err(GachaError::Internal)),
@@ -1045,7 +1048,6 @@ pub async fn open_pack_for_account_with_class(
                 db_params![account_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
-            crate::quests::record_pack_opened_in_tx(&tx, account_id, 1, now)?;
 
             tx.commit()?;
 
@@ -1380,7 +1382,9 @@ pub async fn open_bulk_packs_for_account(
                 db_params![total_gold_refunded, total_dust_earned, current_pity, account_id],
             )?;
 
-            // 8. Record bulk pack opening for idempotency and audit trail.
+            // 8. Record career stats before inserting pack_openings so first-pack backfill
+            //    does not double-count, then save bulk pack opening for idempotency and audit trail.
+            crate::quests::record_pack_opened_in_tx(&tx, account_id, count_i64, now)?;
             let cards_json = match serde_json::to_string(&all_pulled) {
                 Ok(s) => s,
                 Err(_) => return Ok(Err(GachaError::Internal)),
@@ -1408,7 +1412,6 @@ pub async fn open_bulk_packs_for_account(
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
             let class_pack_tickets = list_class_pack_tickets(&tx, account_id)?;
-            crate::quests::record_pack_opened_in_tx(&tx, account_id, count_i64, now)?;
 
             tx.commit()?;
 

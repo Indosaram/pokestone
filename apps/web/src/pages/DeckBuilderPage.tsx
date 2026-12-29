@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchAudio } from '../audio/matchAudio';
 import { type HeroClass, type PokemonType } from '../assets/manifest';
 import { CardRowFace } from '../components/CardRow';
@@ -123,8 +123,15 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isAutoBuilding, setIsAutoBuilding] = useState(false);
+  const [deletingDeckId, setDeletingDeckId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+
+  const activeDeckIdRef = useRef<number | null>(activeDeckId);
+  activeDeckIdRef.current = activeDeckId;
+  const deckCardCountRef = useRef<number>(deckCards.length);
+  deckCardCountRef.current = deckCards.length;
+  const autoBuildSeqRef = useRef<number>(0);
 
   const loadData = useCallback(async () => {
     if (!sessionToken) {
@@ -150,7 +157,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
         pity_counter: col.pity_counter,
       });
 
-      if (decks.length > 0 && activeDeckId === null && deckCards.length === 0) {
+      if (decks.length > 0 && activeDeckIdRef.current === null && deckCardCountRef.current === 0) {
         const first = decks[0];
         setActiveDeckId(first.id);
         setSelectedClass(slugToHeroClass(first.hero_class));
@@ -295,6 +302,7 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   }, [deckCards]);
 
   const handleSelectClass = (heroClass: HeroClass) => {
+    autoBuildSeqRef.current += 1;
     if (heroClass !== selectedClass) matchAudio.playUiSelect();
     setSelectedClass(heroClass);
     setVariationSeed(0);
@@ -385,7 +393,15 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
       matchAudio.playCoinClink();
       setDustBalance(res.dust_balance);
       setPokedex(res.pokedex);
-      syncAccountEconomy({ gold: res.gold_balance, dust: res.dust_balance });
+      const nextClaimable =
+        typeof auth.account?.claimable_quests_count === 'number'
+          ? Math.max(0, auth.account.claimable_quests_count - 1)
+          : undefined;
+      syncAccountEconomy({
+        gold: res.gold_balance,
+        dust: res.dust_balance,
+        ...(nextClaimable !== undefined ? { claimable_quests_count: nextClaimable } : {}),
+      });
       setStatusToast(
         t('Pokédex reward claimed: +{0}G · +{1} Dust!', res.reward_gold, res.reward_dust),
       );
@@ -470,6 +486,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
 
   const handleAutoBuild = async (mode: 'smart' | 'rebuild' = 'smart') => {
     if (!sessionToken || isAutoBuilding) return;
+    const reqSeq = ++autoBuildSeqRef.current;
+    const startingActiveDeckId = activeDeckIdRef.current;
     setIsAutoBuilding(true);
     setError(null);
     setStatusToast(null);
@@ -496,6 +514,12 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
         },
         fetchImpl,
       );
+      if (
+        autoBuildSeqRef.current !== reqSeq ||
+        activeDeckIdRef.current !== startingActiveDeckId
+      ) {
+        return;
+      }
       setSelectedClass(slugToHeroClass(built.hero_class));
       setDeckCards(
         built.cards.map((c) => ({
@@ -593,7 +617,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
   };
 
   const handleDeleteDeck = async (deckId: number) => {
-    if (!sessionToken) return;
+    if (!sessionToken || deletingDeckId !== null) return;
+    setDeletingDeckId(deckId);
     setError(null);
     setStatusToast(null);
     try {
@@ -612,6 +637,8 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
     } catch (err) {
       matchAudio.playUiError();
       setError(err instanceof Error ? err.message : t('Could not delete deck.'));
+    } finally {
+      setDeletingDeckId(null);
     }
   };
 
@@ -922,8 +949,9 @@ export const DeckBuilderPage: React.FC<DeckBuilderPageProps> = ({
                 type="button"
                 data-testid={`delete-deck-${saved.id}`}
                 aria-label={t('Delete {0}', saved.name)}
+                disabled={deletingDeckId !== null}
                 onClick={() => void handleDeleteDeck(saved.id)}
-                className="h-9 w-9 shrink-0 cursor-pointer font-[family-name:var(--pk-display)] text-[21px] text-[#ff9a86] hover:text-white"
+                className="h-9 w-9 shrink-0 cursor-pointer font-[family-name:var(--pk-display)] text-[21px] text-[#ff9a86] hover:text-white disabled:opacity-45"
               >
                 ×
               </button>

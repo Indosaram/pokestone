@@ -988,6 +988,7 @@ pub async fn economy_status_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             ensure_daily_quests(&tx, account_id, now)?;
             ensure_challenge_quests(&tx, account_id, now)?;
 

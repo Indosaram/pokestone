@@ -364,31 +364,19 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       return null;
     }
 
+    let parsed403Body: ApiErrorBody | null = null;
     if (response.status === 403) {
-      let errorBody: ApiErrorBody | null = null;
       try {
-        errorBody = (await response.json()) as ApiErrorBody;
+        parsed403Body = (await response.json()) as ApiErrorBody;
       } catch {
-        errorBody = null;
+        parsed403Body = null;
       }
-      if (errorBody?.error === 'account_suspended') {
+      if (parsed403Body?.error === 'account_suspended') {
         const message =
-          typeof errorBody.message === 'string' && errorBody.message.trim().length > 0
-            ? serverText(errorBody.message.trim())
+          typeof parsed403Body.message === 'string' && parsed403Body.message.trim().length > 0
+            ? serverText(parsed403Body.message.trim())
             : serverText('This trainer account has been suspended for fair-play violations.');
-        writeStoredSessionToken(null);
-        writeUnackedKeyAccount(null);
-        setState({
-          status: 'unauthenticated',
-          sessionToken: null,
-          expiresAt: null,
-          account: null,
-          pendingSecretKey: null,
-          unackedKeyWarning: false,
-          sessionExpired: false,
-          isSubmitting: false,
-          error: message,
-        });
+        handleAccountSuspended(message);
         return null;
       }
     }
@@ -398,10 +386,13 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
       if (isBackgroundRefresh) {
         return null;
       }
-      const message = await parseErrorMessage(
-        response,
-        t('Unable to reach the Pokestone League server. Please try again.'),
-      );
+      const fallback = t('Unable to reach the Pokestone League server. Please try again.');
+      const message =
+        response.status === 403
+          ? typeof parsed403Body?.message === 'string' && parsed403Body.message.trim().length > 0
+            ? serverText(parsed403Body.message.trim())
+            : fallback
+          : await parseErrorMessage(response, fallback);
       setState({
         status: 'error',
         sessionToken: token,
@@ -447,11 +438,33 @@ export async function hydrateSession(fetchImpl: typeof fetch = fetch): Promise<A
   }
 }
 
+export function handleAccountSuspended(message?: string): void {
+  writeStoredSessionToken(null);
+  writeUnackedKeyAccount(null);
+  setState({
+    status: 'unauthenticated',
+    sessionToken: null,
+    expiresAt: null,
+    account: null,
+    pendingSecretKey: null,
+    unackedKeyWarning: false,
+    sessionExpired: false,
+    isSubmitting: false,
+    error:
+      message && message.trim().length > 0
+        ? message
+        : serverText('This trainer account has been suspended for fair-play violations.'),
+  });
+}
+
 export async function registerTrainer(
   nickname: string,
   starterClass: StarterClassSlug,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RegisterResponse | null> {
+  if (state.isSubmitting) {
+    return null;
+  }
   const trimmedNickname = nickname.trim();
   if (trimmedNickname.length < 2 || trimmedNickname.length > 24) {
     setState({
@@ -488,34 +501,52 @@ export async function registerTrainer(
           method: 'GET',
           headers: { Accept: 'application/json' },
         });
-        if (chResp.ok) {
-          const chData = (await chResp.json()) as {
-            challenge?: string;
-            difficulty_bits?: number;
-          };
-          if (typeof chData.challenge === 'string' && typeof chData.difficulty_bits === 'number') {
-            const powNonce = await solvePowChallenge(chData.challenge, chData.difficulty_bits);
-            response = await fetchImpl(buildApiUrl('/api/auth/register'), {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-              },
-              body: JSON.stringify({
-                nickname: trimmedNickname,
-                starter_class: starterClass,
-                pow_challenge: chData.challenge,
-                pow_nonce: powNonce,
-              }),
+        if (!chResp.ok) {
+          const chMsg = await parseErrorMessage(
+            chResp,
+            t('Could not obtain registration security challenge. Please try again.'),
+          );
+          setState({ isSubmitting: false, error: chMsg });
+          return null;
+        }
+        const chData = (await chResp.json()) as {
+          challenge?: string;
+          difficulty_bits?: number;
+        };
+        if (typeof chData.challenge === 'string' && typeof chData.difficulty_bits === 'number') {
+          let powNonce: string;
+          try {
+            powNonce = await solvePowChallenge(chData.challenge, chData.difficulty_bits);
+          } catch (powErr) {
+            setState({
+              isSubmitting: false,
+              error:
+                powErr instanceof Error
+                  ? powErr.message
+                  : t('Could not complete registration verification. Please try again.'),
             });
-            if (!response.ok) {
-              const retryMsg = await parseErrorMessage(
-                response,
-                t('Could not create trainer account. Please check your details and try again.'),
-              );
-              setState({ isSubmitting: false, error: retryMsg });
-              return null;
-            }
+            return null;
+          }
+          response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              nickname: trimmedNickname,
+              starter_class: starterClass,
+              pow_challenge: chData.challenge,
+              pow_nonce: powNonce,
+            }),
+          });
+          if (!response.ok) {
+            const retryMsg = await parseErrorMessage(
+              response,
+              t('Could not create trainer account. Please check your details and try again.'),
+            );
+            setState({ isSubmitting: false, error: retryMsg });
+            return null;
           }
         }
       }
@@ -562,6 +593,9 @@ export async function loginWithSecretKey(
   rawSecretKey: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<LoginResponse | null> {
+  if (state.isSubmitting) {
+    return null;
+  }
   const secretKey = rawSecretKey.trim();
   if (!secretKey) {
     setState({

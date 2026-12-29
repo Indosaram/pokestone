@@ -754,6 +754,7 @@ pub async fn collection_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             ensure_daily_quests(&tx, account_id, now)?;
             ensure_challenge_quests(&tx, account_id, now)?;
 
@@ -944,6 +945,8 @@ pub async fn create_deck_handler(
                 return Ok(Err(DeckApiError::Validation(err)));
             }
 
+            // Record career stat BEFORE inserting so first-deck backfill does not double-count.
+            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             let deck_id: i64 = tx.query_row(
                 "INSERT INTO decks (account_id, name, hero_class, cards_json, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)
@@ -951,7 +954,6 @@ pub async fn create_deck_handler(
                 db_params![account_id, name, hero_class_slug, cards_json, now],
                 |r| r.get(0),
             )?;
-            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             tx.commit()?;
 
             Ok(Ok(DeckResponse {
@@ -1252,6 +1254,8 @@ pub async fn auto_starter_deck_handler(
                 Err(_) => return Ok(Err(DeckApiError::Internal)),
             };
 
+            // Record career stat BEFORE inserting so first-deck backfill does not double-count.
+            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             let deck_id: i64 = tx.query_row(
                 "INSERT INTO decks (account_id, name, hero_class, cards_json, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)
@@ -1259,7 +1263,6 @@ pub async fn auto_starter_deck_handler(
                 db_params![account_id, name, hero_class_slug, cards_json, now],
                 |r| r.get(0),
             )?;
-            crate::quests::record_deck_created_in_tx(&tx, account_id, now)?;
             tx.commit()?;
 
             Ok(Ok(DeckResponse {

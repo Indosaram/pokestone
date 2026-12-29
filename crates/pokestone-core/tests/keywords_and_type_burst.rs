@@ -3243,3 +3243,190 @@ fn ice_freeze_immunity_flame_fang_weapon_burn_and_darkrai_sleep_order() {
     assert_eq!(snorlax_after.health, 3);
     assert!(snorlax_after.is_burned(), "Existing Burn must not be overwritten by Sleep");
 }
+
+#[test]
+fn review_regressions_stealth_sleep_divine_shield_burn_and_coin_echo() {
+    let db = pokestone_core::CardDatabase::standard_core();
+    let defs: Vec<CardDef> = db.all_cards().iter().map(|c| c.def.clone()).collect();
+    let (mut engine, active, opp) =
+        setup_sandbox_match(515, HeroClass::Water, HeroClass::SteelRock, defs);
+
+    // 1. Targeted spell with target: None must be rejected (cannot bypass Stealth fallback).
+    let diglett = summon_ready_minion(&mut engine, opp, "neutral_14"); // 2/1 Stealth
+    assert!(engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == diglett)
+        .unwrap()
+        .stealth);
+    engine.state.player_mut(active).mana = 10;
+    let scald_idx = add_card_to_hand(&mut engine, active, "water_17"); // Scald: Deal 4 to enemy minion + Burn
+    let err = engine.apply_action(GameAction::PlayCard {
+        player: active,
+        hand_index: scald_idx,
+        target: None,
+        position: None,
+        choose_one_index: None,
+        apply_type_effectiveness: false,
+    });
+    assert!(
+        err.is_err(),
+        "targeted spell with target: None must fail instead of hitting Stealthed minion"
+    );
+
+    // 2. Divine Shield blocks on-hit Burn from compound damage+status spell (Scald).
+    let shielded = summon_ready_minion(&mut engine, opp, "neutral_59"); // 5/8 Normal
+    engine
+        .state
+        .player_mut(opp)
+        .board
+        .iter_mut()
+        .find(|m| m.entity_id == shielded)
+        .unwrap()
+        .divine_shield = true;
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: scald_idx,
+            target: Some(TargetRef::Minion(shielded)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let shielded_after = engine
+        .state
+        .player(opp)
+        .board
+        .iter()
+        .find(|m| m.entity_id == shielded)
+        .unwrap();
+    assert!(!shielded_after.divine_shield, "Divine Shield should pop");
+    assert_eq!(shielded_after.health, 8, "Divine Shield absorbs the 4 damage");
+    assert!(
+        !shielded_after.is_burned(),
+        "Divine Shield absorbing Scald damage must also prevent Burn on-hit status"
+    );
+
+    // 3. Sleeping minion's Spell Damage aura is paused while asleep.
+    let kadabra = summon_ready_minion(&mut engine, active, "esper_02"); // Spell Damage +1
+    assert_eq!(pokestone_core::total_spell_damage(&engine.state, active), 1);
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        kadabra,
+        pokestone_core::StatusKind::Sleep
+    ));
+    assert_eq!(
+        pokestone_core::total_spell_damage(&engine.state, active),
+        0,
+        "Asleep minion must not grant Spell Damage"
+    );
+
+    // 4. Burn + Charm attack reduction + Evolve must not grant phantom Attack above applied Burn penalty.
+    let graveler = summon_ready_minion(&mut engine, active, "steel_rock_02"); // 3/6 Rock
+    assert!(pokestone_core::apply_status_to_minion(
+        &mut engine.state,
+        graveler,
+        pokestone_core::StatusKind::Burn
+    ));
+    // 3 -> 1 (applied penalty = 2)
+    assert_eq!(
+        engine
+            .state
+            .player(active)
+            .board
+            .iter()
+            .find(|m| m.entity_id == graveler)
+            .unwrap()
+            .attack,
+        1
+    );
+    // Opponent plays Charm (-3 Attack) on Burned Graveler (1 -> 0); net attack reduction must persist after Evolve cures Burn.
+    engine.apply_action(GameAction::EndTurn { player: active }).unwrap();
+    engine.state.player_mut(opp).mana = 10;
+    let charm_idx = add_card_to_hand(&mut engine, opp, "fairy_16");
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: opp,
+            hand_index: charm_idx,
+            target: Some(TargetRef::Minion(graveler)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine
+            .state
+            .player(active)
+            .board
+            .iter()
+            .find(|m| m.entity_id == graveler)
+            .unwrap()
+            .attack,
+        0
+    );
+    // Back to active's turn: cure Burn -> Attack remains 0 (does not restore unapplied Burn penalty).
+    engine.apply_action(GameAction::EndTurn { player: opp }).unwrap();
+    {
+        let m = engine
+            .state
+            .player_mut(active)
+            .board
+            .iter_mut()
+            .find(|m| m.entity_id == graveler)
+            .unwrap();
+        pokestone_core::clear_all_statuses_on_minion(m);
+    }
+    let after_cure = engine
+        .state
+        .player(active)
+        .board
+        .iter()
+        .find(|m| m.entity_id == graveler)
+        .unwrap()
+        .attack;
+    assert_eq!(
+        after_cure, 0,
+        "Burn cure after -3 Charm on 3-ATK minion must stay at 0 (not grant phantom +2 Attack)"
+    );
+
+    // 5. EchoFirstSpell passive ignores The Coin so the first real spell still echoes.
+    engine
+        .state
+        .player_mut(active)
+        .active_passives
+        .push(pokestone_core::PassiveEffect::EchoFirstSpell);
+    engine.state.player_mut(active).spells_cast_this_turn = 0;
+    engine.state.player_mut(active).mana = 5;
+    let opp_hp_before = engine.state.player(opp).hero.hp;
+    let coin_idx = add_card_to_hand(&mut engine, active, pokestone_core::THE_COIN_CARD_ID);
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: coin_idx,
+            target: None,
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    let ember_idx = add_card_to_hand(&mut engine, active, "fire_03"); // Deal 3 damage
+    engine
+        .apply_action(GameAction::PlayCard {
+            player: active,
+            hand_index: ember_idx,
+            target: Some(TargetRef::Hero(opp)),
+            position: None,
+            choose_one_index: None,
+            apply_type_effectiveness: false,
+        })
+        .unwrap();
+    assert_eq!(
+        engine.state.player(opp).hero.hp,
+        opp_hp_before - 6,
+        "The Coin must not consume EchoFirstSpell; Ember should echo for 6 total damage"
+    );
+}

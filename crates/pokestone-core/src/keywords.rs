@@ -242,6 +242,75 @@ pub fn thaw_frozen_characters_at_turn_end(player_state: &mut PlayerState) {
     }
 }
 
+/// Same as [`thaw_frozen_characters_at_turn_end`], also emitting `GameEvent::StatusCleared`
+/// for each hero/minion that thaws.
+pub(crate) fn thaw_frozen_characters_with_events(state: &mut GameState, player: PlayerId) {
+    let mut thawed_targets: Vec<TargetRef> = Vec::new();
+    {
+        let player_state = state.player_mut(player);
+        if player_state.hero.frozen && player_state.hero.attacks_this_turn == 0 {
+            player_state.hero.frozen = false;
+            thawed_targets.push(TargetRef::Hero(player));
+        }
+        for minion in &mut player_state.board {
+            let could_have_attacked = !minion.summoning_sick
+                || (!minion.silenced
+                    && (minion.has_keyword(Keyword::Charge) || minion.has_keyword(Keyword::Rush)));
+            if minion.frozen && could_have_attacked && minion.attacks_this_turn == 0 {
+                minion.frozen = false;
+                thawed_targets.push(TargetRef::Minion(minion.entity_id));
+            }
+        }
+    }
+    for target in thawed_targets {
+        state.event_queue.push(GameEvent::StatusCleared {
+            target,
+            status: StatusKind::Freeze,
+        });
+    }
+}
+
+/// Adjusts a minion's attack by `delta` while preserving exact Burn `-2 (min 1)` penalty
+/// accounting so buffs and debuffs (`Charm` + `Evolve` / `Charge`) never drift.
+pub(crate) fn adjust_minion_attack_with_burn(minion: &mut MinionInstance, delta: i32) {
+    if let Some(PrimaryStatus::Burn { attack_penalty }) = minion.status {
+        let raw_before = minion.attack + attack_penalty;
+        let raw_after = (raw_before + delta).max(0);
+        let new_penalty = if raw_after > 1 {
+            (raw_after - 1).min(BURN_ATTACK_PENALTY)
+        } else {
+            0
+        };
+        minion.attack = raw_after - new_penalty;
+        minion.status = Some(PrimaryStatus::Burn {
+            attack_penalty: new_penalty,
+        });
+    } else {
+        minion.attack = (minion.attack + delta).max(0);
+    }
+}
+
+/// Collects all active status kinds currently present on `minion` (for emitting `StatusCleared`).
+pub(crate) fn active_status_kinds_on_minion(minion: &MinionInstance) -> Vec<StatusKind> {
+    let mut kinds = Vec::new();
+    if minion.frozen {
+        kinds.push(StatusKind::Freeze);
+    }
+    if let Some(st) = minion.status {
+        let status_kind = match st {
+            PrimaryStatus::Burn { .. } => StatusKind::Burn,
+            PrimaryStatus::Toxic { .. } => StatusKind::Toxic,
+            PrimaryStatus::Paralyze => StatusKind::Paralyze,
+            PrimaryStatus::Sleep { .. } => StatusKind::Sleep,
+        };
+        kinds.push(status_kind);
+    }
+    if minion.confused_turns > 0 {
+        kinds.push(StatusKind::Confuse);
+    }
+    kinds
+}
+
 /// Freezes a target hero or board minion. Returns `true` if the target became Frozen.
 ///
 /// Minions respect Ice-type immunity and the 1-primary-status-per-minion limit.
@@ -507,14 +576,14 @@ pub fn process_status_effects_at_turn_end(state: &mut GameState, player: PlayerI
     }
 }
 
-/// Computes total active Spell Damage `+N` from all non-silenced minions on `player`'s board
-/// plus any active `PassiveSpellDamage` modifiers.
+/// Computes total active Spell Damage `+N` from all living, awake, non-silenced minions on
+/// `player`'s board plus any active `PassiveSpellDamage` modifiers.
 pub fn total_spell_damage(state: &GameState, player: PlayerId) -> i32 {
     let p = state.player(player);
     let board_sd: i32 = p
         .board
         .iter()
-        .filter(|m| !m.silenced)
+        .filter(|m| !m.silenced && !m.is_asleep() && m.health > 0)
         .map(|m| m.spell_damage)
         .sum();
     board_sd + crate::modifiers::passive_spell_damage(&p.active_passives)
@@ -530,6 +599,8 @@ pub fn silence_minion(
     card_defs: &HashMap<String, CardDef>,
     entity_id: EntityId,
 ) -> Result<bool, EngineError> {
+    let mut cleared_statuses: Vec<StatusKind> = Vec::new();
+    let mut found = false;
     for pid in [PlayerId::P1, PlayerId::P2] {
         if let Some(m) = state
             .player_mut(pid)
@@ -537,6 +608,8 @@ pub fn silence_minion(
             .iter_mut()
             .find(|m| m.entity_id == entity_id)
         {
+            found = true;
+            cleared_statuses = active_status_kinds_on_minion(m);
             m.keywords.clear();
             m.divine_shield = false;
             m.stealth = false;
@@ -553,8 +626,17 @@ pub fn silence_minion(
                 m.health = m.health.min(m.max_health);
                 m.pokemon_type = def.pokemon_type;
             }
-            return Ok(true);
+            break;
         }
+    }
+    if found {
+        for status in cleared_statuses {
+            state.event_queue.push(GameEvent::StatusCleared {
+                target: TargetRef::Minion(entity_id),
+                status,
+            });
+        }
+        return Ok(true);
     }
     Err(EngineError::EntityNotFound(entity_id))
 }

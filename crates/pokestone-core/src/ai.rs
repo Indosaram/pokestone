@@ -563,11 +563,15 @@ fn direct_hero_damage(
                 }
             }
         }
-        GameAction::UseHeroPower { target, .. } => match me.hero.class {
-            HeroClass::Fire => 2,
-            HeroClass::Esper if *target == Some(TargetRef::Hero(opp_id)) => 1,
-            _ => 0,
-        },
+        GameAction::UseHeroPower { target, .. } => {
+            let hp_bonus =
+                crate::modifiers::passive_hero_power_bonus_damage(&me.active_passives);
+            match me.hero.class {
+                HeroClass::Fire => 2 + hp_bonus,
+                HeroClass::Esper if *target == Some(TargetRef::Hero(opp_id)) => 1 + hp_bonus,
+                _ => 0,
+            }
+        }
         GameAction::PlayCard {
             hand_index,
             target,
@@ -751,7 +755,7 @@ fn hand_and_hp_face_potential(
     for va in candidates {
         match &va.action {
             GameAction::PlayCard { hand_index, .. } => {
-                if !seen_hand.insert(*hand_index) {
+                if seen_hand.contains(hand_index) {
                     continue;
                 }
                 let Some(card) = me.hand.get(*hand_index) else {
@@ -781,6 +785,7 @@ fn hand_and_hp_face_potential(
 
                 let total_base = base_dmg + charge_dmg;
                 if total_base > 0 {
+                    seen_hand.insert(*hand_index);
                     items.push((card.cost, total_base, 0, va.action.clone(), false));
                 }
             }
@@ -1225,12 +1230,13 @@ fn score_type_guard(engine: &GameEngine, player_id: PlayerId, target: TargetRef)
     let mut benefit = 0.0;
     let opp_has_burst = opp.hero.type_burst_charges > 0;
     let opp_type = opp.hero.primary_type;
+    let inverted = engine.state.inverse_type_turns > 0;
 
-    if opp_has_burst && effective_matchup(opp_type, m.pokemon_type, false) == Effectiveness::SuperEffective {
+    if opp_has_burst && effective_matchup(opp_type, m.pokemon_type, inverted) == Effectiveness::SuperEffective {
         benefit += 5.0;
     }
     for foe in &opp.board {
-        let eff = effective_matchup(foe.pokemon_type, m.pokemon_type, false);
+        let eff = effective_matchup(foe.pokemon_type, m.pokemon_type, inverted);
         match eff {
             Effectiveness::Immune => benefit += 6.0,
             Effectiveness::NotVeryEffective => benefit += 3.5,
@@ -1510,7 +1516,7 @@ fn answered_ability_value(
     };
     let others = || me.board.iter().filter(|m| Some(m.entity_id) != onto);
     let answered = others()
-        .filter(|m| !m.silenced)
+        .filter(|m| !m.silenced && !m.is_asleep() && m.health > 0)
         .filter_map(|m| engine.card_trigger(&m.card_id))
         .filter(|trigger| match trigger.on {
             TriggerEvent::YouCastSpell => matches!(def.kind, CardKind::Spell | CardKind::Secret),
@@ -1665,11 +1671,12 @@ fn score_play_card(
                         if me.board.is_empty() {
                             return -2.0;
                         }
+                        let inverted = engine.state.inverse_type_turns > 0;
                         let vulnerable = me.board.iter().any(|m| {
-                            effective_matchup(opp.hero.primary_type, m.pokemon_type, false)
+                            effective_matchup(opp.hero.primary_type, m.pokemon_type, inverted)
                                 == Effectiveness::SuperEffective
                                 || opp.board.iter().any(|f| {
-                                    effective_matchup(f.pokemon_type, m.pokemon_type, false)
+                                    effective_matchup(f.pokemon_type, m.pokemon_type, inverted)
                                         == Effectiveness::SuperEffective
                                 })
                         });
@@ -2308,10 +2315,31 @@ fn score_card_effect(
                 choose_idx,
             )
         }
-        CardEffect::Compound(list) => list
-            .iter()
-            .map(|e| {
-                score_card_effect(
+        CardEffect::Compound(list) => {
+            let mut sum = 0.0;
+            let mut bonus_armor: i32 = 0;
+            for e in list {
+                if let CardEffect::GainArmor { amount } = e {
+                    bonus_armor = bonus_armor.saturating_add(*amount as i32);
+                }
+                if matches!(e, CardEffect::DamageByArmor) && bonus_armor > 0 {
+                    let base = (me.hero.armor as i32).saturating_add(bonus_armor);
+                    if let Some(TargetRef::Minion(eid)) = target {
+                        if base + spell_dmg > 0 {
+                            sum += score_damage_target(
+                                engine,
+                                player_id,
+                                def.pokemon_type,
+                                base,
+                                spell_dmg,
+                                TargetRef::Minion(eid),
+                                apply_type_eff,
+                            );
+                            continue;
+                        }
+                    }
+                }
+                sum += score_card_effect(
                     engine,
                     player_id,
                     def,
@@ -2321,9 +2349,10 @@ fn score_card_effect(
                     apply_type_eff,
                     combo_active,
                     choose_idx,
-                )
-            })
-            .sum(),
+                );
+            }
+            sum
+        }
         CardEffect::ChangeMinionType {
             new_type,
             friendly_only,

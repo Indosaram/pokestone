@@ -124,6 +124,7 @@ export class TableDirector implements MatchDirector {
   private morphAudioEntityId: number | null = null;
   private activeMorphEl: HTMLElement | null = null;
   private pendingMorphTimer: number | null = null;
+  private heroAnimations: Animation[] = [];
 
   constructor(private readonly refs: MatchSceneRefs) {}
 
@@ -158,7 +159,7 @@ export class TableDirector implements MatchDirector {
       const at = this.spot(el);
       if (fx) heroExplosion(fx, at, loser.hero.primary_type);
       this.sound()?.playHeroExplosion();
-      el.animate(
+      const anim = el.animate(
         [
           { transform: 'none', filter: 'none' },
           { transform: 'translate(-6px, 3px) rotate(-3deg)', offset: 0.12 },
@@ -170,6 +171,7 @@ export class TableDirector implements MatchDirector {
         ],
         { duration: 1350, fill: 'forwards' },
       );
+      if (anim) this.heroAnimations.push(anim);
       this.later(620, () => this.shake(16, 620));
       return 1450;
     }
@@ -656,6 +658,14 @@ export class TableDirector implements MatchDirector {
   dispose(): void {
     this.clearEvolveMorph();
     this.morphAudioEntityId = null;
+    for (const anim of this.heroAnimations) {
+      try {
+        anim.cancel();
+      } catch {
+        // Ignore already-finished animations.
+      }
+    }
+    this.heroAnimations = [];
     for (const timer of this.timers) window.clearTimeout(timer);
     this.timers.clear();
     this.ghosts.clear();
@@ -991,6 +1001,8 @@ export class TableDirector implements MatchDirector {
     }
     if (beforeMinion?.frozen) {
       lines.push({ text: t('Unfrozen!'), tone: 'ready' });
+    } else if (beforeMinion?.status || (beforeMinion?.confused_turns ?? 0) > 0) {
+      lines.push({ text: t('Cures Status'), tone: 'ready' });
     }
     if (beforeMinion && !beforeMinion.summoning_sick && beforeMinion.attacks_this_turn > 0) {
       lines.push({ text: t('Attack Ready!'), tone: 'ready' });

@@ -189,6 +189,7 @@ export const MinionToken: React.FC<MinionTokenProps> = ({
     <div
       data-testid={`minion-token-${minion.entityId}`}
       data-entity-id={minion.entityId}
+      data-targetable={highlighted ? 'true' : 'false'}
       data-pokemon-type={minion.pokemonType}
       data-finish={minion.finish}
       data-taunt={hasTaunt ? 'true' : 'false'}

@@ -13,17 +13,18 @@ use crate::cards::{
 };
 use crate::damage::{
     apply_aoe_damage, apply_damage, apply_healing, board_negates_weakness,
-    consume_type_burst_charge, ensure_type_burst_available, resolve_damage_for_target,
-    DamageModifiers, DamageOutcome,
+    consume_type_burst_charge, consume_type_guard_charge, ensure_type_burst_available,
+    resolve_damage_for_target, DamageModifiers, DamageOutcome,
 };
 use crate::events::GameEvent;
 use crate::keywords::{
-    apply_overload, board_has_active_taunt, build_discover_options, can_hero_attack_now,
-    can_minion_attack_now, freeze_target, has_active_taunt, is_combo_active,
-    is_minion_targetable_by, pick_misdirection_target, process_status_effects_at_turn_end,
-    refresh_overload_on_turn_start, silence_minion, thaw_frozen_characters_at_turn_end,
-    total_spell_damage, validate_attack_target, validate_choose_one_index, SecretBehavior,
-    CONFUSE_SELF_DAMAGE, CONFUSE_SELF_HIT_PCT, PARALYZE_STALL_PCT,
+    active_status_kinds_on_minion, adjust_minion_attack_with_burn, apply_overload,
+    board_has_active_taunt, build_discover_options, can_hero_attack_now, can_minion_attack_now,
+    freeze_target, has_active_taunt, is_combo_active, is_minion_targetable_by,
+    pick_misdirection_target, process_status_effects_at_turn_end, refresh_overload_on_turn_start,
+    silence_minion, thaw_frozen_characters_with_events, total_spell_damage, validate_attack_target,
+    validate_choose_one_index, SecretBehavior, CONFUSE_SELF_DAMAGE, CONFUSE_SELF_HIT_PCT,
+    PARALYZE_STALL_PCT,
 };
 use crate::mechanics::{evolves_from, CardTrigger, Synergy, TriggerEffect, TriggerEvent};
 use crate::modifiers::{
@@ -946,7 +947,7 @@ impl GameEngine {
 
         // Hearthstone freeze expiration: frozen characters that could have attacked and did not
         // thaw at the end of their controller's turn.
-        thaw_frozen_characters_at_turn_end(self.state.player_mut(player));
+        thaw_frozen_characters_with_events(&mut self.state, player);
         self.state.player_mut(player).hero.temp_attack = 0;
         let permanent_inverse = passive_has_permanent_inverse_room(
             &self.state.player(PlayerId::P1).active_passives,
@@ -1047,6 +1048,7 @@ impl GameEngine {
             return;
         };
         let card_id = minion.card_id.clone();
+        let runtime_keywords = minion.keywords.clone();
         let Some(trigger) = self.card_trigger(&card_id).filter(|t| t.on == on) else {
             return;
         };
@@ -1059,7 +1061,7 @@ impl GameEngine {
             TriggerEffect::BuffSelf { attack, health } => {
                 let board = &mut self.state.player_mut(owner).board;
                 if let Some(minion) = board.iter_mut().find(|m| m.entity_id == entity_id) {
-                    minion.attack += attack;
+                    adjust_minion_attack_with_burn(minion, *attack);
                     minion.health += health;
                     minion.max_health += health;
                 }
@@ -1068,10 +1070,15 @@ impl GameEngine {
                 let opponent = owner.opponent();
                 let mut targets = vec![TargetRef::Hero(opponent)];
                 targets.extend(
-                    self.state.player(opponent).board.iter().map(|m| TargetRef::Minion(m.entity_id)),
+                    self.state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .filter(|m| m.health > 0)
+                        .map(|m| TargetRef::Minion(m.entity_id)),
                 );
                 let picked = self.state.rng.gen_range_usize(0..targets.len());
-                let mods = DamageModifiers::from_keywords(&def.keywords, Some(owner), true);
+                let mods = DamageModifiers::from_keywords(&runtime_keywords, Some(owner), true);
                 apply_damage(&mut self.state, source, targets[picked], *amount, None, mods);
             }
             TriggerEffect::Card(effect) => {
@@ -1225,6 +1232,10 @@ impl GameEngine {
                         def.id
                     )));
                 }
+                return Err(EngineError::InvalidTarget(format!(
+                    "{} requires a valid target",
+                    def.id
+                )));
             }
         }
 
@@ -1237,7 +1248,9 @@ impl GameEngine {
             let p = self.state.player_mut(player);
             p.mana -= cost;
             p.cards_played_this_turn += 1;
-            apply_overload(p, def.overload);
+            if !matches!(def.kind, CardKind::Spell | CardKind::Secret) {
+                apply_overload(p, def.overload);
+            }
         }
 
         // Consume Type Effectiveness burst charge once on cast/play (even if Counterspelled!).
@@ -1286,21 +1299,22 @@ impl GameEngine {
                 let mut keywords = def.keywords.clone();
                 let mut divine_shield = keywords.contains(&Keyword::DivineShield);
                 let stealth = keywords.contains(&Keyword::Stealth);
-                self.state.player_mut(player).minions_summoned_this_turn = self
-                    .state
-                    .player(player)
-                    .minions_summoned_this_turn
-                    .saturating_add(1);
-                if earlier_stage.is_none()
-                    && self.state.player(player).minions_summoned_this_turn == 1
-                    && passive_has_minion_summon_divine_shield(
-                        &self.state.player(player).active_passives,
-                    )
-                    && !divine_shield
-                {
-                    divine_shield = true;
-                    if !keywords.contains(&Keyword::DivineShield) {
-                        keywords.push(Keyword::DivineShield);
+                if earlier_stage.is_none() {
+                    self.state.player_mut(player).minions_summoned_this_turn = self
+                        .state
+                        .player(player)
+                        .minions_summoned_this_turn
+                        .saturating_add(1);
+                    if self.state.player(player).minions_summoned_this_turn == 1
+                        && passive_has_minion_summon_divine_shield(
+                            &self.state.player(player).active_passives,
+                        )
+                        && !divine_shield
+                    {
+                        divine_shield = true;
+                        if !keywords.contains(&Keyword::DivineShield) {
+                            keywords.push(Keyword::DivineShield);
+                        }
                     }
                 }
 
@@ -1344,6 +1358,7 @@ impl GameEngine {
                     if has_mega_ring && !evolved.keywords.contains(&Keyword::Rush) {
                         evolved.keywords.push(Keyword::Rush);
                     }
+                    let cured_statuses = active_status_kinds_on_minion(before);
                     let entity_id = evolved.entity_id;
                     self.state.player_mut(player).board[*slot] = evolved;
                     self.state.event_queue.push(GameEvent::MinionEvolved {
@@ -1352,6 +1367,12 @@ impl GameEngine {
                         from_card_id: before.card_id.clone(),
                         card_id: played_card.card_id.clone(),
                     });
+                    for status in cured_statuses {
+                        self.state.event_queue.push(GameEvent::StatusCleared {
+                            target: TargetRef::Minion(entity_id),
+                            status,
+                        });
+                    }
                     if has_mega_ring {
                         self.draw_card(player);
                     }
@@ -1377,13 +1398,19 @@ impl GameEngine {
                     || def.keywords.contains(&Keyword::Combo)
                     || def.keywords.contains(&Keyword::ChooseOne)
                     || def.keywords.contains(&Keyword::Discover);
+                let has_double_bc =
+                    passive_has_double_battlecry(&self.state.player(player).active_passives);
                 if has_play_trigger {
                     if let Some(effect) = self.card_effect(&played_card.card_id) {
-                        let repeat_bc = passive_has_double_battlecry(
-                            &self.state.player(player).active_passives,
-                        ) && !effect_contains_discover(&effect);
+                        let repeat_bc = has_double_bc && !effect_contains_discover(&effect);
                         let trigger_times = if repeat_bc { 2 } else { 1 };
                         for i in 0..trigger_times {
+                            if i > 0 {
+                                self.resolve_deaths();
+                                if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+                                    break;
+                                }
+                            }
                             self.execute_engine_effect(
                                 player,
                                 Some(TargetRef::Minion(entity_id)),
@@ -1411,17 +1438,28 @@ impl GameEngine {
                         .iter()
                         .any(|m| m.entity_id != entity_id && m.pokemon_type == synergy.pokemon_type);
                     if has_ally {
-                        self.execute_engine_effect(
-                            player,
-                            Some(TargetRef::Minion(entity_id)),
-                            &def,
-                            &synergy.effect,
-                            target,
-                            0,
-                            was_combo_active,
-                            false,
-                            None,
-                        );
+                        let repeat_syn =
+                            has_double_bc && !effect_contains_discover(&synergy.effect);
+                        let syn_times = if repeat_syn { 2 } else { 1 };
+                        for i in 0..syn_times {
+                            if i > 0 {
+                                self.resolve_deaths();
+                                if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+                                    break;
+                                }
+                            }
+                            self.execute_engine_effect(
+                                player,
+                                Some(TargetRef::Minion(entity_id)),
+                                &def,
+                                &synergy.effect,
+                                target,
+                                0,
+                                was_combo_active,
+                                false,
+                                None,
+                            );
+                        }
                     }
                 }
 
@@ -1491,31 +1529,43 @@ impl GameEngine {
                     .battle_stats
                     .spells_cast
                     .saturating_add(1);
-                self.state.player_mut(player).spells_cast_this_turn = self
-                    .state
-                    .player(player)
-                    .spells_cast_this_turn
-                    .saturating_add(1);
                 // Opponent's Counterspell / OnEnemyCastSpell secrets trigger BEFORE spell resolution.
                 // Note: Type Effectiveness charge was ALREADY consumed above when cast!
                 if self.trigger_opponent_spell_secrets(player, &played_card.card_id) {
                     self.resolve_deaths();
                     return Ok(());
                 }
+                apply_overload(self.state.player_mut(player), def.overload);
+
+                let is_echo_eligible_spell = played_card.card_id != THE_COIN_CARD_ID
+                    && played_card.card_id != TOWER_POKE_BALL_ID
+                    && played_card.card_id != TOWER_ULTRA_BALL_ID;
+                if is_echo_eligible_spell {
+                    self.state.player_mut(player).spells_cast_this_turn = self
+                        .state
+                        .player(player)
+                        .spells_cast_this_turn
+                        .saturating_add(1);
+                }
 
                 if played_card.card_id == THE_COIN_CARD_ID {
                     let p = self.state.player_mut(player);
                     p.mana = (p.mana + 1).min(MAX_MANA);
                 } else if let Some(effect) = self.card_effect(&played_card.card_id) {
-                    let echo_spell = self.state.player(player).spells_cast_this_turn == 1
-                        && played_card.card_id != TOWER_POKE_BALL_ID
-                        && played_card.card_id != TOWER_ULTRA_BALL_ID
+                    let echo_spell = is_echo_eligible_spell
+                        && self.state.player(player).spells_cast_this_turn == 1
                         && passive_has_echo_first_spell(
                             &self.state.player(player).active_passives,
                         )
                         && !effect_contains_discover(&effect);
                     let casts = if echo_spell { 2 } else { 1 };
                     for i in 0..casts {
+                        if i > 0 {
+                            self.resolve_deaths();
+                            if matches!(self.state.phase, GamePhase::GameOver { .. }) {
+                                break;
+                            }
+                        }
                         self.execute_engine_effect(
                             player,
                             Some(TargetRef::Hero(player)),
@@ -1558,6 +1608,7 @@ impl GameEngine {
                     self.resolve_deaths();
                     return Ok(());
                 }
+                apply_overload(self.state.player_mut(player), def.overload);
                 let play_seq = self.state.alloc_summon_seq();
                 self.state.player_mut(player).secrets.push(SecretInstance {
                     entity_id: played_card.entity_id,
@@ -1672,13 +1723,7 @@ impl GameEngine {
             ));
         }
 
-        let charges_remaining = consume_type_burst_charge(&mut self.state, player)?;
-        self.state.player_mut(player).battle_stats.type_guards_used = self
-            .state
-            .player(player)
-            .battle_stats
-            .type_guards_used
-            .saturating_add(1);
+        let charges_remaining = consume_type_guard_charge(&mut self.state, player)?;
         if let Some(m) = self
             .state
             .player_mut(player)
@@ -1906,12 +1951,20 @@ impl GameEngine {
 
         // Attacker deals damage to effective_defender (Heroes are typeless x1; Minions apply
         // Type Burst, Inverse Room, Solid Rock aura, Resist Berry, Type Guard, Weakness Policy).
-        let atk_mods = if matches!(attacker, TargetRef::Hero(_)) {
+        let mut atk_mods = if matches!(attacker, TargetRef::Hero(_)) {
             DamageModifiers::from_keywords(&atk_keywords, Some(player), true)
                 .with_weapon_status_keywords(&atk_keywords)
         } else {
             DamageModifiers::from_keywords(&atk_keywords, Some(player), true)
         };
+        // King's Rock: friendly minion attacks Freeze the defending enemy minion on actual damage.
+        if matches!(attacker, TargetRef::Minion(_))
+            && matches!(effective_defender, TargetRef::Minion(_))
+            && def_owner != player
+            && passive_has_kings_rock_freeze(&self.state.player(player).active_passives)
+        {
+            atk_mods.freeze = true;
+        }
         self.deal_typed_damage(
             player,
             Some(attacker),
@@ -1922,15 +1975,6 @@ impl GameEngine {
             type_burst_charges_remaining,
             atk_mods,
         );
-
-        // King's Rock: friendly minion attacks Freeze the defending enemy minion.
-        if matches!(attacker, TargetRef::Minion(_))
-            && matches!(effective_defender, TargetRef::Minion(_))
-            && def_owner != player
-            && passive_has_kings_rock_freeze(&self.state.player(player).active_passives)
-        {
-            freeze_target(&mut self.state, effective_defender);
-        }
 
         // Defender deals counter-damage ONLY if effective_defender is a minion with >0 attack.
         if def_counter_attack > 0 {
@@ -2482,19 +2526,27 @@ impl GameEngine {
     }
 
     fn execute_deathrattle_effect(&mut self, dr: &DeadMinion, effect: DeathrattleEffect) {
+        let dr_mods = DamageModifiers {
+            source_owner: Some(dr.owner),
+            ..DamageModifiers::default()
+        };
         match effect {
             DeathrattleEffect::DamageBothHeroes(amount) => {
-                self.apply_damage_to_hero(
+                apply_damage(
+                    &mut self.state,
                     Some(TargetRef::Minion(dr.entity_id)),
-                    PlayerId::P1,
+                    TargetRef::Hero(PlayerId::P1),
                     amount,
                     None,
+                    dr_mods,
                 );
-                self.apply_damage_to_hero(
+                apply_damage(
+                    &mut self.state,
                     Some(TargetRef::Minion(dr.entity_id)),
-                    PlayerId::P2,
+                    TargetRef::Hero(PlayerId::P2),
                     amount,
                     None,
+                    dr_mods,
                 );
             }
             DeathrattleEffect::DamageHero {
@@ -2506,11 +2558,13 @@ impl GameEngine {
                 } else {
                     dr.owner
                 };
-                self.apply_damage_to_hero(
+                apply_damage(
+                    &mut self.state,
                     Some(TargetRef::Minion(dr.entity_id)),
-                    target_player,
+                    TargetRef::Hero(target_player),
                     amount,
                     None,
+                    dr_mods,
                 );
             }
             DeathrattleEffect::DamageAllMinions(amount) => {
@@ -2611,6 +2665,10 @@ impl GameEngine {
                         {
                             continue;
                         }
+                        let combo_ready = is_combo_active(p_state.cards_played_this_turn);
+                        let has_play_damage_kw = def.keywords.contains(&Keyword::Battlecry)
+                            || def.keywords.contains(&Keyword::Combo)
+                            || def.keywords.contains(&Keyword::ChooseOne);
                         for (choose_one_index, target) in choices.iter().flat_map(|&choice| {
                             let targets = self.card_targets(player, def, choice.unwrap_or(0));
                             let aimed = targets.filter(|list| !list.is_empty());
@@ -2618,10 +2676,14 @@ impl GameEngine {
                             aimed.into_iter().map(move |target| (choice, target))
                         }) {
                             let can_burst_evolve = can_burst
-                                && def.keywords.contains(&Keyword::Battlecry)
-                                && self
-                                    .card_effect(&def.id)
-                                    .is_some_and(|e| e.deals_minion_damage(target));
+                                && has_play_damage_kw
+                                && self.card_effect(&def.id).is_some_and(|e| {
+                                    e.deals_minion_damage_with_context(
+                                        target,
+                                        choose_one_index,
+                                        combo_ready,
+                                    )
+                                });
                             actions.push(ValidAction {
                                 action: GameAction::Evolve {
                                     player,
@@ -2656,12 +2718,22 @@ impl GameEngine {
                                         Some(list) => list.into_iter().map(|t| (Some(t), end)).collect(),
                                         None => (0..=end).map(|position| (None, position)).collect(),
                                     };
+                                    let combo_ready =
+                                        is_combo_active(p_state.cards_played_this_turn);
+                                    let has_play_damage_kw =
+                                        def.keywords.contains(&Keyword::Battlecry)
+                                            || def.keywords.contains(&Keyword::Combo)
+                                            || def.keywords.contains(&Keyword::ChooseOne);
                                     for (target, position) in plays {
                                         let burst = can_burst
-                                            && def.keywords.contains(&Keyword::Battlecry)
-                                            && effect
-                                                .as_ref()
-                                                .is_some_and(|e| e.deals_minion_damage(target));
+                                            && has_play_damage_kw
+                                            && effect.as_ref().is_some_and(|e| {
+                                                e.deals_minion_damage_with_context(
+                                                    target,
+                                                    choose_one_index,
+                                                    combo_ready,
+                                                )
+                                            });
                                         actions.push(ValidAction {
                                             action: GameAction::PlayCard {
                                                 player,
@@ -2716,12 +2788,19 @@ impl GameEngine {
                                 };
                                 let aimed = targets
                                     .map_or(vec![None], |list| list.into_iter().map(Some).collect());
+                                let combo_ready = is_combo_active(p_state.cards_played_this_turn);
                                 for target in aimed {
                                     let burst = can_burst
                                         && effect.as_ref().map_or(
                                             def.attack.is_some()
                                                 && matches!(target, Some(TargetRef::Minion(_))),
-                                            |e| e.deals_minion_damage(target),
+                                            |e| {
+                                                e.deals_minion_damage_with_context(
+                                                    target,
+                                                    choose_one_index,
+                                                    combo_ready,
+                                                )
+                                            },
                                         );
                                     actions.push(ValidAction {
                                         action: GameAction::PlayCard {
@@ -3015,6 +3094,17 @@ impl GameEngine {
         }
     }
 
+    /// Returns `true` if `eid` currently exists on either board with `health > 0`.
+    fn is_minion_alive(&self, eid: EntityId) -> bool {
+        [PlayerId::P1, PlayerId::P2].into_iter().any(|pid| {
+            self.state
+                .player(pid)
+                .board
+                .iter()
+                .any(|m| m.entity_id == eid && m.health > 0)
+        })
+    }
+
     /// Executes a `CardEffect` inside `GameEngine` with full support for Spell Damage +N,
     /// 2x/game Type Effectiveness (single-target & 1-charge AoE), Lifesteal, Poisonous,
     /// Freeze, Silence, Discover, Combo, Choose One, and non-Battlecry SummonToken.
@@ -3031,13 +3121,44 @@ impl GameEngine {
         is_spell: bool,
         type_burst_charges_remaining: Option<u8>,
     ) {
+        self.execute_engine_effect_with_on_hit(
+            player,
+            source,
+            def,
+            effect,
+            target,
+            choose_one_index,
+            was_combo_active,
+            is_spell,
+            type_burst_charges_remaining,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_engine_effect_with_on_hit(
+        &mut self,
+        player: PlayerId,
+        source: Option<TargetRef>,
+        def: &CardDef,
+        effect: &CardEffect,
+        target: Option<TargetRef>,
+        choose_one_index: usize,
+        was_combo_active: bool,
+        is_spell: bool,
+        type_burst_charges_remaining: Option<u8>,
+        on_hit_status: Option<StatusKind>,
+    ) {
         let opponent = player.opponent();
         let spell_dmg = if is_spell {
             total_spell_damage(&self.state, player)
         } else {
             0
         };
-        let base_mods = DamageModifiers::from_keywords(&def.keywords, Some(player), !is_spell);
+        let mut base_mods = DamageModifiers::from_keywords(&def.keywords, Some(player), !is_spell);
+        if on_hit_status.is_some() {
+            base_mods.on_hit_status = on_hit_status;
+        }
 
         match effect {
             CardEffect::Vanilla
@@ -3047,9 +3168,17 @@ impl GameEngine {
             | CardEffect::RedirectAttack => {}
             CardEffect::DealDamage { amount, freeze } => {
                 let resolved = target.unwrap_or(TargetRef::Hero(opponent));
+                if let TargetRef::Minion(eid) = resolved {
+                    if !self.is_minion_alive(eid) {
+                        return;
+                    }
+                }
                 let mut mods = base_mods;
-                if *freeze {
-                    mods.freeze = true;
+                mods.freeze = *freeze;
+                if matches!(resolved, TargetRef::Minion(eid) if !self.state.player(opponent).board.iter().any(|m| m.entity_id == eid))
+                {
+                    // `TargetEnemyMinion` paired on-hit status must never afflict a friendly minion.
+                    mods.on_hit_status = None;
                 }
                 self.deal_typed_damage(
                     player,
@@ -3068,16 +3197,36 @@ impl GameEngine {
                 draw_if_killed,
             } => {
                 let target_eid = match target {
-                    Some(TargetRef::Minion(eid)) => Some(eid),
+                    Some(TargetRef::Minion(eid)) => {
+                        if self.is_minion_alive(eid) {
+                            Some(eid)
+                        } else {
+                            None
+                        }
+                    }
                     _ => self
                         .state
                         .player(opponent)
                         .board
                         .iter()
-                        .find(|m| !*undamaged_only || m.health == m.max_health)
+                        .find(|m| {
+                            m.health > 0
+                                && is_minion_targetable_by(player, m)
+                                && (!*undamaged_only || m.health == m.max_health)
+                        })
                         .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
+                    let mut mods = base_mods;
+                    if !self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .any(|m| m.entity_id == eid)
+                    {
+                        mods.on_hit_status = None;
+                    }
                     let outcome = self.deal_typed_damage(
                         player,
                         source,
@@ -3086,7 +3235,7 @@ impl GameEngine {
                         spell_dmg,
                         def.pokemon_type,
                         type_burst_charges_remaining,
-                        base_mods,
+                        mods,
                     );
                     if *draw_if_killed && outcome.actual_damage >= 1 {
                         let killed = [opponent, player].into_iter().any(|pid| {
@@ -3105,8 +3254,20 @@ impl GameEngine {
             CardEffect::DamageByArmor => {
                 let base = self.state.player(player).hero.armor as i32;
                 let target_eid = match target {
-                    Some(TargetRef::Minion(eid)) => Some(eid),
-                    _ => self.state.player(opponent).board.first().map(|m| m.entity_id),
+                    Some(TargetRef::Minion(eid)) => {
+                        if self.is_minion_alive(eid) {
+                            Some(eid)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
+                        .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
                     self.deal_typed_damage(
@@ -3144,15 +3305,14 @@ impl GameEngine {
                     .player(opponent)
                     .board
                     .iter()
+                    .filter(|m| m.health > 0)
                     .map(|m| TargetRef::Minion(m.entity_id))
                     .collect();
                 if *include_hero {
                     targets.push(TargetRef::Hero(opponent));
                 }
                 let mut mods = base_mods;
-                if *freeze {
-                    mods.freeze = true;
-                }
+                mods.freeze = *freeze;
                 self.deal_typed_aoe_damage(
                     player,
                     source,
@@ -3171,6 +3331,7 @@ impl GameEngine {
                     .board
                     .iter()
                     .chain(self.state.player(PlayerId::P2).board.iter())
+                    .filter(|m| m.health > 0)
                     .map(|m| TargetRef::Minion(m.entity_id))
                     .collect();
                 self.deal_typed_aoe_damage(
@@ -3198,6 +3359,7 @@ impl GameEngine {
                     .player(player)
                     .board
                     .iter()
+                    .filter(|m| m.health > 0)
                     .map(|m| m.entity_id)
                     .collect();
                 for eid in ids {
@@ -3240,11 +3402,22 @@ impl GameEngine {
             } => {
                 let target_eid = match target {
                     Some(TargetRef::Minion(eid))
-                        if self.state.player(player).board.iter().any(|m| m.entity_id == eid) =>
+                        if self
+                            .state
+                            .player(player)
+                            .board
+                            .iter()
+                            .any(|m| m.entity_id == eid && m.health > 0) =>
                     {
                         Some(eid)
                     }
-                    _ => self.state.player(player).board.first().map(|m| m.entity_id),
+                    _ => self
+                        .state
+                        .player(player)
+                        .board
+                        .iter()
+                        .find(|m| m.health > 0)
+                        .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
                     if let Some(m) = self
@@ -3254,7 +3427,7 @@ impl GameEngine {
                         .iter_mut()
                         .find(|m| m.entity_id == eid)
                     {
-                        m.attack = (m.attack + *attack).max(0);
+                        adjust_minion_attack_with_burn(m, *attack);
                         m.health += *health;
                         m.max_health += *health;
                         if let Some(kw) = grant_keyword {
@@ -3273,7 +3446,10 @@ impl GameEngine {
             }
             CardEffect::BuffAllFriendly { attack, health } => {
                 for m in &mut self.state.player_mut(player).board {
-                    m.attack = (m.attack + *attack).max(0);
+                    if m.health <= 0 {
+                        continue;
+                    }
+                    adjust_minion_attack_with_burn(m, *attack);
                     m.health += *health;
                     m.max_health += *health;
                 }
@@ -3285,7 +3461,8 @@ impl GameEngine {
                         .state
                         .player(opponent)
                         .board
-                        .first()
+                        .iter()
+                        .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
                         .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
@@ -3299,6 +3476,7 @@ impl GameEngine {
                         .player(opponent)
                         .board
                         .iter()
+                        .filter(|m| m.health > 0)
                         .map(|m| m.entity_id)
                         .collect();
                     for eid in ids {
@@ -3306,15 +3484,23 @@ impl GameEngine {
                     }
                     freeze_target(&mut self.state, TargetRef::Hero(opponent));
                 } else {
-                    let resolved = target.unwrap_or_else(|| {
+                    let resolved = target.or_else(|| {
                         self.state
                             .player(opponent)
                             .board
-                            .first()
+                            .iter()
+                            .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
                             .map(|m| TargetRef::Minion(m.entity_id))
-                            .unwrap_or(TargetRef::Hero(opponent))
+                            .or_else(|| {
+                                let can_hit_hero = self
+                                    .card_targets(player, def, choose_one_index)
+                                    .is_some_and(|list| list.contains(&TargetRef::Hero(opponent)));
+                                can_hit_hero.then_some(TargetRef::Hero(opponent))
+                            })
                     });
-                    freeze_target(&mut self.state, resolved);
+                    if let Some(t) = resolved {
+                        freeze_target(&mut self.state, t);
+                    }
                 }
             }
             CardEffect::InflictStatus { status, scope } => {
@@ -3328,6 +3514,7 @@ impl GameEngine {
                         .player(opponent)
                         .board
                         .iter()
+                        .filter(|m| m.health > 0 && is_minion_targetable_by(player, m))
                         .max_by_key(|m| m.attack)
                         .map(|m| m.entity_id),
                 };
@@ -3355,7 +3542,11 @@ impl GameEngine {
                         .player(opponent)
                         .board
                         .iter()
-                        .find(|m| m.health < m.max_health)
+                        .find(|m| {
+                            m.health > 0
+                                && m.health < m.max_health
+                                && is_minion_targetable_by(player, m)
+                        })
                         .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
@@ -3378,7 +3569,11 @@ impl GameEngine {
                         .player(opponent)
                         .board
                         .iter()
-                        .filter(|m| m.attack >= *min_attack)
+                        .filter(|m| {
+                            m.health > 0
+                                && m.attack >= *min_attack
+                                && is_minion_targetable_by(player, m)
+                        })
                         .max_by_key(|m| m.attack)
                         .map(|m| m.entity_id),
                 };
@@ -3404,7 +3599,13 @@ impl GameEngine {
             CardEffect::BounceToHand => {
                 let target_eid = match target {
                     Some(TargetRef::Minion(eid)) => Some(eid),
-                    _ => self.state.player(opponent).board.first().map(|m| m.entity_id),
+                    _ => self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
+                        .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
                     for pid in [opponent, player] {
@@ -3420,6 +3621,7 @@ impl GameEngine {
                                 self.state.player_mut(pid).board[pos].health = 0;
                             } else {
                                 let bounced = self.state.player_mut(pid).board.remove(pos);
+                                self.state.wild_entity_ids.retain(|&id| id != bounced.entity_id);
                                 let new_eid = self.state.alloc_entity_id();
                                 let base_cost = self
                                     .card_defs
@@ -3452,7 +3654,13 @@ impl GameEngine {
             CardEffect::ReduceAttack { amount } => {
                 let target_eid = match target {
                     Some(TargetRef::Minion(eid)) => Some(eid),
-                    _ => self.state.player(opponent).board.first().map(|m| m.entity_id),
+                    _ => self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
+                        .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
                     for pid in [opponent, player] {
@@ -3463,7 +3671,7 @@ impl GameEngine {
                             .iter_mut()
                             .find(|m| m.entity_id == eid)
                         {
-                            m.attack = (m.attack - *amount).max(0);
+                            adjust_minion_attack_with_burn(m, -*amount);
                             break;
                         }
                     }
@@ -3478,13 +3686,32 @@ impl GameEngine {
                         card_id: old.card_id,
                     });
                 }
+                let weapon_keywords: Vec<Keyword> = def
+                    .keywords
+                    .iter()
+                    .copied()
+                    .filter(|kw| {
+                        matches!(
+                            kw,
+                            Keyword::Windfury
+                                | Keyword::Lifesteal
+                                | Keyword::Poisonous
+                                | Keyword::Freeze
+                                | Keyword::Burn
+                                | Keyword::Toxic
+                                | Keyword::Paralyze
+                                | Keyword::Sleep
+                                | Keyword::Confuse
+                        )
+                    })
+                    .collect();
                 self.state.player_mut(player).hero.weapon = Some(WeaponState {
                     entity_id: eid,
                     card_id: def.id.clone(),
                     pokemon_type: def.pokemon_type,
                     attack: *attack,
                     durability: *durability,
-                    keywords: def.keywords.clone(),
+                    keywords: weapon_keywords,
                 });
                 self.state.player_mut(player).battle_stats.weapons_equipped = self
                     .state
@@ -3621,6 +3848,7 @@ impl GameEngine {
                             if has_mega_ring && !evolved.keywords.contains(&Keyword::Rush) {
                                 evolved.keywords.push(Keyword::Rush);
                             }
+                            let cured_statuses = active_status_kinds_on_minion(&before);
                             let entity_id = evolved.entity_id;
                             self.state.player_mut(player).board[slot] = evolved;
                             self.state
@@ -3638,6 +3866,12 @@ impl GameEngine {
                                 from_card_id: before.card_id,
                                 card_id: next_d.id.clone(),
                             });
+                            for status in cured_statuses {
+                                self.state.event_queue.push(GameEvent::StatusCleared {
+                                    target: TargetRef::Minion(entity_id),
+                                    status,
+                                });
+                            }
                             if has_mega_ring {
                                 self.draw_card(player);
                             }
@@ -3645,7 +3879,7 @@ impl GameEngine {
                             self.fire_triggers(player, TriggerEvent::YouEvolve, Some(entity_id));
                         } else {
                             let m = &mut self.state.player_mut(player).board[slot];
-                            m.attack = (m.attack + *fallback_attack).max(0);
+                            adjust_minion_attack_with_burn(m, *fallback_attack);
                             m.health += *fallback_health;
                             m.max_health += *fallback_health;
                             for _ in 0..*fallback_draw {
@@ -3688,7 +3922,7 @@ impl GameEngine {
                             amount: base_amt.saturating_add(*bonus_amt),
                             freeze: *base_freeze || *bonus_freeze,
                         };
-                        self.execute_engine_effect(
+                        self.execute_engine_effect_with_on_hit(
                             player,
                             source,
                             def,
@@ -3698,11 +3932,12 @@ impl GameEngine {
                             was_combo_active,
                             is_spell,
                             type_burst_charges_remaining,
+                            on_hit_status,
                         );
                         return;
                     }
                 }
-                self.execute_engine_effect(
+                self.execute_engine_effect_with_on_hit(
                     player,
                     source,
                     def,
@@ -3712,9 +3947,10 @@ impl GameEngine {
                     was_combo_active,
                     is_spell,
                     type_burst_charges_remaining,
+                    on_hit_status,
                 );
                 if was_combo_active {
-                    self.execute_engine_effect(
+                    self.execute_engine_effect_with_on_hit(
                         player,
                         source,
                         def,
@@ -3724,6 +3960,7 @@ impl GameEngine {
                         was_combo_active,
                         is_spell,
                         type_burst_charges_remaining,
+                        None,
                     );
                 }
             }
@@ -3733,7 +3970,7 @@ impl GameEngine {
                 } else {
                     option_a
                 };
-                self.execute_engine_effect(
+                self.execute_engine_effect_with_on_hit(
                     player,
                     source,
                     def,
@@ -3743,11 +3980,49 @@ impl GameEngine {
                     was_combo_active,
                     is_spell,
                     type_burst_charges_remaining,
+                    on_hit_status,
                 );
             }
             CardEffect::Compound(effects) => {
-                for sub in effects {
-                    self.execute_engine_effect(
+                let mut i = 0;
+                while i < effects.len() {
+                    let sub = &effects[i];
+                    let paired_status = match (sub, effects.get(i + 1)) {
+                        (
+                            CardEffect::DealDamage { .. }
+                            | CardEffect::DealDamageToMinion { .. }
+                            | CardEffect::Combo { .. },
+                            Some(CardEffect::InflictStatus {
+                                status,
+                                scope: crate::cards::StatusTargetScope::TargetEnemyMinion,
+                            }),
+                        ) => Some(*status),
+                        (
+                            CardEffect::DealDamageAoe { .. },
+                            Some(CardEffect::InflictStatus {
+                                status,
+                                scope: crate::cards::StatusTargetScope::AllEnemyMinions,
+                            }),
+                        ) => Some(*status),
+                        _ => None,
+                    };
+                    if let Some(status) = paired_status {
+                        self.execute_engine_effect_with_on_hit(
+                            player,
+                            source,
+                            def,
+                            sub,
+                            target,
+                            choose_one_index,
+                            was_combo_active,
+                            is_spell,
+                            type_burst_charges_remaining,
+                            Some(status),
+                        );
+                        i += 2;
+                        continue;
+                    }
+                    self.execute_engine_effect_with_on_hit(
                         player,
                         source,
                         def,
@@ -3757,7 +4032,9 @@ impl GameEngine {
                         was_combo_active,
                         is_spell,
                         type_burst_charges_remaining,
+                        None,
                     );
+                    i += 1;
                 }
             }
             CardEffect::ChangeMinionType {
@@ -3768,13 +4045,21 @@ impl GameEngine {
                     Some(TargetRef::Minion(eid)) => Some(eid),
                     _ => {
                         if *friendly_only {
-                            self.state.player(player).board.first().map(|m| m.entity_id)
+                            self.state
+                                .player(player)
+                                .board
+                                .iter()
+                                .find(|m| m.health > 0)
+                                .map(|m| m.entity_id)
                         } else {
                             self.state
                                 .player(opponent)
                                 .board
-                                .first()
-                                .or_else(|| self.state.player(player).board.first())
+                                .iter()
+                                .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
+                                .or_else(|| {
+                                    self.state.player(player).board.iter().find(|m| m.health > 0)
+                                })
                                 .map(|m| m.entity_id)
                         }
                     }
@@ -3850,7 +4135,13 @@ impl GameEngine {
             CardEffect::CatchEnemyMinion { ball_bonus_pct } => {
                 let target_eid = match target {
                     Some(TargetRef::Minion(eid)) => Some(eid),
-                    _ => self.state.player(opponent).board.first().map(|m| m.entity_id),
+                    _ => self
+                        .state
+                        .player(opponent)
+                        .board
+                        .iter()
+                        .find(|m| m.health > 0 && is_minion_targetable_by(player, m))
+                        .map(|m| m.entity_id),
                 };
                 if let Some(eid) = target_eid {
                     if let Some(pos) = self
@@ -4035,6 +4326,7 @@ impl GameEngine {
         let mut target_hp_before: Option<i32> = None;
         let weakness_overkill = resolved.effectiveness == Some(Effectiveness::SuperEffective)
             && matches!(target, TargetRef::Minion(_))
+            && resolved.defender_owner != Some(acting_player)
             && passive_has_weakness_overkill_burst(
                 &self.state.player(acting_player).active_passives,
             );

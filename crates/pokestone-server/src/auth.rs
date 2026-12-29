@@ -583,11 +583,13 @@ fn is_non_public_ip(ip: IpAddr) -> bool {
     }
 }
 
-/// Extracts the client IP safely against `X-Forwarded-For` spoofing:
+/// Extracts the client IP safely against `X-Forwarded-For` spoofing and Cloudflare/Render edge proxies:
 /// - If the TCP peer IP is public (direct connection), trust the TCP peer and ignore proxy headers.
-/// - Behind a reverse proxy (private/loopback peer or test requests without ConnectInfo),
-///   inspect `X-Forwarded-For` from right to left, skipping internal proxy hops so a client-spoofed
-///   leftmost entry cannot bypass IP rate limiting.
+/// - Behind a trusted reverse proxy (private/loopback peer or test requests without ConnectInfo):
+///   1. Prefer Cloudflare/Render edge headers (`cf-connecting-ip`, `true-client-ip`) which the
+///      edge overwrites per request, avoiding misidentifying Cloudflare's public edge IP in XFF.
+///   2. Otherwise inspect all `X-Forwarded-For` header lines from right to left, skipping internal
+///      proxy hops so a client-spoofed leftmost entry cannot bypass IP rate limiting.
 pub(crate) fn extract_client_ip(headers: &HeaderMap, peer_addr: Option<SocketAddr>) -> String {
     if let Some(addr) = peer_addr {
         if !is_non_public_ip(addr.ip()) {
@@ -595,15 +597,33 @@ pub(crate) fn extract_client_ip(headers: &HeaderMap, peer_addr: Option<SocketAdd
         }
     }
 
-    if let Some(xff_raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+    for edge_header in ["cf-connecting-ip", "true-client-ip"] {
+        if let Some(edge_ip) = headers
+            .get(edge_header)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .and_then(|s| s.parse::<IpAddr>().ok())
+        {
+            return edge_ip.to_string();
+        }
+    }
+
+    let xff_values: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    if !xff_values.is_empty() {
         let mut rightmost_valid: Option<IpAddr> = None;
-        for part in xff_raw.rsplit(',').map(str::trim) {
-            if let Ok(ip) = part.parse::<IpAddr>() {
-                if rightmost_valid.is_none() {
-                    rightmost_valid = Some(ip);
-                }
-                if !is_non_public_ip(ip) {
-                    return ip.to_string();
+        for header_val in xff_values.into_iter().rev() {
+            for part in header_val.rsplit(',').map(str::trim) {
+                if let Ok(ip) = part.parse::<IpAddr>() {
+                    if rightmost_valid.is_none() {
+                        rightmost_valid = Some(ip);
+                    }
+                    if !is_non_public_ip(ip) {
+                        return ip.to_string();
+                    }
                 }
             }
         }
@@ -685,6 +705,29 @@ pub async fn register_handler(
                 "invalid_pow_challenge",
                 "Valid registration Proof-of-Work challenge solution is required.",
             ));
+        }
+        if let Some(challenge) = payload.pow_challenge.as_deref().map(str::trim) {
+            let now = unix_now_secs();
+            let expires_at = challenge
+                .split('.')
+                .next()
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(now + 300);
+            let mut spent = state
+                .spent_pow_challenges
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            spent.retain(|_, &mut exp| exp > now);
+            if spent.len() >= 10_000 {
+                spent.clear();
+            }
+            if spent.contains_key(challenge) {
+                return Err(AuthError::bad_request(
+                    "invalid_pow_challenge",
+                    "Registration Proof-of-Work challenge has already been used.",
+                ));
+            }
+            spent.insert(challenge.to_string(), expires_at);
         }
     }
 
@@ -894,7 +937,7 @@ pub async fn login_handler(
     let account_id = account.id;
 
     let mut account = account;
-    let claimable_count = state
+    state
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
@@ -907,13 +950,25 @@ pub async fn login_handler(
                  VALUES (?1, ?2, ?3, ?4);",
                 db_params![session_token_hash, account_id, expires_at, now],
             )?;
-            let cnt = crate::quests::count_claimable_quests_in_tx(&tx, account_id, now).unwrap_or(0);
             tx.commit()?;
-            Ok(cnt)
+            Ok(())
         })
         .await
         .map_err(|_| AuthError::internal())?;
-    account.claimable_quests_count = claimable_count;
+
+    if let Ok(cnt) = state
+        .db
+        .call(move |conn| {
+            let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
+            let c = crate::quests::count_claimable_quests_in_tx(&tx, account_id, now)?;
+            tx.commit()?;
+            Ok(c)
+        })
+        .await
+    {
+        account.claimable_quests_count = cnt;
+    }
 
     tracing::info!(public_id = %account.public_id, "account login succeeded");
 
@@ -1042,6 +1097,7 @@ pub async fn me_handler(
         .db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            tx.lock_account(account_id)?;
             let c = crate::quests::count_claimable_quests_in_tx(&tx, account_id, now)?;
             tx.commit()?;
             Ok(c)

@@ -184,6 +184,7 @@ jobs:
             e2e/cards-showcase.spec.ts \
             e2e/mockup.spec.ts \
             e2e/shop-deckbuilder.spec.ts \
+            e2e/quests.spec.ts \
             e2e/lobby.spec.ts \
             e2e/match-board.spec.ts
 
@@ -267,7 +268,6 @@ jobs:
         uses: actions/checkout@v7
 
       - name: REUSE Compliance Check
-        if: hashFiles('REUSE.toml') != ''
         uses: fsfe/reuse-action@v6
 
   ci-summary:

@@ -12,6 +12,7 @@ import { cardText, moveName, pokemonName, serverText, t } from '../i18n';
 import {
   getApiBase,
   getAuthState,
+  handleAccountSuspended,
   handleSessionExpired,
   type StarterClassSlug,
 } from './authStore';
@@ -583,6 +584,12 @@ async function requestJson<T>(
     }
     if (response.status === 401 && getAuthState().sessionToken === sessionToken) {
       handleSessionExpired(serverText(message));
+    } else if (
+      response.status === 403 &&
+      code === 'account_suspended' &&
+      getAuthState().sessionToken === sessionToken
+    ) {
+      handleAccountSuspended(serverText(message));
     }
     throw new CollectionApiError(response.status, code, message);
   }

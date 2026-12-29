@@ -1439,28 +1439,38 @@ pub fn generate_tower_draft_with_meta(
     };
 
     let enhance_bucket = |rng: &mut StdRng, cards: &mut Vec<String>, tier: u8| -> Option<usize> {
+        let slot0_is_legendary = cards
+            .first()
+            .and_then(|cid| db.get(cid))
+            .is_some_and(|e| e.def.rarity == Rarity::Legendary);
         match tier {
             0 => None,
             1 => {
-                if !rare_plus.is_empty() {
+                if !rare_plus.is_empty() && !slot0_is_legendary {
                     cards[0] = pick_one(rng, &rare_plus, &class_cards);
+                } else if !rare_plus.is_empty() && cards.len() > 1 {
+                    cards[1] = pick_one(rng, &rare_plus, &class_cards);
                 }
                 None
             }
             2 => {
-                if !epic_plus.is_empty() {
+                if !epic_plus.is_empty() && !slot0_is_legendary {
                     cards[0] = pick_one(rng, &epic_plus, &class_cards);
+                } else if !epic_plus.is_empty() && cards.len() > 1 {
+                    cards[1] = pick_one(rng, &epic_plus, &class_cards);
                 }
                 None
             }
             3 => {
-                if !epic_plus.is_empty() {
+                if !epic_plus.is_empty() && !slot0_is_legendary {
                     cards[0] = pick_one(rng, &epic_plus, &class_cards);
+                } else if !epic_plus.is_empty() && cards.len() > 1 {
+                    cards[1] = pick_one(rng, &epic_plus, &class_cards);
                 }
                 Some(0)
             }
             _ => {
-                if !legendaries.is_empty() {
+                if !legendaries.is_empty() && !slot0_is_legendary {
                     cards[0] = pick_one(rng, &legendaries, &epic_plus);
                 }
                 if !epic_plus.is_empty() && cards.len() > 1 {
@@ -2026,11 +2036,12 @@ pub async fn settle_tower_battle_with_catches(
             i64,
             String,
             String,
+            String,
         )> = tx
             .query_row(
                 "SELECT status, hero_class, floor, highest_floor_cleared, endless_mode, relics_json,
                         wins, seed, starters_json, luck_score, rerolls_remaining,
-                        deck_json, shiny_indices_json
+                        deck_json, shiny_indices_json, run_kind
                  FROM tower_runs
                  WHERE id = ?1 AND account_id = ?2;",
                 db_params![run_id, account_id],
@@ -2049,6 +2060,7 @@ pub async fn settle_tower_battle_with_catches(
                         r.get(10)?,
                         r.get(11)?,
                         r.get(12)?,
+                        r.get(13)?,
                     ))
                 },
             )
@@ -2068,6 +2080,7 @@ pub async fn settle_tower_battle_with_catches(
             rerolls_remaining,
             deck_json,
             shiny_json,
+            run_kind,
         )) = row
         else {
             return Ok(TowerPostMatchOutcome {
@@ -2213,8 +2226,11 @@ pub async fn settle_tower_battle_with_catches(
                 });
             }
 
-            let (caught_pokemon, _, _) =
-                settle_caught_pokemon_in_tx(&tx, account_id, &caught_vec, true, now)?;
+            let (caught_pokemon, _, _) = if run_kind == "daily_practice" {
+                (Vec::new(), 0_i64, 0_i64)
+            } else {
+                settle_caught_pokemon_in_tx(&tx, account_id, &caught_vec, true, now)?
+            };
 
             // Award per-floor Species Candy to every active starter (kept even if a later floor loses!).
             let floor_candy = floor_clear_candy_reward(floor);
@@ -2333,8 +2349,11 @@ pub async fn settle_tower_battle_with_catches(
                 "UPDATE accounts SET gold = gold + ?1, dust = dust + ?2 WHERE id = ?3;",
                 db_params![bonus_gold, bonus_dust, account_id],
             )?;
-            let (caught_pokemon, _, _) =
-                settle_caught_pokemon_in_tx(&tx, account_id, &caught_vec, false, now)?;
+            let (caught_pokemon, _, _) = if run_kind == "daily_practice" {
+                (Vec::new(), 0_i64, 0_i64)
+            } else {
+                settle_caught_pokemon_in_tx(&tx, account_id, &caught_vec, false, now)?
+            };
             tx.commit()?;
             Ok(TowerPostMatchOutcome {
                 run_id,
@@ -3304,7 +3323,9 @@ pub async fn abandon_tower_run_handler(
 
     match res {
         Ok(Ok(resp)) => {
-            state.lobby.abandon_active_match(account_id);
+            state
+                .lobby
+                .abandon_active_match_for_tower_run(account_id, payload.run_id);
             Ok(Json(resp))
         }
         Ok(Err(err)) => Err(err),

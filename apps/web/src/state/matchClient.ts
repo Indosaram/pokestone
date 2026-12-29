@@ -517,6 +517,7 @@ export interface ActiveMatchState {
   opponentDisconnected: OpponentDisconnectState | null;
   lastTurnTimeout: TurnTimeoutState | null;
   ended: MatchEndState | null;
+  reconnectSeq?: number;
   lastUpdatedAt: number;
 }
 
@@ -576,6 +577,7 @@ export const DEFAULT_PING_INTERVAL_MS = 20_000;
 const WS_OPEN = 1;
 const MAX_EVENT_LOG = 120;
 const FATAL_AUTH_ERROR_CODES = new Set(['invalid_session', 'unauthenticated']);
+const NO_RECONNECT_ERROR_CODES = new Set(['connection_replaced', 'account_suspended']);
 
 export function targetsEqual(a: TargetRef | null | undefined, b: TargetRef | null | undefined): boolean {
   if (!a || !b) return false;
@@ -1310,6 +1312,10 @@ export class MatchClient {
           this.snapshot.activeMatch?.matchId === msg.match_id
             ? this.snapshot.activeMatch.eventLog
             : [];
+        const prevReconnectSeq =
+          this.snapshot.activeMatch?.matchId === msg.match_id
+            ? (this.snapshot.activeMatch.reconnectSeq ?? 0)
+            : 0;
         const activeMatch: ActiveMatchState = {
           matchId: msg.match_id,
           mode: msg.mode,
@@ -1332,6 +1338,7 @@ export class MatchClient {
           opponentDisconnected: null,
           lastTurnTimeout: null,
           ended: null,
+          reconnectSeq: prevReconnectSeq + 1,
           lastUpdatedAt: now,
         };
         this.setSnapshot({
@@ -1398,6 +1405,7 @@ export class MatchClient {
         this.setSnapshot({
           activeMatch: {
             ...current,
+            lastEvents: [],
             opponentDisconnected: {
               player: msg.player,
               graceSeconds: msg.grace_seconds,
@@ -1416,6 +1424,7 @@ export class MatchClient {
         this.setSnapshot({
           activeMatch: {
             ...current,
+            lastEvents: [],
             opponentDisconnected: null,
             lastUpdatedAt: now,
           },
@@ -1429,6 +1438,7 @@ export class MatchClient {
         this.setSnapshot({
           activeMatch: {
             ...current,
+            lastEvents: [],
             rope: {
               player: msg.player,
               turnNumber: msg.turn_number,
@@ -1448,6 +1458,7 @@ export class MatchClient {
         this.setSnapshot({
           activeMatch: {
             ...current,
+            lastEvents: [],
             rope: null,
             lastTurnTimeout: {
               player: msg.player,
@@ -1507,8 +1518,17 @@ export class MatchClient {
 
       case 'error': {
         const isFatalAuth = FATAL_AUTH_ERROR_CODES.has(msg.code);
+        const stopReconnect = NO_RECONNECT_ERROR_CODES.has(msg.code);
+        if (stopReconnect) {
+          this.manualDisconnect = true;
+          this.clearReconnectTimer();
+        }
         this.setSnapshot({
-          ...(isFatalAuth ? { connectionStatus: 'auth_failed' as const } : {}),
+          ...(isFatalAuth
+            ? { connectionStatus: 'auth_failed' as const }
+            : stopReconnect
+              ? { connectionStatus: 'disconnected' as const }
+              : {}),
           lastError: {
             code: msg.code,
             message: serverText(msg.message),

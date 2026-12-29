@@ -224,4 +224,17 @@ describe('spellDamage — aggregation, EN/KO text boosting, and preview parsing'
       ),
     ).toBe(8);
   });
+
+  it('excludes sleeping and dead minions from Spell Damage totals', () => {
+    const breakdown = computeSpellDamageBreakdown({
+      board: [
+        { spell_damage: 2, silenced: false, health: 3, status: null },
+        { spell_damage: 2, silenced: false, health: 4, status: { kind: 'Sleep' } },
+        { spell_damage: 1, silenced: false, health: 0, status: null },
+        { spell_damage: 1, silenced: false, health: 2, status: { kind: 'Burn' } },
+      ],
+      active_passives: [],
+    });
+    expect(breakdown).toEqual({ board: 3, passive: 0, total: 3 });
+  });
 });

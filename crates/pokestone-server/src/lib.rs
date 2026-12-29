@@ -106,6 +106,7 @@ pub struct AppState {
     pub lobby: Lobby,
     pub replay_tx: Option<mpsc::Sender<ReplayAnalysisJob>>,
     pub leaderboard_cache: Arc<Mutex<Option<(Instant, LeaderboardResponse)>>>,
+    pub spent_pow_challenges: Arc<Mutex<std::collections::HashMap<String, i64>>>,
 }
 
 /// Response payload for `GET /health`.
@@ -134,7 +135,19 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         lobby: Lobby::new(),
         replay_tx,
         leaderboard_cache: Arc::new(Mutex::new(None)),
+        spent_pow_challenges: Arc::new(Mutex::new(std::collections::HashMap::new())),
     };
+
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let sweep_state = state.clone();
+        handle.spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(2));
+            loop {
+                interval.tick().await;
+                sweep_state.lobby.sweep_ranked_queue(&sweep_state).await;
+            }
+        });
+    }
 
     let mut router = Router::new()
         .route("/health", get(health_handler))
@@ -192,6 +205,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
                 .put(update_deck_handler)
                 .delete(delete_deck_handler),
         )
+        .route("/api/{*rest}", axum::routing::any(api_not_found_handler))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             api_rate_limit_middleware,
@@ -199,6 +213,12 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         .with_state(state);
 
     if let Some(dir) = static_dir.filter(|p| p.exists()) {
+        for sub in ["assets", "ui", "boards", "draco", "scenes"] {
+            let sub_dir = dir.join(sub);
+            if sub_dir.exists() {
+                router = router.nest_service(&format!("/{sub}"), ServeDir::new(sub_dir));
+            }
+        }
         let index_file = dir.join("index.html");
         router = router.fallback_service(
             ServeDir::new(dir).not_found_service(ServeFile::new(index_file)),
@@ -302,20 +322,29 @@ async fn security_and_cache_headers(req: Request, next: Next) -> Response {
         );
     }
 
-    if res.status().is_success() && !res.headers().contains_key(header::CACHE_CONTROL) {
-        if path.starts_with("/assets/") {
+    let cacheable_status =
+        res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED;
+    let is_html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"));
+
+    if cacheable_status && !res.headers().contains_key(header::CACHE_CONTROL) {
+        if path.starts_with("/assets/") && !is_html {
             res.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("public, max-age=31536000, immutable"),
             );
-        } else if path.starts_with("/ui/") {
+        } else if path.starts_with("/ui/") && !is_html {
             res.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("public, no-cache"),
             );
-        } else if path.starts_with("/boards/")
+        } else if (path.starts_with("/boards/")
             || path.starts_with("/draco/")
-            || path.starts_with("/scenes/")
+            || path.starts_with("/scenes/"))
+            && !is_html
         {
             res.headers_mut().insert(
                 header::CACHE_CONTROL,
@@ -331,6 +360,17 @@ async fn security_and_cache_headers(req: Request, next: Next) -> Response {
     res
 }
 
+async fn api_not_found_handler() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({
+            "error": "not_found",
+            "message": "API endpoint not found."
+        })),
+    )
+        .into_response()
+}
+
 async fn api_rate_limit_middleware(
     State(state): State<AppState>,
     OptionalConnectInfo(peer_addr): OptionalConnectInfo,
@@ -339,14 +379,21 @@ async fn api_rate_limit_middleware(
 ) -> Response {
     let max_per_min = state.config.anticheat.api_max_requests_per_min;
     let path = req.uri().path();
+    let is_admin = path.starts_with("/api/admin/");
     let guarded = max_per_min > 0
-        && (path.starts_with("/api/gacha/")
+        && (is_admin
+            || path.starts_with("/api/gacha/")
             || path.starts_with("/api/decks")
             || path.starts_with("/api/arena/")
             || path.starts_with("/api/tower/")
             || path == "/api/leaderboard"
+            || path == "/api/cosmetics"
+            || path == "/api/cosmetics/equip"
+            || path == "/api/collection"
             || path == "/api/collection/craft"
+            || path == "/api/economy/status"
             || path == "/api/economy/quests/reroll"
+            || path == "/api/quests"
             || path == "/api/quests/claim"
             || path == "/api/quests/claim-all"
             || path == "/api/quests/reroll"
@@ -355,11 +402,15 @@ async fn api_rate_limit_middleware(
 
     if guarded {
         let client_ip = extract_client_ip(req.headers(), peer_addr);
-        if !state.rate_limiter.check_and_record(
-            &format!("api:ip:{client_ip}"),
-            max_per_min,
-            Duration::from_secs(60),
-        ) {
+        let (bucket_key, limit) = if is_admin {
+            (format!("admin:ip:{client_ip}"), max_per_min.min(20).max(1))
+        } else {
+            (format!("api:ip:{client_ip}"), max_per_min)
+        };
+        if !state
+            .rate_limiter
+            .check_and_record(&bucket_key, limit, Duration::from_secs(60))
+        {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(serde_json::json!({

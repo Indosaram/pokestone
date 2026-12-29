@@ -477,5 +477,25 @@ describe('AuthPage & authStore', () => {
     expect(hydrated).toBeNull();
     expect(getAuthState().status).toBe('unauthenticated');
     expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
+
+    // Suspended account (403 account_suspended) from authenticated API calls signs out cleanly too
+    window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, MOCK_SESSION_TOKEN);
+    const hydratedOkFetch = vi.fn().mockResolvedValueOnce(
+      mockJsonResponse(200, { account: MOCK_ACCOUNT }),
+    );
+    await hydrateSession(hydratedOkFetch as unknown as typeof fetch);
+    expect(getAuthState().status).toBe('authenticated');
+
+    const apiSuspendedFetch = vi.fn().mockResolvedValueOnce(
+      mockJsonResponse(403, {
+        error: 'account_suspended',
+        message: 'This trainer account has been suspended for fair-play violations.',
+      }),
+    );
+    await expect(
+      fetchDecks(MOCK_SESSION_TOKEN, apiSuspendedFetch as unknown as typeof fetch),
+    ).rejects.toThrow(/suspended/i);
+    expect(getAuthState().status).toBe('unauthenticated');
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
   });
 });

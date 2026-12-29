@@ -497,15 +497,25 @@ impl MatchTelemetryTracker {
         }
 
         if self.config.require_state_nonce {
-            match provided_nonce {
-                Some(n) if n == self.state_nonce => {}
-                _ => {
-                    self.seats[seat.index()].stale_nonce_attempts =
-                        self.seats[seat.index()].stale_nonce_attempts.saturating_add(1);
-                    return ActionCheckResult::StaleNonce {
-                        expected: self.state_nonce,
-                    };
+            let nonce_ok = match provided_nonce {
+                Some(n) if n == self.state_nonce => true,
+                // Mulligan is concurrent across both seats, so an in-flight Mulligan with
+                // an earlier nonce (>= 1) remains valid; GameEngine enforces one-shot mulligan.
+                Some(n)
+                    if matches!(action, GameAction::Mulligan { .. })
+                        && n >= 1
+                        && n <= self.state_nonce =>
+                {
+                    true
                 }
+                _ => false,
+            };
+            if !nonce_ok {
+                self.seats[seat.index()].stale_nonce_attempts =
+                    self.seats[seat.index()].stale_nonce_attempts.saturating_add(1);
+                return ActionCheckResult::StaleNonce {
+                    expected: self.state_nonce,
+                };
             }
         }
 
@@ -910,6 +920,11 @@ pub async fn record_post_match_anticheat(
     let res = db
         .call(move |conn| {
             let tx = conn.transaction_immediate()?;
+            match (p1_id, p2_id) {
+                (Some(a), Some(b)) => tx.lock_accounts_ordered(a, b)?,
+                (Some(a), None) | (None, Some(a)) => tx.lock_account(a)?,
+                (None, None) => {}
+            }
 
             if let Some(p1) = p1_id {
                 tx.execute(
@@ -1057,9 +1072,16 @@ pub async fn record_post_match_anticheat(
         })
         .await;
 
-    if let (Ok(account_ids), Some(tx)) = (res, replay_tx) {
-        for account_id in account_ids {
-            let _ = tx.try_send(ReplayAnalysisJob { account_id });
+    match res {
+        Ok(account_ids) => {
+            if let Some(tx) = replay_tx {
+                for account_id in account_ids {
+                    let _ = tx.try_send(ReplayAnalysisJob { account_id });
+                }
+            }
+        }
+        Err(err) => {
+            tracing::warn!(%err, "failed to persist post-match anti-cheat record");
         }
     }
 }
@@ -1307,12 +1329,13 @@ pub async fn analyze_account_replays(
         String,
         String,
         String,
+        i64,
     )> = db
         .call(move |conn| {
             conn.query_map(
                 "SELECT match_id, seed, p1_account_id, p2_account_id,
                         p1_class, p2_class, p1_deck_json, p2_deck_json,
-                        modifiers_json, actions_json
+                        modifiers_json, actions_json, analyzed
                  FROM match_replays
                  WHERE p1_account_id = ?1 OR p2_account_id = ?1
                  ORDER BY created_at DESC
@@ -1330,141 +1353,157 @@ pub async fn analyze_account_replays(
                         r.get(7)?,
                         r.get(8)?,
                         r.get(9)?,
+                        r.get(10)?,
                     ))
                 },
             )
         })
         .await?;
 
-    let all_defs: Vec<_> = CardDatabase::standard_core()
-        .all_cards()
-        .iter()
-        .map(|entry| entry.def.clone())
-        .collect();
+    let has_unanalyzed = replays.iter().any(|r| r.10 == 0);
 
-    let mut report = ReplayAnalysisReport {
-        account_id,
-        ..Default::default()
-    };
-    let mut total_score_loss = 0.0_f64;
-    let mut analyzed_match_ids = Vec::new();
+    let (report, analyzed_match_ids) = tokio::task::spawn_blocking(move || {
+        let all_defs: Vec<_> = CardDatabase::standard_core()
+            .all_cards()
+            .iter()
+            .map(|entry| entry.def.clone())
+            .collect();
 
-    for (
-        match_id,
-        seed_i64,
-        p1_acct,
-        p2_acct,
-        p1_cls_raw,
-        p2_cls_raw,
-        p1_deck_json,
-        p2_deck_json,
-        modifiers_json,
-        actions_json,
-    ) in replays
-    {
-        let target_seat = if p1_acct == Some(account_id) {
-            PlayerId::P1
-        } else if p2_acct == Some(account_id) {
-            PlayerId::P2
-        } else {
-            continue;
+        let mut report = ReplayAnalysisReport {
+            account_id,
+            ..Default::default()
         };
+        let mut total_score_loss = 0.0_f64;
+        let mut analyzed_match_ids = Vec::new();
 
-        let Some(p1_class) = parse_hero_class(&p1_cls_raw) else {
-            continue;
-        };
-        let Some(p2_class) = parse_hero_class(&p2_cls_raw) else {
-            continue;
-        };
-        let Ok(p1_deck) = serde_json::from_str::<Vec<(String, CardFinish)>>(&p1_deck_json) else {
-            continue;
-        };
-        let Ok(p2_deck) = serde_json::from_str::<Vec<(String, CardFinish)>>(&p2_deck_json) else {
-            continue;
-        };
-        let modifiers =
-            serde_json::from_str::<MatchModifiers>(&modifiers_json).unwrap_or_default();
-        let Ok(actions) = serde_json::from_str::<Vec<RecordedMatchAction>>(&actions_json) else {
-            continue;
-        };
+        for (
+            match_id,
+            seed_i64,
+            p1_acct,
+            p2_acct,
+            p1_cls_raw,
+            p2_cls_raw,
+            p1_deck_json,
+            p2_deck_json,
+            modifiers_json,
+            actions_json,
+            _analyzed,
+        ) in replays
+        {
+            let target_seat = if p1_acct == Some(account_id) {
+                PlayerId::P1
+            } else if p2_acct == Some(account_id) {
+                PlayerId::P2
+            } else {
+                continue;
+            };
 
-        let Ok(mut engine) = GameEngine::new_match_with_modifiers(
-            seed_i64 as u64,
-            p1_class,
-            p2_class,
-            p1_deck,
-            p2_deck,
-            all_defs.clone(),
-            modifiers,
-        ) else {
-            continue;
-        };
+            let Some(p1_class) = parse_hero_class(&p1_cls_raw) else {
+                continue;
+            };
+            let Some(p2_class) = parse_hero_class(&p2_cls_raw) else {
+                continue;
+            };
+            let Ok(p1_deck) = serde_json::from_str::<Vec<(String, CardFinish)>>(&p1_deck_json)
+            else {
+                continue;
+            };
+            let Ok(p2_deck) = serde_json::from_str::<Vec<(String, CardFinish)>>(&p2_deck_json)
+            else {
+                continue;
+            };
+            let modifiers =
+                serde_json::from_str::<MatchModifiers>(&modifiers_json).unwrap_or_default();
+            let Ok(actions) = serde_json::from_str::<Vec<RecordedMatchAction>>(&actions_json)
+            else {
+                continue;
+            };
 
-        for rec in &actions {
-            if !rec.system_generated
-                && rec.player == target_seat
-                && engine.state.phase == GamePhase::Main
-                && !matches!(rec.action, GameAction::Concede { .. } | GameAction::EndTurn { .. })
-            {
-                let ranked = rank_actions(&engine, target_seat);
-                if ranked.len() >= 4 {
-                    let margin = ranked[0].score - ranked[1].score;
-                    if ranked[0].is_lethal || margin >= 2.0 {
-                        report.complex_decisions += 1;
-                        let matched_idx = ranked
-                            .iter()
-                            .position(|cand| actions_tactically_equivalent(&cand.action, &rec.action));
-                        let is_top1 = matched_idx == Some(0);
-                        if is_top1 {
-                            report.top1_matches += 1;
-                        }
-                        if matches!(matched_idx, Some(0 | 1)) {
-                            report.top2_matches += 1;
-                        }
-                        let chosen_score = matched_idx
-                            .and_then(|i| ranked.get(i))
-                            .map(|c| c.score)
-                            .unwrap_or(ranked.last().map(|c| c.score).unwrap_or(0.0));
-                        total_score_loss += (ranked[0].score - chosen_score).max(0.0);
+            let Ok(mut engine) = GameEngine::new_match_with_modifiers(
+                seed_i64 as u64,
+                p1_class,
+                p2_class,
+                p1_deck,
+                p2_deck,
+                all_defs.clone(),
+                modifiers,
+            ) else {
+                continue;
+            };
 
-                        if let Some(meta) = &rec.client_meta {
-                            if meta.tab_blur_count.unwrap_or(0) > 0
-                                && meta
-                                    .ms_since_focus
-                                    .is_some_and(|ms| (1_000..=15_000).contains(&ms))
-                            {
-                                report.blur_complex_decisions += 1;
-                                if is_top1 {
-                                    report.blur_top1_matches += 1;
+            for rec in &actions {
+                if !rec.system_generated
+                    && rec.player == target_seat
+                    && engine.state.phase == GamePhase::Main
+                    && !matches!(
+                        rec.action,
+                        GameAction::Concede { .. } | GameAction::EndTurn { .. }
+                    )
+                {
+                    let ranked = rank_actions(&engine, target_seat);
+                    if ranked.len() >= 4 {
+                        let margin = ranked[0].score - ranked[1].score;
+                        if ranked[0].is_lethal || margin >= 2.0 {
+                            report.complex_decisions += 1;
+                            let matched_idx = ranked.iter().position(|cand| {
+                                actions_tactically_equivalent(&cand.action, &rec.action)
+                            });
+                            let is_top1 = matched_idx == Some(0);
+                            if is_top1 {
+                                report.top1_matches += 1;
+                            }
+                            if matches!(matched_idx, Some(0 | 1)) {
+                                report.top2_matches += 1;
+                            }
+                            let chosen_score = matched_idx
+                                .and_then(|i| ranked.get(i))
+                                .map(|c| c.score)
+                                .unwrap_or(ranked.last().map(|c| c.score).unwrap_or(0.0));
+                            total_score_loss += (ranked[0].score - chosen_score).max(0.0);
+
+                            if let Some(meta) = &rec.client_meta {
+                                if meta.tab_blur_count.unwrap_or(0) > 0
+                                    && meta
+                                        .ms_since_focus
+                                        .is_some_and(|ms| (1_000..=15_000).contains(&ms))
+                                {
+                                    report.blur_complex_decisions += 1;
+                                    if is_top1 {
+                                        report.blur_top1_matches += 1;
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                if engine.apply_action(rec.action.clone()).is_err() {
+                    break;
+                }
+                let _ = engine.state.event_queue.drain_all();
             }
 
-            if engine.apply_action(rec.action.clone()).is_err() {
-                break;
-            }
-            let _ = engine.state.event_queue.drain_all();
+            report.replays_analyzed += 1;
+            analyzed_match_ids.push(match_id);
         }
 
-        report.replays_analyzed += 1;
-        analyzed_match_ids.push(match_id);
-    }
-
-    if report.complex_decisions > 0 {
-        report.avg_score_loss = total_score_loss / report.complex_decisions as f64;
-        let p0 = 0.55_f64;
-        let p_hat = report.top1_matches as f64 / report.complex_decisions as f64;
-        let se = (p0 * (1.0 - p0) / report.complex_decisions as f64).sqrt();
-        report.z_score = if se > 0.0 { (p_hat - p0) / se } else { 0.0 };
-    }
+        if report.complex_decisions > 0 {
+            report.avg_score_loss = total_score_loss / report.complex_decisions as f64;
+            let p0 = 0.55_f64;
+            let p_hat = report.top1_matches as f64 / report.complex_decisions as f64;
+            let se = (p0 * (1.0 - p0) / report.complex_decisions as f64).sqrt();
+            report.z_score = if se > 0.0 { (p_hat - p0) / se } else { 0.0 };
+        }
+        (report, analyzed_match_ids)
+    })
+    .await
+    .map_err(|e| DbError::Pool(format!("replay analysis task panicked: {e}")))?;
 
     let now = unix_now_secs();
     let report_clone = report.clone();
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        tx.lock_account(account_id)?;
         for mid in &analyzed_match_ids {
             tx.execute(
                 "UPDATE match_replays SET analyzed = 1 WHERE match_id = ?1;",
@@ -1485,49 +1524,52 @@ pub async fn analyze_account_replays(
             db_params![account_id, z_x100, now],
         )?;
 
-        let top1_rate = if report_clone.complex_decisions > 0 {
-            report_clone.top1_matches as f64 / report_clone.complex_decisions as f64
-        } else {
-            0.0
-        };
-        let suspicious_ai = (report_clone.complex_decisions >= 30 && report_clone.z_score >= 3.5)
-            || (report_clone.complex_decisions >= 10
-                && top1_rate >= 0.90
-                && report_clone.avg_score_loss <= 0.35);
+        if has_unanalyzed {
+            let top1_rate = if report_clone.complex_decisions > 0 {
+                report_clone.top1_matches as f64 / report_clone.complex_decisions as f64
+            } else {
+                0.0
+            };
+            let suspicious_ai = (report_clone.complex_decisions >= 30
+                && report_clone.z_score >= 3.5)
+                || (report_clone.complex_decisions >= 10
+                    && top1_rate >= 0.90
+                    && report_clone.avg_score_loss <= 0.35);
 
-        if suspicious_ai {
-            insert_signal_in_tx(
-                &tx,
-                account_id,
-                None,
-                "ai_replay_agreement",
-                110,
-                &serde_json::json!({
-                    "complex_decisions": report_clone.complex_decisions,
-                    "top1_matches": report_clone.top1_matches,
-                    "z_score": (report_clone.z_score * 100.0).round() / 100.0,
-                    "avg_score_loss": (report_clone.avg_score_loss * 100.0).round() / 100.0
-                }),
-                now,
-            )?;
-        }
-
-        if report_clone.blur_complex_decisions >= 5 {
-            let blur_rate =
-                report_clone.blur_top1_matches as f64 / report_clone.blur_complex_decisions as f64;
-            if blur_rate >= 0.85 {
+            if suspicious_ai {
                 insert_signal_in_tx(
                     &tx,
                     account_id,
                     None,
-                    "blur_top1_spike",
-                    90,
+                    "ai_replay_agreement",
+                    110,
                     &serde_json::json!({
-                        "blur_decisions": report_clone.blur_complex_decisions,
-                        "blur_top1": report_clone.blur_top1_matches
+                        "complex_decisions": report_clone.complex_decisions,
+                        "top1_matches": report_clone.top1_matches,
+                        "z_score": (report_clone.z_score * 100.0).round() / 100.0,
+                        "avg_score_loss": (report_clone.avg_score_loss * 100.0).round() / 100.0
                     }),
                     now,
                 )?;
+            }
+
+            if report_clone.blur_complex_decisions >= 5 {
+                let blur_rate = report_clone.blur_top1_matches as f64
+                    / report_clone.blur_complex_decisions as f64;
+                if blur_rate >= 0.85 {
+                    insert_signal_in_tx(
+                        &tx,
+                        account_id,
+                        None,
+                        "blur_top1_spike",
+                        90,
+                        &serde_json::json!({
+                            "blur_decisions": report_clone.blur_complex_decisions,
+                            "blur_top1": report_clone.blur_top1_matches
+                        }),
+                        now,
+                    )?;
+                }
             }
         }
 
@@ -1640,7 +1682,9 @@ fn require_admin_token(state: &AppState, headers: &HeaderMap) -> Result<(), Admi
     let Some(provided) = raw.strip_prefix("Bearer ").map(str::trim) else {
         return Err(AdminError::Unauthorized);
     };
-    if bool::from(provided.as_bytes().ct_eq(expected.as_bytes())) {
+    let provided_digest = Sha256::digest(provided.as_bytes());
+    let expected_digest = Sha256::digest(expected.as_bytes());
+    if bool::from(provided_digest.as_slice().ct_eq(expected_digest.as_slice())) {
         Ok(())
     } else {
         Err(AdminError::Unauthorized)
@@ -1776,9 +1820,28 @@ pub async fn admin_review_handler(
         ));
     }
 
+    let account_id = payload.account_id;
+    let account_exists: bool = state
+        .db
+        .call(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT 1 FROM accounts WHERE id = ?1;",
+                    db_params![account_id],
+                    |_| Ok(true),
+                )
+                .optional()?
+                .unwrap_or(false))
+        })
+        .await
+        .map_err(|_| AdminError::Internal)?;
+    if !account_exists {
+        return Err(AdminError::NotFound);
+    }
+
     let replay_report = if payload.run_replay_analysis {
         Some(
-            analyze_account_replays(&state.db, payload.account_id)
+            analyze_account_replays(&state.db, account_id)
                 .await
                 .map_err(|_| AdminError::Internal)?,
         )
@@ -1788,7 +1851,6 @@ pub async fn admin_review_handler(
 
     let now = unix_now_secs();
     let reason = payload.reason.trim().to_string();
-    let account_id = payload.account_id;
     let target_state = normalized.clone();
 
     let (final_state, risk_score) = state
@@ -1814,13 +1876,34 @@ pub async fn admin_review_handler(
                 )?;
                 0_i64
             } else {
-                tx.query_row(
-                    "SELECT risk_score FROM account_trust WHERE account_id = ?1;",
-                    db_params![account_id],
-                    |r| r.get::<i64>(0),
-                )
-                .optional()?
-                .unwrap_or(0)
+                let current_risk = tx
+                    .query_row(
+                        "SELECT risk_score FROM account_trust WHERE account_id = ?1;",
+                        db_params![account_id],
+                        |r| r.get::<i64>(0),
+                    )
+                    .optional()?
+                    .unwrap_or(0);
+                let floor_risk = match target_state.as_str() {
+                    TRUST_WATCH => RISK_THRESHOLD_WATCH,
+                    TRUST_SHADOW_RESTRICTED => RISK_THRESHOLD_SHADOW,
+                    _ => current_risk,
+                };
+                if floor_risk > current_risk {
+                    insert_signal_in_tx(
+                        &tx,
+                        account_id,
+                        None,
+                        "admin_review_override",
+                        floor_risk,
+                        &serde_json::json!({
+                            "target_state": target_state,
+                            "reason": reason
+                        }),
+                        now,
+                    )?;
+                }
+                current_risk.max(floor_risk)
             };
             tx.execute(
                 "INSERT INTO account_trust (
@@ -1846,6 +1929,10 @@ pub async fn admin_review_handler(
         .await
         .map_err(|_| AdminError::Internal)?
         .ok_or(AdminError::NotFound)?;
+
+    if final_state == TRUST_BANNED {
+        state.lobby.disconnect_account(account_id);
+    }
 
     // Also cache-bust today's key reference cleanly.
     let _ = today_daily_key();

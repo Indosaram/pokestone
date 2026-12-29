@@ -132,15 +132,15 @@ const CENTER_CHORDS: readonly CenterChord[] = [
 // Cheerful, soothing original 16-bar melody in F Major (128 eighth-note steps)
 const CENTER_MELODY: readonly NoteCell[] = [
   // Bar 0 (Fmaj7)
-  [72, 2], null, [74, 1], [77, 2], null, [81, 2], null,
+  [72, 2], null, [74, 1], [77, 2], null, [81, 2], null, null,
   // Bar 1 (C/E)
   [79, 3], null, null, [76, 1], [72, 2], null, null, null,
   // Bar 2 (Dm7)
-  [74, 2], null, [77, 1], [79, 2], null, [77, 2], null,
+  [74, 2], null, [77, 1], [79, 2], null, [77, 2], null, null,
   // Bar 3 (C)
   [76, 4], null, null, null, [72, 2], null, null, null,
   // Bar 4 (Bbmaj7)
-  [74, 2], null, [77, 1], [82, 2], null, [81, 2], null,
+  [74, 2], null, [77, 1], [82, 2], null, [81, 2], null, null,
   // Bar 5 (F/A)
   [79, 2], null, [77, 1], [72, 3], null, null, null, null,
   // Bar 6 (Gm7)
@@ -148,11 +148,11 @@ const CENTER_MELODY: readonly NoteCell[] = [
   // Bar 7 (C7)
   [76, 4], null, null, null, null, null, null, null,
   // Bar 8 (Bbmaj7)
-  [82, 2], null, [81, 1], [77, 2], null, [79, 2], null,
+  [82, 2], null, [81, 1], [77, 2], null, [79, 2], null, null,
   // Bar 9 (C7)
   [76, 3], null, null, [72, 1], [76, 2], null, [79, 2], null,
   // Bar 10 (Am7)
-  [81, 2], null, [79, 1], [76, 2], null, [72, 2], null,
+  [81, 2], null, [79, 1], [76, 2], null, [72, 2], null, null,
   // Bar 11 (Dm7)
   [74, 4], null, null, null, [77, 2], null, null, null,
   // Bar 12 (Gm7)

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use pokestone_server::{
     anticheat::AntiCheatConfig, build_app_with_config, db::Db, AppConfig,
 };
+use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -87,6 +88,25 @@ async fn main() {
             anticheat.block_same_ip_ranked = false;
         }
     }
+    if let Ok(secret) = std::env::var("POKESTONE_HMAC_SECRET") {
+        let trimmed = secret.trim();
+        if !trimmed.is_empty() {
+            let digest = Sha256::digest(trimmed.as_bytes());
+            anticheat.hmac_secret.copy_from_slice(&digest);
+        }
+    }
+    if let Some(cooldown) = std::env::var("POKESTONE_QUEST_REROLL_COOLDOWN_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        anticheat.quest_reroll_cooldown_secs = cooldown;
+    }
+    if let Some(api_rpm) = std::env::var("POKESTONE_API_MAX_REQUESTS_PER_MIN")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        anticheat.api_max_requests_per_min = api_rpm;
+    }
 
     let mut config = AppConfig {
         static_dir: static_dir.clone(),
@@ -112,6 +132,34 @@ async fn main() {
         listener,
         build_app_with_config(db, config).into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await
     .expect("pokestone-server exited with error");
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(_) => {
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("shutdown signal received, draining pokestone-server");
 }

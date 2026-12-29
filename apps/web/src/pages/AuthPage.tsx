@@ -164,6 +164,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
 
   async function handleRegisterSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (auth.isSubmitting) return;
     matchAudio.playUiClick();
     setCopiedKey(false);
     setHasSavedKey(false);
@@ -172,6 +173,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
 
   async function handleLoginSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (auth.isSubmitting) return;
     matchAudio.playUiClick();
     const result = await loginWithSecretKey(secretKeyInput);
     if (result) {

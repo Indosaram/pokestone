@@ -59,13 +59,36 @@ export function useMatchPlayback(
   }, [commit, pace]);
 
   useLayoutEffect(() => {
-    if (live === seenRef.current) return;
+    const matchChanged = live.matchId !== shownRef.current.matchId;
+    const reconnected =
+      (live.reconnectSeq ?? 0) !== (shownRef.current.reconnectSeq ?? 0);
+    const conceded = live.ended?.reason === 'concede' && !shownRef.current.ended;
+    if (live === seenRef.current) {
+      if (shownRef.current !== live && timerRef.current === null && afterRef.current === null) {
+        queueRef.current = [];
+        shownRef.current = live;
+        setShown(live);
+      }
+      return;
+    }
     seenRef.current = live;
-    if (live.matchId !== shownRef.current.matchId || prefersReducedMotion() || document.hidden) {
+    if (
+      matchChanged ||
+      reconnected ||
+      conceded ||
+      prefersReducedMotion() ||
+      document.hidden
+    ) {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       timerRef.current = null;
       queueRef.current = [];
-      commit(live);
+      if (matchChanged || reconnected || document.hidden) {
+        afterRef.current = null;
+        shownRef.current = live;
+        setShown(live);
+      } else {
+        commit(live);
+      }
       return;
     }
     queueRef.current.push(live);
@@ -76,7 +99,10 @@ export function useMatchPlayback(
     const step = afterRef.current;
     if (!step || step.next !== shown) return;
     afterRef.current = null;
-    const rest = prefersReducedMotion() ? 0 : pace(directorRef.current.after(step.prev, step.next));
+    const rest =
+      prefersReducedMotion() || document.hidden
+        ? 0
+        : pace(directorRef.current.after(step.prev, step.next));
     if (rest <= 0) {
       advance();
     } else {

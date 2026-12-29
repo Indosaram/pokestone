@@ -1,4 +1,9 @@
-import { getApiBase, getAuthState, handleSessionExpired } from './authStore';
+import {
+  getApiBase,
+  getAuthState,
+  handleAccountSuspended,
+  handleSessionExpired,
+} from './authStore';
 import { serverText } from '../i18n';
 import { CollectionApiError } from './collectionApi';
 
@@ -397,6 +402,12 @@ async function requestMetaJson<T>(
     }
     if (response.status === 401 && getAuthState().sessionToken === sessionToken) {
       handleSessionExpired(serverText(message));
+    } else if (
+      response.status === 403 &&
+      code === 'account_suspended' &&
+      getAuthState().sessionToken === sessionToken
+    ) {
+      handleAccountSuspended(serverText(message));
     }
     throw new CollectionApiError(response.status, code, message);
   }

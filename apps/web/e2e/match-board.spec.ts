@@ -3,10 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const EVIDENCE_DIR =
-  process.env.E2E_EVIDENCE_DIR ??
-  (process.env.CI
-    ? path.resolve(process.cwd(), 'test-results', 'evidence')
-    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
+  process.env.E2E_EVIDENCE_DIR ?? path.resolve(process.cwd(), 'test-results', 'evidence');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-19-pokemon-hearthstone.png');
 
 if (process.env.PLAYWRIGHT_CHANNEL) {
@@ -81,11 +78,17 @@ async function registerAndBuildStarterDeck(
 }
 
 async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
+  const discover = page.getByTestId('discover-overlay');
+  if (await discover.isVisible().catch(() => false)) {
+    await page.getByTestId('discover-option-0').click();
+    return true;
+  }
+
   const playableCards = page.locator('[data-testid="hand-arc"] [data-playable="true"]');
   const count = await playableCards.count();
   if (count === 0) return false;
 
-  await playableCards.first().click();
+  await playableCards.last().click({ force: true });
 
   // Handle Choose One overlay if triggered
   const chooseOne = page.getByTestId('choose-one-overlay');
@@ -97,6 +100,9 @@ async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
   const targetable = page.locator('[data-targetable="true"]').first();
   if (await targetable.isVisible().catch(() => false)) {
     await targetable.click();
+    if (await discover.isVisible().catch(() => false)) {
+      await page.getByTestId('discover-option-0').click();
+    }
     return true;
   }
 
@@ -104,6 +110,14 @@ async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
   const dropZone = page.getByTestId('player-board-row');
   if ((await dropZone.getAttribute('data-drop-active')) === 'true') {
     await dropZone.click();
+    if (await discover.isVisible().catch(() => false)) {
+      await page.getByTestId('discover-option-0').click();
+    }
+    return true;
+  }
+
+  if (await discover.isVisible().catch(() => false)) {
+    await page.getByTestId('discover-option-0').click();
     return true;
   }
 

@@ -3,10 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
 const EVIDENCE_DIR =
-  process.env.E2E_EVIDENCE_DIR ??
-  (process.env.CI
-    ? path.resolve(process.cwd(), 'test-results', 'evidence')
-    : '/Users/indo/code/project/.omo/evidence/pokemon-hearthstone');
+  process.env.E2E_EVIDENCE_DIR ?? path.resolve(process.cwd(), 'test-results', 'evidence');
 const SCREENSHOT_PATH = path.join(EVIDENCE_DIR, 'task-17-pokemon-hearthstone.png');
 const LOG_PATH = path.join(EVIDENCE_DIR, 'task-17-pokemon-hearthstone.txt');
 

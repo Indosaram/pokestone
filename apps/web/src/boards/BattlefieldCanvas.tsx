@@ -271,8 +271,16 @@ export const BattlefieldCanvas: React.FC<BattlefieldCanvasProps> = ({
       canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
+      const renderer = manager.renderer;
       manager.dispose();
       managerRef.current = null;
+      if (renderer) {
+        queueMicrotask(() => {
+          if (!canvas.isConnected) {
+            renderer.forceContextLoss();
+          }
+        });
+      }
     };
     // Intentionally mount once so we keep strictly ONE shared WebGL2 canvas across board switches
     // eslint-disable-next-line react-hooks/exhaustive-deps

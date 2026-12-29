@@ -74,16 +74,22 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetchLeaderboard(auth.sessionToken, fetchImpl);
-      setData(res);
-      const [daily, cos] = await Promise.all([
-        fetchDailyTowerLeaderboard(auth.sessionToken, fetchImpl).catch(() => null),
-        fetchCosmetics(auth.sessionToken, fetchImpl).catch(() => null),
+      const [lbResult, dailyResult, cosResult] = await Promise.allSettled([
+        fetchLeaderboard(auth.sessionToken, fetchImpl),
+        fetchDailyTowerLeaderboard(auth.sessionToken, fetchImpl),
+        fetchCosmetics(auth.sessionToken, fetchImpl),
       ]);
-      if (daily) setDailyData(daily);
-      if (cos) setCosmetics(cos);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('Could not load Hall of Fame rankings.'));
+      if (lbResult.status === 'fulfilled') {
+        setData(lbResult.value);
+      } else {
+        setError(
+          lbResult.reason instanceof Error
+            ? lbResult.reason.message
+            : t('Could not load Hall of Fame rankings.'),
+        );
+      }
+      if (dailyResult.status === 'fulfilled') setDailyData(dailyResult.value);
+      if (cosResult.status === 'fulfilled') setCosmetics(cosResult.value);
     } finally {
       setIsLoading(false);
     }

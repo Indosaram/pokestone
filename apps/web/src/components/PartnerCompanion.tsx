@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useMemo, useState } from 'react';
+import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
   assetManifest,
   getAssetsByDexId,
@@ -332,7 +332,7 @@ function TypeChip({ type, selected, onClick }: { type: PokemonType; selected?: b
   const Comp = onClick ? 'button' : 'span';
   return (
     <Comp
-      {...(onClick ? { type: 'button' as const, onClick } : {})}
+      {...(onClick ? { type: 'button' as const, onClick, 'aria-pressed': Boolean(selected) } : {})}
       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold leading-tight"
       style={{
         backgroundColor: meta.bg,
@@ -375,11 +375,17 @@ export const PartnerQuickMenu: React.FC<PartnerQuickMenuProps> = ({
     return out;
   }, [enemyTargets]);
 
+  const manualTypeSelectedRef = useRef(false);
+
   useEffect(() => {
-    if (uniqueTargets.length > 0 && !uniqueTargets.some((x) => x.pokemonType === selectedType)) {
+    if (!open) {
+      manualTypeSelectedRef.current = false;
+      return;
+    }
+    if (!manualTypeSelectedRef.current && uniqueTargets.length > 0) {
       setSelectedType(uniqueTargets[0].pokemonType);
     }
-  }, [uniqueTargets, selectedType]);
+  }, [open, uniqueTargets]);
 
   const matchup = useMemo(
     () => typesHittingTarget(selectedType, inverseRoomActive),
@@ -528,7 +534,10 @@ export const PartnerQuickMenu: React.FC<PartnerQuickMenuProps> = ({
                     key={tp}
                     type={tp}
                     selected={selectedType === tp}
-                    onClick={() => setSelectedType(tp)}
+                    onClick={() => {
+                      manualTypeSelectedRef.current = true;
+                      setSelectedType(tp);
+                    }}
                   />
                 ))}
               </div>

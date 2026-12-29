@@ -369,9 +369,6 @@ function minionToCardViewData(m: MinionInstance): CardViewData {
   if (!m.silenced && m.divine_shield) liveKeywords.add('DivineShield');
   if (!m.silenced && m.stealth) liveKeywords.add('Stealth');
   if (!m.silenced && m.spell_damage > 0) liveKeywords.add('SpellDamage');
-  if (m.frozen) liveKeywords.add('Freeze');
-  if (m.status) liveKeywords.add(m.status.kind);
-  if ((m.confused_turns ?? 0) > 0) liveKeywords.add('Confuse');
 
   return {
     cardId: m.card_id,
@@ -388,13 +385,24 @@ function minionToCardViewData(m: MinionInstance): CardViewData {
     keywords: Array.from(liveKeywords),
     spellDamage: m.silenced ? 0 : m.spell_damage,
     evolvesFromName: catalog?.evolvesFromName,
-    text: catalog?.text ?? '',
+    text: m.silenced ? '' : (catalog?.text ?? ''),
   };
 }
 
 function buildMinionTooltipNotes(m: MinionInstance, isWild: boolean): BattleTooltipNote[] {
   const seen = new Set<string>();
   const notes: BattleTooltipNote[] = [];
+  const upsertNote = (note: BattleTooltipNote) => {
+    if (seen.has(note.id)) {
+      const idx = notes.findIndex((n) => n.id === note.id);
+      if (idx >= 0) {
+        notes[idx] = note;
+        return;
+      }
+    }
+    seen.add(note.id);
+    notes.push(note);
+  };
   const pushKeyword = (kw: CardKeyword) => {
     if (seen.has(kw)) return;
     seen.add(kw);
@@ -417,7 +425,6 @@ function buildMinionTooltipNotes(m: MinionInstance, isWild: boolean): BattleTool
   }
   if (m.frozen) pushKeyword('Freeze');
   if (m.status) {
-    seen.add(m.status.kind);
     const detail =
       m.status.kind === 'Burn'
         ? t('Burned (-{0} ATK · 1 DMG/turn)', m.status.attack_penalty)
@@ -426,29 +433,28 @@ function buildMinionTooltipNotes(m: MinionInstance, isWild: boolean): BattleTool
           : m.status.kind === 'Sleep'
             ? t('Asleep ({0} turns left · Wakes on damage)', m.status.turns_left)
             : KEYWORD_META.Paralyze.description;
-    notes.push({
+    upsertNote({
       id: m.status.kind,
       title: KEYWORD_META[m.status.kind].label,
       description: detail,
     });
   }
   if ((m.confused_turns ?? 0) > 0) {
-    seen.add('Confuse');
-    notes.push({
+    upsertNote({
       id: 'Confuse',
       title: KEYWORD_META.Confuse.label,
       description: t('Confused ({0} turns left · 33% self-hit 2)', m.confused_turns ?? 0),
     });
   }
   if (m.type_guard) {
-    notes.push({
+    upsertNote({
       id: 'TypeGuard',
       title: t('Type Guard'),
       description: t('Type Guard Active'),
     });
   }
   if (isWild) {
-    notes.push({
+    upsertNote({
       id: 'Wild',
       title: t('WILD'),
       description: t('Wild Pokémon — throw a Poké Ball to capture!'),
@@ -1570,16 +1576,17 @@ interface TurnRopeBarProps {
 }
 
 /** Smooth 60fps Poké Ball energy rail rolling left-to-right into the End Turn button. */
-const TurnRopeBar: React.FC<TurnRopeBarProps> = ({ rope, ended, audio, fxRef }) => {
+const TurnRopeBar: React.FC<TurnRopeBarProps> = React.memo(({ rope, ended, audio, fxRef }) => {
   const totalMs = Math.max(ROPE_TOTAL_MS, rope.remainingMs);
   const clipRef = useRef<HTMLDivElement | null>(null);
   const energyRef = useRef<HTMLDivElement | null>(null);
   const ballAnchorRef = useRef<HTMLDivElement | null>(null);
   const rotorRef = useRef<HTMLSpanElement | null>(null);
+  const lastTickKeyRef = useRef<string | null>(null);
   const lastTickSecRef = useRef<number | null>(null);
   const frozenRemainingRef = useRef<number | null>(null);
 
-  const liveRemaining = Math.max(0, rope.remainingMs - (Date.now() - rope.receivedAt));
+  const liveRemaining = Math.max(0, rope.remainingMs - Math.max(0, Date.now() - rope.receivedAt));
   if (ended) {
     if (frozenRemainingRef.current === null) {
       frozenRemainingRef.current = liveRemaining;
@@ -1594,13 +1601,18 @@ const TurnRopeBar: React.FC<TurnRopeBarProps> = ({ rope, ended, audio, fxRef }) 
   );
 
   useEffect(() => {
-    lastTickSecRef.current = null;
+    const ropeKey = `${rope.turnNumber}:${rope.receivedAt}`;
+    if (lastTickKeyRef.current !== ropeKey) {
+      lastTickKeyRef.current = ropeKey;
+      lastTickSecRef.current = null;
+    }
     const reduced = prefersReducedMotion();
 
     const applyFrame = (now: number) => {
+      const elapsed = Math.max(0, now - rope.receivedAt);
       const remaining = ended
-        ? (frozenRemainingRef.current ?? Math.max(0, rope.remainingMs - (now - rope.receivedAt)))
-        : Math.max(0, rope.remainingMs - (now - rope.receivedAt));
+        ? (frozenRemainingRef.current ?? Math.max(0, rope.remainingMs - elapsed))
+        : Math.max(0, rope.remainingMs - elapsed);
       const progress = Math.max(0, Math.min(1, remaining / totalMs));
       const burnedFraction = 1 - progress;
       const burnedPct = burnedFraction * 100;
@@ -1767,7 +1779,7 @@ const TurnRopeBar: React.FC<TurnRopeBarProps> = ({ rope, ended, audio, fxRef }) 
       </span>
     </div>
   );
-};
+});
 
 export const MatchPage: React.FC<MatchPageProps> = ({
   match: live,
@@ -2087,6 +2099,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const typeGuardButtonRef = useRef<HTMLButtonElement | null>(null);
   const lastPointerRef = useRef<ScreenPoint | null>(null);
   const heroPowerDragRef = useRef<{
+    pointerId: number;
     origin: ScreenPoint;
     started: boolean;
     startedAt: number;
@@ -2095,6 +2108,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     isTrusted: boolean;
   } | null>(null);
   const typeGuardDragRef = useRef<{
+    pointerId: number;
     origin: ScreenPoint;
     started: boolean;
     startedAt: number;
@@ -2106,9 +2120,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const suppressTypeGuardClickRef = useRef(false);
   const suppressAttackClickRef = useRef<TargetRef | null>(null);
   const suppressContextMenuRef = useRef(false);
+  const suppressNextStageClickRef = useRef(false);
+  const handDragActiveRef = useRef(false);
+  const mulliganTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasActiveTargetingRef = useRef(false);
   hasActiveTargetingRef.current = Boolean(selection || dragState);
   const attackDragRef = useRef<{
+    pointerId: number;
     attacker: TargetRef;
     sourceEl: HTMLElement | null;
     attackPower: number;
@@ -2120,12 +2138,16 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     pointerType: string;
     isTrusted: boolean;
   } | null>(null);
-  const lastProcessedUpdateRef = useRef<number>(0);
+  const lastProcessedEventsRef = useRef<readonly GameEvent[] | null>(null);
   const endedSoundPlayedRef = useRef<string | null>(null);
   const matchStartSoundPlayedRef = useRef<string | null>(null);
 
   // Reset per-match UI state when matchId changes
   useEffect(() => {
+    if (mulliganTimerRef.current !== null) {
+      window.clearTimeout(mulliganTimerRef.current);
+      mulliganTimerRef.current = null;
+    }
     setMulliganReplace(new Set());
     setMulliganStep('choosing');
     setSelection(null);
@@ -2144,8 +2166,17 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     suppressHeroPowerClickRef.current = false;
     suppressTypeGuardClickRef.current = false;
     suppressAttackClickRef.current = null;
+    suppressNextStageClickRef.current = false;
+    handDragActiveRef.current = false;
+    lastProcessedEventsRef.current = null;
     setImpactCallout(null);
     endedSoundPlayedRef.current = null;
+    return () => {
+      if (mulliganTimerRef.current !== null) {
+        window.clearTimeout(mulliganTimerRef.current);
+        mulliganTimerRef.current = null;
+      }
+    };
   }, [match.matchId]);
 
   // Auto-disarm Type Burst when charges run out or turn ends
@@ -2192,33 +2223,33 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   }, [audio]);
 
   const isHighTension =
-    !match.ended &&
-    (viewer.hero.hp <= 12 || opponent.hero.hp <= 12 || match.rope !== null);
+    !live.ended &&
+    (viewer.hero.hp <= 12 || opponent.hero.hp <= 12 || live.rope !== null || match.rope !== null);
 
   useEffect(() => {
     audio.setBattleIntensity(isHighTension);
   }, [audio, isHighTension]);
 
-  // Seconds the opponent has left to come back
+  // Seconds the opponent has left to come back (always driven by live WS state)
   useEffect(() => {
-    const absent = match.opponentDisconnected;
+    const absent = live.opponentDisconnected;
     if (!absent) return;
     const update = () =>
       setGraceSeconds(Math.max(0, Math.ceil((absent.disconnectedAt + absent.graceMs - Date.now()) / 1000)));
     update();
     const timer = window.setInterval(update, 500);
     return () => window.clearInterval(timer);
-  }, [match.opponentDisconnected]);
+  }, [live.opponentDisconnected]);
 
   // Process newly arrived server GameEvents for SFX & Super Effective impact callout
   useEffect(() => {
     if (
-      match.lastUpdatedAt === lastProcessedUpdateRef.current ||
+      match.lastEvents === lastProcessedEventsRef.current ||
       match.lastEvents.length === 0
     ) {
       return;
     }
-    lastProcessedUpdateRef.current = match.lastUpdatedAt;
+    lastProcessedEventsRef.current = match.lastEvents;
 
     const needsFallbackAudio = !director.wasAudioHandled(match.lastEvents);
 
@@ -2467,7 +2498,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         if (playedCardMeta && playedCardMeta.kind !== 'Minion') {
           const casterPlayer = match.state.players.find((pl) => pl.id === p.player);
           const sdBonus =
-            playedCardMeta.kind === 'Spell' && p.card_id !== 'ghost_10' && casterPlayer
+            isSpellDamageBoostedCard(playedCardMeta) && casterPlayer
               ? computeSpellDamageBreakdown(casterPlayer).total
               : 0;
           audio.playSpellCast(playedCardMeta.pokemonType, sdBonus);
@@ -2838,10 +2869,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     (playSound = true) => {
       const wasActive =
         hasActiveTargetingRef.current ||
+        handDragActiveRef.current ||
         Boolean(heroPowerDragRef.current?.started) ||
         Boolean(typeGuardDragRef.current?.started) ||
         Boolean(attackDragRef.current?.started);
       hasActiveTargetingRef.current = false;
+      handDragActiveRef.current = false;
       heroPowerDragRef.current = null;
       typeGuardDragRef.current = null;
       attackDragRef.current = null;
@@ -3088,7 +3121,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const cur = attackDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       cur.pointerSamples += 1;
       cur.isTrusted = cur.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
@@ -3120,9 +3153,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
     const handlePointerUp = (e: PointerEvent) => {
       const cur = attackDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       attackDragRef.current = null;
       if (cur.started) {
+        if (e.type === 'pointerup') {
+          suppressNextStageClickRef.current = true;
+        }
         if (
           e.type === 'pointerup' &&
           e.target instanceof Node &&
@@ -3165,7 +3201,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const cur = heroPowerDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       cur.pointerSamples += 1;
       cur.isTrusted = cur.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
@@ -3191,9 +3227,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
     const handlePointerUp = (e: PointerEvent) => {
       const cur = heroPowerDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       heroPowerDragRef.current = null;
       if (cur.started) {
+        if (e.type === 'pointerup') {
+          suppressNextStageClickRef.current = true;
+        }
         if (
           e.type === 'pointerup' &&
           e.target instanceof Node &&
@@ -3233,7 +3272,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const cur = typeGuardDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       cur.pointerSamples += 1;
       cur.isTrusted = cur.isTrusted && e.isTrusted;
       const point = { x: e.clientX, y: e.clientY };
@@ -3260,9 +3299,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
     const handlePointerUp = (e: PointerEvent) => {
       const cur = typeGuardDragRef.current;
-      if (!cur) return;
+      if (!cur || (e.pointerId ?? 0) !== cur.pointerId) return;
       typeGuardDragRef.current = null;
       if (cur.started) {
+        if (e.type === 'pointerup') {
+          suppressNextStageClickRef.current = true;
+        }
         if (
           e.type === 'pointerup' &&
           e.target instanceof Node &&
@@ -3321,12 +3363,13 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     return () => window.removeEventListener('pointermove', handlePointerMove);
   }, [findTargetAtPoint, isClickTargeting, validTargets]);
 
-  // Hearthstone cancel: right-click (even mid-drag!) or Escape cancels any active targeting/selection.
+  // Hearthstone cancel: right-click (even mid-drag!), Escape, or window blur cancels any active targeting/selection.
   // Keep contextmenu suppression active even after pointerdown clears selection so the browser menu never leaks.
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
       if (e.button === 0) {
         suppressContextMenuRef.current = false;
+        suppressNextStageClickRef.current = false;
         return;
       }
       if (e.button === 2 && hasActiveTargetingRef.current) {
@@ -3347,24 +3390,53 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && hasActiveTargetingRef.current) {
+      if (e.key === 'Escape' && (hasActiveTargetingRef.current || handDragActiveRef.current)) {
         cancelAllTargeting(true);
+      }
+    };
+    const handleWindowBlur = () => {
+      if (
+        hasActiveTargetingRef.current ||
+        handDragActiveRef.current ||
+        attackDragRef.current ||
+        heroPowerDragRef.current ||
+        typeGuardDragRef.current
+      ) {
+        cancelAllTargeting(false);
       }
     };
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [cancelAllTargeting]);
 
   const inverseRoomTurns = match.state.inverse_type_turns ?? 0;
   const opponentHasWeaknessAura = useMemo(
-    () => opponent.board.some((m) => !m.silenced && m.card_id === 'neutral_82'),
+    () =>
+      opponent.board.some(
+        (m) =>
+          !m.silenced && m.status?.kind !== 'Sleep' && m.health > 0 && m.card_id === 'neutral_82',
+      ),
     [opponent.board],
+  );
+  const viewerHeroPowerBonusDamage = useMemo(
+    () =>
+      (viewer.active_passives ?? []).reduce(
+        (sum, p) => sum + (p.kind === 'hero_power_bonus_damage' ? (p.amount ?? 0) : 0),
+        0,
+      ),
+    [viewer.active_passives],
+  );
+  const viewerHasWeaknessOverkillBurst = useMemo(
+    () => (viewer.active_passives ?? []).some((p) => p.kind === 'weakness_overkill_burst'),
+    [viewer.active_passives],
   );
 
   // Compute live Type Effectiveness preview for enemy Minion targets (heroes are defensively typeless x1)
@@ -3381,6 +3453,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         inverted: inverseRoomTurns > 0,
         targetGuarded: Boolean(enemyMinion?.type_guard),
         weaknessNegated: opponentHasWeaknessAura,
+        weaknessOverkillBurst: viewerHasWeaknessOverkillBurst,
       };
       // Active drag attacker
       if (dragState?.mode === 'attack' && dragState.pokemonType && dragState.attackPower !== undefined) {
@@ -3407,7 +3480,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           comboActive: viewer.cards_played_this_turn > 0,
           heroArmor: viewer.hero.armor,
         });
-        const bonus = dragState.card.kind === 'Spell' ? viewerSpellDamage : 0;
+        const bonus = isSpellDamageBoostedCard(dragState.card) ? viewerSpellDamage : 0;
         return calculateTypeDamage(
           base,
           dragState.card.pokemonType,
@@ -3421,7 +3494,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         const hpMeta = HERO_POWER_META[viewer.hero.class];
         if (!hpMeta.baseDamage) return null;
         return calculateTypeDamage(
-          hpMeta.baseDamage,
+          hpMeta.baseDamage + viewerHeroPowerBonusDamage,
           viewer.hero.primary_type,
           defenderType,
           0,
@@ -3441,21 +3514,32 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       }
       if (selection?.kind === 'card') {
         if (!isTargetValid(target)) return null;
-        const canBurstTarget = match.validActions.some(
-          (va) =>
-            va.can_apply_type_effectiveness &&
-            'PlayCard' in va.action &&
-            va.action.PlayCard.hand_index === selection.handIndex &&
-            va.action.PlayCard.target != null &&
-            targetsEqual(va.action.PlayCard.target, target),
-        );
+        const canBurstTarget =
+          selection.onto !== undefined
+            ? match.validActions.some(
+                (va) =>
+                  va.can_apply_type_effectiveness &&
+                  'Evolve' in va.action &&
+                  va.action.Evolve.hand_index === selection.handIndex &&
+                  va.action.Evolve.onto === selection.onto &&
+                  va.action.Evolve.target != null &&
+                  targetsEqual(va.action.Evolve.target, target),
+              )
+            : match.validActions.some(
+                (va) =>
+                  va.can_apply_type_effectiveness &&
+                  'PlayCard' in va.action &&
+                  va.action.PlayCard.hand_index === selection.handIndex &&
+                  va.action.PlayCard.target != null &&
+                  targetsEqual(va.action.PlayCard.target, target),
+              );
         if (!canBurstTarget) return null;
         const base = extractSpellBaseDamage(selection.card, {
           chooseOneIndex: selection.chooseOneIndex,
           comboActive: viewer.cards_played_this_turn > 0,
           heroArmor: viewer.hero.armor,
         });
-        const bonus = selection.card.kind === 'Spell' ? viewerSpellDamage : 0;
+        const bonus = isSpellDamageBoostedCard(selection.card) ? viewerSpellDamage : 0;
         return calculateTypeDamage(
           base,
           selection.card.pokemonType,
@@ -3469,7 +3553,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         const hpMeta = HERO_POWER_META[viewer.hero.class];
         if (!hpMeta.baseDamage) return null;
         return calculateTypeDamage(
-          hpMeta.baseDamage,
+          hpMeta.baseDamage + viewerHeroPowerBonusDamage,
           viewer.hero.primary_type,
           defenderType,
           0,
@@ -3492,7 +3576,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const hpMeta = HERO_POWER_META[viewer.hero.class];
       if (hpMeta.baseDamage && canUseHeroPower(match.validActions)) {
         return calculateTypeDamage(
-          hpMeta.baseDamage,
+          hpMeta.baseDamage + viewerHeroPowerBonusDamage,
           viewer.hero.primary_type,
           defenderType,
           0,
@@ -3516,6 +3600,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       viewer.hero.class,
       viewer.hero.primary_type,
       viewer.hero.type_burst_charges,
+      viewerHasWeaknessOverkillBurst,
+      viewerHeroPowerBonusDamage,
       viewerSpellDamage,
     ],
   );
@@ -3596,6 +3682,26 @@ export const MatchPage: React.FC<MatchPageProps> = ({
   const [questsLoading, setQuestsLoading] = useState(false);
   const questsLoadedRef = useRef(false);
   const lastEmoteIdRef = useRef<number>(0);
+  const partnerEmoteTimersRef = useRef<Record<PlayerId, ReturnType<typeof setTimeout> | null>>({
+    P1: null,
+    P2: null,
+  });
+
+  useEffect(() => {
+    lastEmoteIdRef.current = 0;
+    setPartnerEmotesShown({ P1: null, P2: null });
+    const timers = partnerEmoteTimersRef.current;
+    return () => {
+      if (timers.P1) {
+        clearTimeout(timers.P1);
+        timers.P1 = null;
+      }
+      if (timers.P2) {
+        clearTimeout(timers.P2);
+        timers.P2 = null;
+      }
+    };
+  }, [live.matchId]);
 
   // Sync incoming partner emotes (both player and opponent) from live WebSocket state.
   useEffect(() => {
@@ -3610,12 +3716,14 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (isOpponent) {
       audio.playUiSelect();
     }
-    const clearTimer = setTimeout(() => {
+    const existing = partnerEmoteTimersRef.current[ev.player];
+    if (existing) clearTimeout(existing);
+    partnerEmoteTimersRef.current[ev.player] = setTimeout(() => {
+      partnerEmoteTimersRef.current[ev.player] = null;
       setPartnerEmotesShown((prev) =>
         prev[ev.player] === ev.emote ? { ...prev, [ev.player]: null } : prev,
       );
     }, 3200);
-    return () => clearTimeout(clearTimer);
   }, [live.lastPartnerEmote, match.yourPlayerId, opponentEmotesMuted, triggerPartnerReaction, audio]);
 
   // Countdown tick only while emote cooldown is active (3s).
@@ -3807,12 +3915,12 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       viewer.hero.type_burst_charges > 0 &&
       (viewerCanGuard || match.validActions.some((va) => va.can_apply_type_effectiveness));
     const ropeActive = Boolean(
-      match.rope && match.rope.player === match.yourPlayerId && isYourTurnShown,
+      live.rope && live.rope.player === match.yourPlayerId && isYourTurnShown,
     );
     return computePartnerCoachSignal({
       isYourTurn,
       isMulligan: isMulliganPhase,
-      isEnded: Boolean(match.ended),
+      isEnded: Boolean(live.ended),
       ropeActive,
       burstReady,
       canEvolveInHand,
@@ -3823,8 +3931,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     isYourTurn,
     isYourTurnShown,
     isMulliganPhase,
-    match.ended,
-    match.rope,
+    live.ended,
+    live.rope,
     match.validActions,
     match.yourPlayerId,
     viewer.hero.type_burst_charges,
@@ -3929,6 +4037,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (isClickTargeting && selection?.kind !== 'type_guard') return;
     const rect = e.currentTarget.getBoundingClientRect();
     typeGuardDragRef.current = {
+      pointerId: e.pointerId ?? 0,
       origin: {
         x: rect.left + rect.width / 2,
         y: rect.top + rect.height / 2,
@@ -3947,6 +4056,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
     if (isClickTargeting && selection?.kind !== 'hero_power') return;
     const rect = e.currentTarget.getBoundingClientRect();
     heroPowerDragRef.current = {
+      pointerId: e.pointerId ?? 0,
       origin: {
         x: rect.left + rect.width / 2,
         y: rect.top + rect.height / 2,
@@ -3987,16 +4097,50 @@ export const MatchPage: React.FC<MatchPageProps> = ({
 
   const handleConfirmMulligan = () => {
     const indices = Array.from(mulliganReplace).sort((a, b) => a - b);
+    const targetMatchId = match.matchId;
+    const player = match.yourPlayerId;
     audio.playCardFlip();
     setMulliganStep('sending');
-    window.setTimeout(
-      () =>
-        client.sendAction({
-          Mulligan: { player: match.yourPlayerId, replace_indices: indices },
-        }),
-      indices.length > 0 && !prefersReducedMotion() ? MULLIGAN_AWAY_MS : 0,
-    );
+    if (mulliganTimerRef.current !== null) {
+      window.clearTimeout(mulliganTimerRef.current);
+      mulliganTimerRef.current = null;
+    }
+    const delayMs = indices.length > 0 && !prefersReducedMotion() ? MULLIGAN_AWAY_MS : 0;
+    mulliganTimerRef.current = window.setTimeout(() => {
+      mulliganTimerRef.current = null;
+      const snap = typeof client.getSnapshot === 'function' ? client.getSnapshot() : null;
+      if (snap && snap.activeMatchId && snap.activeMatchId !== targetMatchId) {
+        return;
+      }
+      const sent = client.sendAction({
+        Mulligan: { player, replace_indices: indices },
+      });
+      if (!sent) {
+        setMulliganStep('choosing');
+      }
+    }, delayMs);
   };
+
+  // Recover Mulligan confirm UI if the server rejects the action (e.g. stale_state_nonce) or reconnects while still in Mulligan.
+  useEffect(() => {
+    if (mulliganStep !== 'sending' || viewer.mulligan_done) return;
+    if (typeof client.subscribe !== 'function' || typeof client.getSnapshot !== 'function') {
+      return;
+    }
+    const initialErrTs = client.getSnapshot().lastError?.timestamp ?? 0;
+    return client.subscribe(() => {
+      const nextErrTs = client.getSnapshot().lastError?.timestamp ?? 0;
+      if (nextErrTs > initialErrTs) {
+        setMulliganStep('choosing');
+      }
+    });
+  }, [client, mulliganStep, viewer.mulligan_done]);
+
+  useEffect(() => {
+    if (mulliganStep === 'sending' && !viewer.mulligan_done && (live.reconnectSeq ?? 0) > 0) {
+      setMulliganStep('choosing');
+    }
+  }, [live.reconnectSeq, mulliganStep, viewer.mulligan_done]);
 
   useEffect(() => {
     if (!viewer.mulligan_done || mulliganStep !== 'sending') return;
@@ -4174,6 +4318,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           });
         }
         const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const totalH = Math.max(CARD_H, notes.length > 0 ? estNotesHeight(notes.length) : 0);
         const slotEl =
           stageRef.current?.querySelector<HTMLElement>(
             `[data-testid="hand-slot-${entry.instanceId}"]`,
@@ -4189,7 +4334,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           source: 'hand' as const,
           side: 'right' as const,
           left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
-          top: STAGE_HEIGHT - CARD_H - BOTTOM_PAD,
+          top: Math.max(TOP_PAD, STAGE_HEIGHT - totalH - BOTTOM_PAD),
           card: entry.card,
           playable: Boolean(entry.playable),
           comboActive: Boolean(entry.comboActive),
@@ -4216,6 +4361,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         const card = minionToCardViewData(minion);
         const notes = buildMinionTooltipNotes(minion, isWild);
         const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const totalH = Math.max(CARD_H, notes.length > 0 ? estNotesHeight(notes.length) : 0);
         const anchor = measureElementInStage(
           stageRef.current,
           minionRefs.current[minion.entity_id] ?? null,
@@ -4235,7 +4381,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           source: 'board' as const,
           side: 'right' as const,
           left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
-          top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+          top: clampStage(
+            anchor.cy - totalH / 2,
+            TOP_PAD,
+            Math.max(TOP_PAD, STAGE_HEIGHT - totalH - BOTTOM_PAD),
+          ),
           card,
           playable: false,
           comboActive: false,
@@ -4254,6 +4404,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         const card = weaponToCardViewData(weapon);
         const notes = buildCardTooltipNotes(card);
         const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+        const totalH = Math.max(CARD_H, notes.length > 0 ? estNotesHeight(notes.length) : 0);
         const anchor = measureElementInStage(stageRef.current, hoveredWeapon.el, {
           cx: hoveredWeapon.side === 'opponent' ? 515 : 470,
           cy: hoveredWeapon.side === 'opponent' ? 119 : 545,
@@ -4269,7 +4420,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           source: 'weapon' as const,
           side: 'right' as const,
           left: clampStage(rawLeft, PAD, STAGE_WIDTH - totalW - PAD),
-          top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+          top: clampStage(
+            anchor.cy - totalH / 2,
+            TOP_PAD,
+            Math.max(TOP_PAD, STAGE_HEIGHT - totalH - BOTTOM_PAD),
+          ),
           card,
           playable: false,
           comboActive: false,
@@ -4285,6 +4440,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       const card = cardIdToViewData(hoveredHistoryCard.cardId);
       const notes = buildCardTooltipNotes(card);
       const totalW = CARD_W + (notes.length > 0 ? GAP + TIP_W : 0);
+      const totalH = Math.max(CARD_H, notes.length > 0 ? estNotesHeight(notes.length) : 0);
       const anchor = measureElementInStage(stageRef.current, hoveredHistoryCard.el, {
         cx: 219,
         cy: 300,
@@ -4295,7 +4451,11 @@ export const MatchPage: React.FC<MatchPageProps> = ({
         source: 'history' as const,
         side: 'right' as const,
         left: clampStage(256, PAD, STAGE_WIDTH - totalW - PAD),
-        top: clampStage(anchor.cy - CARD_H / 2, TOP_PAD, STAGE_HEIGHT - CARD_H - BOTTOM_PAD),
+        top: clampStage(
+          anchor.cy - totalH / 2,
+          TOP_PAD,
+          Math.max(TOP_PAD, STAGE_HEIGHT - totalH - BOTTOM_PAD),
+        ),
         card,
         playable: false,
         comboActive: false,
@@ -4458,6 +4618,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
       data-catching-up={isYourTurnShown && !isCurrent ? 'true' : 'false'}
       data-targeting={targetingArrow ? 'true' : 'false'}
       onClick={(e) => {
+        if (suppressNextStageClickRef.current) {
+          suppressNextStageClickRef.current = false;
+          return;
+        }
         if (selection !== null && !dragState) {
           if (isClickTargeting && (e.clientX !== 0 || e.clientY !== 0)) {
             const hit = findTargetAtPoint(validTargets, { x: e.clientX, y: e.clientY });
@@ -4725,7 +4889,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           )}
 
           {/* Opponent Disconnected Banner */}
-          {match.opponentDisconnected && (
+          {live.opponentDisconnected && (
             <div
               role="status"
               data-testid="match-opponent-disconnected"
@@ -4776,10 +4940,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
             })}
           </div>
 
-          {match.rope && (
+          {live.rope && (
             <TurnRopeBar
-              rope={match.rope}
-              ended={Boolean(match.ended)}
+              rope={live.rope}
+              ended={Boolean(live.ended)}
               audio={audio}
               fxRef={fxRef}
             />
@@ -4883,6 +5047,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                       if (validFriendlyTarget && selection && selection.kind !== 'attacker') return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       attackDragRef.current = {
+                        pointerId: e.pointerId ?? 0,
                         attacker: selfRef,
                         sourceEl: e.currentTarget,
                         attackPower: eMinion.attack,
@@ -4965,6 +5130,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 if (isTargetValid(heroRef) && selection && selection.kind !== 'attacker') return;
                 const rect = e.currentTarget.getBoundingClientRect();
                 attackDragRef.current = {
+                  pointerId: e.pointerId ?? 0,
                   attacker: heroRef,
                   sourceEl: e.currentTarget,
                   attackPower: (viewer.hero.weapon?.attack ?? 0) + (viewer.hero.temp_attack ?? 0),
@@ -5082,6 +5248,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
               cards={handEntries}
               selectedInstanceId={selection?.kind === 'card' ? selection.instanceId : null}
               draggingInstanceId={dragState?.instanceId ?? placing?.instanceId ?? null}
+              previewedInstanceId={battleInspector?.source === 'hand' ? hoveredHandId : null}
               cardSize="sm"
               disableHover={Boolean(targetingArrow)}
               disableKeywordTooltip
@@ -5121,14 +5288,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 beginPlayHandIndex(handIndex, entry, false, e);
               }}
               onDragStart={(entry, origin) => {
-                if (!entry.playable || isClickTargeting) return;
+                if (!entry.playable || isClickTargeting) return false;
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
-                if (handIndex < 0) return;
+                if (handIndex < 0) return false;
                 audio.playCardPickup();
                 const outcome = beginPlayHandIndex(handIndex, entry, false);
-                if (outcome === 'choose_one') return;
+                if (outcome === 'choose_one' || outcome === 'none') return false;
+                handDragActiveRef.current = true;
                 setAimPoint(null);
                 setDragState({
                   mode: 'play',
@@ -5138,8 +5306,10 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                   instanceId: entry.instanceId,
                   card: entry.card,
                 });
+                return true;
               }}
               onDragMove={(entry, point) => {
+                if (!handDragActiveRef.current) return;
                 setDragState((prev) => (prev ? { ...prev, target: point } : null));
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
@@ -5158,11 +5328,15 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                 }
               }}
               onDragEnd={(entry, point) => {
+                const wasDragging = handDragActiveRef.current;
+                handDragActiveRef.current = false;
+                setDragState(null);
+                setHoveredTarget(null);
+                if (!wasDragging || chooseOnePending) return;
+                suppressNextStageClickRef.current = true;
                 const handIndex = handEntries.findIndex(
                   (h) => h.instanceId === entry.instanceId,
                 );
-                setDragState(null);
-                setHoveredTarget(null);
                 if (handIndex < 0 || !entry.playable) return;
 
                 const base = evolveBaseAt(handIndex, point);
@@ -5691,7 +5865,8 @@ export const MatchPage: React.FC<MatchPageProps> = ({
           );
           const inlineDeck = inMatchTowerRun?.deck ?? [];
           const inlineShinySet = new Set(inMatchTowerRun?.shiny_indices ?? []);
-          const inlineCanTrim = inlineDeck.length > 6;
+          const inlineCanTrim = inlineDeck.length > 8;
+          const inlineCanForge = inlineDeck.some((_, i) => !inlineShinySet.has(i));
           const inlineSafeCampIdx = Math.min(
             inMatchCampCardIndex,
             Math.max(0, inlineDeck.length - 1),
@@ -6170,6 +6345,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                         <button
                           type="button"
                           aria-pressed={inMatchCampAction === 'forge'}
+                          disabled={!inlineCanForge}
                           onClick={() => {
                             setInMatchCampAction('forge');
                             const firstNonShiny = inlineDeck.findIndex(
@@ -6177,7 +6353,7 @@ export const MatchPage: React.FC<MatchPageProps> = ({
                             );
                             if (firstNonShiny >= 0) setInMatchCampCardIndex(firstNonShiny);
                           }}
-                          className="pk-tab !min-h-6 !px-2 !py-0 text-[11px]"
+                          className="pk-tab !min-h-6 !px-2 !py-0 text-[11px] disabled:opacity-45"
                         >
                           {t('Shiny Forge (+1/+1)')}
                         </button>

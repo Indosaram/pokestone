@@ -352,6 +352,17 @@ async fn resolve_seat_partner(
     }
 }
 
+struct MatchCleanupGuard {
+    lobby: Lobby,
+    match_id: String,
+}
+
+impl Drop for MatchCleanupGuard {
+    fn drop(&mut self) {
+        self.lobby.remove_match(&self.match_id);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_match_actor(
     match_id: String,
@@ -370,6 +381,10 @@ async fn run_match_actor(
     lobby: Lobby,
     replay_tx: Option<mpsc::Sender<ReplayAnalysisJob>>,
 ) {
+    let _cleanup_guard = MatchCleanupGuard {
+        lobby: lobby.clone(),
+        match_id: match_id.clone(),
+    };
     let started_at = Instant::now();
     let mut telemetry = MatchTelemetryTracker::new(anticheat.clone());
     let seat_card_backs = [
@@ -795,6 +810,11 @@ async fn run_match_actor(
                         let now = Instant::now();
                         let turn_remaining_ms = if timer_active {
                             turn_sleep
+                                .deadline()
+                                .saturating_duration_since(now)
+                                .as_millis() as u64
+                        } else if engine.state.phase == GamePhase::Mulligan {
+                            mulligan_sleep
                                 .deadline()
                                 .saturating_duration_since(now)
                                 .as_millis() as u64
@@ -1230,7 +1250,7 @@ async fn finish_match_and_settle(
         .unwrap_or_default();
 
     let settlements = if let Some(p1_id) = p1_account_id {
-        settle_match_rewards_idempotent_with_context(
+        match settle_match_rewards_idempotent_with_context(
             db,
             match_id,
             mode,
@@ -1249,7 +1269,13 @@ async fn finish_match_and_settle(
             anticheat,
         )
         .await
-        .ok()
+        {
+            Ok(map) => Some(map),
+            Err(err) => {
+                tracing::error!(match_id = %match_id, %err, "failed to settle match rewards");
+                None
+            }
+        }
     } else {
         None
     };
@@ -1271,7 +1297,7 @@ async fn finish_match_and_settle(
         } => {
             if let Some(p1_id) = p1_account_id {
                 let won = winner == Some(PlayerId::P1);
-                if let Ok(outcome) = settle_league_match(
+                match settle_league_match(
                     db,
                     p1_id,
                     boss_id,
@@ -1284,32 +1310,54 @@ async fn finish_match_and_settle(
                 )
                 .await
                 {
-                    extra_gold.insert(p1_id, outcome.bonus_gold);
-                    extra_dust.insert(p1_id, outcome.bonus_dust);
-                    meta_outcomes.insert(p1_id, MatchMetaOutcome::League(outcome));
+                    Ok(outcome) => {
+                        extra_gold.insert(p1_id, outcome.bonus_gold);
+                        extra_dust.insert(p1_id, outcome.bonus_dust);
+                        meta_outcomes.insert(p1_id, MatchMetaOutcome::League(outcome));
+                    }
+                    Err(err) => {
+                        tracing::error!(match_id = %match_id, account_id = p1_id, %err, "failed to settle league match");
+                    }
                 }
             }
         }
         MatchMetaContext::Tower { run_id, floor } => {
             if let Some(p1_id) = p1_account_id {
                 let won = winner == Some(PlayerId::P1);
-                let p1_caught = engine.state.player(PlayerId::P1).caught_pokemon.clone();
-                if let Ok(outcome) = settle_tower_battle_with_catches(
+                let p1_eligible = settlements
+                    .as_ref()
+                    .and_then(|m| m.get(&p1_id))
+                    .is_some_and(|s| s.eligible);
+                // Prevent Turn-1 Wild Catch + instant Concede farming while keeping catches on
+                // genuine battle losses or victories.
+                let p1_caught = if !won && reason == MatchEndReason::Concede && !p1_eligible {
+                    Vec::new()
+                } else {
+                    engine.state.player(PlayerId::P1).caught_pokemon.clone()
+                };
+                match settle_tower_battle_with_catches(
                     db, p1_id, *run_id, *floor, won, &p1_caught,
                 )
                 .await
                 {
-                    let catch_gold: i64 = outcome.caught_pokemon.iter().map(|c| c.refund_gold).sum();
-                    let catch_dust: i64 = outcome.caught_pokemon.iter().map(|c| c.refund_dust).sum();
-                    extra_gold.insert(
-                        p1_id,
-                        outcome.run_bonus_gold + outcome.ribbon_bonus_gold + catch_gold,
-                    );
-                    extra_dust.insert(
-                        p1_id,
-                        outcome.run_bonus_dust + outcome.ribbon_bonus_dust + catch_dust,
-                    );
-                    meta_outcomes.insert(p1_id, MatchMetaOutcome::Tower(outcome));
+                    Ok(outcome) => {
+                        let catch_gold: i64 =
+                            outcome.caught_pokemon.iter().map(|c| c.refund_gold).sum();
+                        let catch_dust: i64 =
+                            outcome.caught_pokemon.iter().map(|c| c.refund_dust).sum();
+                        extra_gold.insert(
+                            p1_id,
+                            outcome.run_bonus_gold + outcome.ribbon_bonus_gold + catch_gold,
+                        );
+                        extra_dust.insert(
+                            p1_id,
+                            outcome.run_bonus_dust + outcome.ribbon_bonus_dust + catch_dust,
+                        );
+                        meta_outcomes.insert(p1_id, MatchMetaOutcome::Tower(outcome));
+                    }
+                    Err(err) => {
+                        tracing::error!(match_id = %match_id, account_id = p1_id, %err, "failed to settle tower battle");
+                    }
                 }
             }
         }
@@ -1329,14 +1377,24 @@ async fn finish_match_and_settle(
                     anticheat,
                 )
                 .await;
-                if let Ok(ranked_map) =
-                    settle_ranked_match_with_verdict(db, p1_id, p2_id, winner_account_id, verdict)
-                        .await
+                match settle_ranked_match_with_verdict(
+                    db,
+                    p1_id,
+                    p2_id,
+                    winner_account_id,
+                    verdict,
+                )
+                .await
                 {
-                    for (aid, outcome) in ranked_map {
-                        extra_gold.insert(aid, outcome.promotion_gold);
-                        extra_dust.insert(aid, outcome.promotion_dust);
-                        meta_outcomes.insert(aid, MatchMetaOutcome::Ranked(outcome));
+                    Ok(ranked_map) => {
+                        for (aid, outcome) in ranked_map {
+                            extra_gold.insert(aid, outcome.promotion_gold);
+                            extra_dust.insert(aid, outcome.promotion_dust);
+                            meta_outcomes.insert(aid, MatchMetaOutcome::Ranked(outcome));
+                        }
+                    }
+                    Err(err) => {
+                        tracing::error!(match_id = %match_id, %err, "failed to settle ranked match");
                     }
                 }
             }
@@ -1348,22 +1406,28 @@ async fn finish_match_and_settle(
             let cap = anticheat.daily_arena_reward_cap;
             if let Some(p1_id) = p1_account_id {
                 let won = winner == Some(PlayerId::P1);
-                if let Ok(outcome) =
-                    settle_arena_battle_with_cap(db, p1_id, *p1_run_id, won, cap).await
-                {
-                    extra_gold.insert(p1_id, outcome.bonus_gold);
-                    extra_dust.insert(p1_id, outcome.bonus_dust);
-                    meta_outcomes.insert(p1_id, MatchMetaOutcome::Arena(outcome));
+                match settle_arena_battle_with_cap(db, p1_id, *p1_run_id, won, cap).await {
+                    Ok(outcome) => {
+                        extra_gold.insert(p1_id, outcome.bonus_gold);
+                        extra_dust.insert(p1_id, outcome.bonus_dust);
+                        meta_outcomes.insert(p1_id, MatchMetaOutcome::Arena(outcome));
+                    }
+                    Err(err) => {
+                        tracing::error!(match_id = %match_id, account_id = p1_id, %err, "failed to settle p1 arena battle");
+                    }
                 }
             }
             if let (Some(p2_id), Some(run2)) = (p2_account_id, p2_run_id) {
                 let won = winner == Some(PlayerId::P2);
-                if let Ok(outcome) =
-                    settle_arena_battle_with_cap(db, p2_id, *run2, won, cap).await
-                {
-                    extra_gold.insert(p2_id, outcome.bonus_gold);
-                    extra_dust.insert(p2_id, outcome.bonus_dust);
-                    meta_outcomes.insert(p2_id, MatchMetaOutcome::Arena(outcome));
+                match settle_arena_battle_with_cap(db, p2_id, *run2, won, cap).await {
+                    Ok(outcome) => {
+                        extra_gold.insert(p2_id, outcome.bonus_gold);
+                        extra_dust.insert(p2_id, outcome.bonus_dust);
+                        meta_outcomes.insert(p2_id, MatchMetaOutcome::Arena(outcome));
+                    }
+                    Err(err) => {
+                        tracing::error!(match_id = %match_id, account_id = p2_id, %err, "failed to settle p2 arena battle");
+                    }
                 }
             }
         }
@@ -1410,18 +1474,23 @@ async fn finish_match_and_settle(
                 r.new_gold_balance += bonus_g;
                 r.dust_earned += bonus_d;
                 r.new_dust_balance += bonus_d;
-                if r.eligible {
-                    if let Ok(milestones) = sync_post_match_milestones(
+                if r.eligible || meta_outcomes.contains_key(&human.account_id) {
+                    match sync_post_match_milestones(
                         db,
                         human.account_id,
                         r.newly_completed_weekly.clone(),
                     )
                     .await
                     {
-                        r.newly_completed_weekly = milestones.newly_completed_weekly;
-                        r.newly_completed_story = milestones.newly_completed_story;
-                        r.newly_unlocked_achievements = milestones.newly_unlocked_achievements;
-                        r.claimable_quests_count = milestones.claimable_quests_count;
+                        Ok(milestones) => {
+                            r.newly_completed_weekly = milestones.newly_completed_weekly;
+                            r.newly_completed_story = milestones.newly_completed_story;
+                            r.newly_unlocked_achievements = milestones.newly_unlocked_achievements;
+                            r.claimable_quests_count = milestones.claimable_quests_count;
+                        }
+                        Err(err) => {
+                            tracing::error!(match_id = %match_id, account_id = human.account_id, %err, "failed to sync post-match quest milestones");
+                        }
                     }
                 }
             }
@@ -1478,7 +1547,19 @@ async fn drive_ai_if_needed(
 
             let turn_before = engine.state.turn_number;
             let action = if actions_taken >= MAX_AI_ACTIONS_PER_TURN {
-                GameAction::EndTurn { player: active }
+                if engine
+                    .state
+                    .pending_discover
+                    .as_ref()
+                    .is_some_and(|pd| pd.player == active)
+                {
+                    GameAction::ChooseDiscover {
+                        player: active,
+                        choice_index: 0,
+                    }
+                } else {
+                    GameAction::EndTurn { player: active }
+                }
             } else {
                 choose_action(engine, active)
             };
@@ -1486,8 +1567,23 @@ async fn drive_ai_if_needed(
             let applied = if engine.apply_action(action.clone()).is_ok() {
                 action
             } else {
+                if engine
+                    .state
+                    .pending_discover
+                    .as_ref()
+                    .is_some_and(|pd| pd.player == active)
+                {
+                    let disc = GameAction::ChooseDiscover {
+                        player: active,
+                        choice_index: 0,
+                    };
+                    let _ = engine.apply_action(disc.clone());
+                    telemetry.record_applied_action(active, turn_before, &disc, true, None);
+                }
                 let fallback = GameAction::EndTurn { player: active };
-                let _ = engine.apply_action(fallback.clone());
+                if engine.apply_action(fallback.clone()).is_err() {
+                    break;
+                }
                 fallback
             };
             telemetry.record_applied_action(active, turn_before, &applied, true, None);

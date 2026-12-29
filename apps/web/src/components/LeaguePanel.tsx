@@ -133,8 +133,8 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
                       <img
                         key={b.id}
                         src={badge?.iconUrl}
-                        alt={b.badge_name ?? b.trainer_name}
-                        title={b.badge_name ?? b.trainer_name}
+                        alt={t(b.badge_name ?? b.trainer_name)}
+                        title={t(b.badge_name ?? b.trainer_name)}
                         data-earned={earned ? 'true' : 'false'}
                         className={`h-6 w-6 object-contain transition-all ${
                           earned
@@ -269,7 +269,11 @@ export const LeaguePanel: React.FC<LeaguePanelProps> = ({
               </p>
               <p className="mt-0.5 text-[14px] font-bold text-[#dcc299]">
                 {selectedCleared
-                  ? t('Rematch bonus: +{0}G · +{1} Dust', isElite ? 40 : 20, isElite ? 25 : 10)
+                  ? t(
+                      'Rematch bonus: +{0}G · +{1} Dust',
+                      selectedBoss.is_champion ? (isElite ? 90 : 50) : isElite ? 40 : 20,
+                      selectedBoss.is_champion ? (isElite ? 60 : 30) : isElite ? 25 : 10,
+                    )
                   : t(
                       'First clear: +{0}G · +{1} Dust · {2} Class Pack',
                       isElite ? selectedBoss.elite_first_reward_gold : selectedBoss.normal_first_reward_gold,

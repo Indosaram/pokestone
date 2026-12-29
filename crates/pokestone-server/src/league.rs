@@ -2,7 +2,7 @@
 //! difficulties, Gym Badges, first-clear Class Pack rewards, repeatable rematch rewards,
 //! and permanent Hall of Fame deck induction.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -668,7 +668,6 @@ pub fn load_league_status<C: DbQuery>(
         .collect();
 
     let mut hall_of_fame = Vec::new();
-    let mut hof_classes_set = HashSet::new();
     let hof_rows = conn.query_map(
         "SELECT id, difficulty, hero_class, deck_name, turns, cleared_at
          FROM league_hall_of_fame
@@ -690,12 +689,17 @@ pub fn load_league_status<C: DbQuery>(
         },
     )?;
     for entry in hof_rows {
-        hof_classes_set.insert(entry.hero_class.clone());
         hall_of_fame.push(entry);
     }
 
-    let mut hall_of_fame_classes: Vec<String> = hof_classes_set.into_iter().collect();
-    hall_of_fame_classes.sort();
+    let hall_of_fame_classes: Vec<String> = conn.query_map(
+        "SELECT DISTINCT hero_class
+         FROM league_hall_of_fame
+         WHERE account_id = ?1
+         ORDER BY hero_class ASC;",
+        db_params![account_id],
+        |row| row.get::<String>(0),
+    )?;
 
     Ok(LeagueStatusResponse {
         bosses,
@@ -772,6 +776,7 @@ pub async fn settle_league_match(
 
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
+        tx.lock_account(account_id)?;
         let existing: Option<(i64, i64)> = tx
             .query_row(
                 "SELECT clear_count, best_turns
@@ -783,34 +788,21 @@ pub async fn settle_league_match(
             .optional()?;
 
         let first_clear = existing.is_none();
-        if let Some((clears, best_turns)) = existing {
-            let next_best = if best_turns == 0 {
-                turns_i64
-            } else {
-                best_turns.min(turns_i64)
-            };
-            tx.execute(
-                "UPDATE league_progress
-                 SET clear_count = ?1, last_cleared_at = ?2, best_turns = ?3
-                 WHERE account_id = ?4 AND boss_id = ?5 AND difficulty = ?6;",
-                db_params![
-                    clears + 1,
-                    now,
-                    next_best,
-                    account_id,
-                    boss_id_owned,
-                    diff_str
-                ],
-            )?;
-        } else {
-            tx.execute(
-                "INSERT INTO league_progress (
-                    account_id, boss_id, difficulty, clear_count,
-                    first_cleared_at, last_cleared_at, best_turns
-                 ) VALUES (?1, ?2, ?3, 1, ?4, ?4, ?5);",
-                db_params![account_id, boss_id_owned, diff_str, now, turns_i64],
-            )?;
-        }
+        tx.execute(
+            "INSERT INTO league_progress (
+                account_id, boss_id, difficulty, clear_count,
+                first_cleared_at, last_cleared_at, best_turns
+             ) VALUES (?1, ?2, ?3, 1, ?4, ?4, ?5)
+             ON CONFLICT(account_id, boss_id, difficulty) DO UPDATE SET
+                clear_count = league_progress.clear_count + 1,
+                last_cleared_at = excluded.last_cleared_at,
+                best_turns = CASE
+                    WHEN league_progress.best_turns = 0 OR excluded.best_turns < league_progress.best_turns
+                    THEN excluded.best_turns
+                    ELSE league_progress.best_turns
+                END;",
+            db_params![account_id, boss_id_owned, diff_str, now, turns_i64],
+        )?;
 
         let (bonus_gold, bonus_dust, class_packs_awarded) =
             league_victory_bonus(boss, difficulty, first_clear);
@@ -855,7 +847,7 @@ pub async fn settle_league_match(
                 None
             },
             hall_of_fame_inducted,
-            elite_unlocked_now: boss.is_champion && difficulty == LeagueDifficulty::Normal && first_clear,
+            elite_unlocked_now: boss.id == "champion_red" && difficulty == LeagueDifficulty::Normal && first_clear,
             bonus_gold,
             bonus_dust,
             class_packs_awarded,

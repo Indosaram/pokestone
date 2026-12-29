@@ -264,11 +264,14 @@ async fn handle_socket(socket: WebSocket, state: AppState, client_ip: String) {
         },
     );
 
-    // Automatically re-attach to an active match if this account has one in progress.
+    // Automatically re-attach to an active match ONLY when this is the sole live connection
+    // for the account (prevents opening a second browser tab from silently hijacking Tab 1's socket).
     if let Some(ref mid) = active_match_id {
-        state
-            .lobby
-            .reconnect_match(conn_id, account.id, Some(mid.as_str()), &out_tx);
+        if state.lobby.count_connections(account.id) == 1 {
+            state
+                .lobby
+                .reconnect_match(conn_id, account.id, Some(mid.as_str()), &out_tx);
+        }
     }
 
     let mut frame_window: VecDeque<Instant> = VecDeque::new();
