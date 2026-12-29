@@ -1238,7 +1238,20 @@ async fn atomic_reward_settlement_and_idempotency_for_pvp_and_ai() {
             assert!(r.eligible);
             assert_eq!(r.gold_earned, PVP_WIN_GOLD);
             assert_eq!(r.new_gold_balance, p1_gold_before + PVP_WIN_GOLD);
-            assert_eq!(r.quest_updates.len(), 2); // play_matches + win_matches
+            assert!(
+                r.quest_updates
+                    .iter()
+                    .any(|q| q.quest_type == "play_matches" && q.progress == 1),
+                "expected play_matches progress update, got {:?}",
+                r.quest_updates
+            );
+            assert!(
+                r.quest_updates
+                    .iter()
+                    .any(|q| q.quest_type == "win_matches" && q.progress == 1),
+                "expected win_matches progress update, got {:?}",
+                r.quest_updates
+            );
         }
         other => panic!("expected MatchEnded for P1, got {other:?}"),
     }
@@ -1256,7 +1269,18 @@ async fn atomic_reward_settlement_and_idempotency_for_pvp_and_ai() {
             assert!(r.eligible);
             assert_eq!(r.gold_earned, PVP_LOSS_GOLD);
             assert_eq!(r.new_gold_balance, p2_gold_before + PVP_LOSS_GOLD);
-            assert_eq!(r.quest_updates.len(), 1); // play_matches only
+            assert!(
+                r.quest_updates
+                    .iter()
+                    .any(|q| q.quest_type == "play_matches" && q.progress == 1),
+                "expected play_matches progress update for loser, got {:?}",
+                r.quest_updates
+            );
+            assert!(
+                !r.quest_updates.iter().any(|q| q.quest_type == "win_matches"),
+                "loser must not get win_matches progress, got {:?}",
+                r.quest_updates
+            );
         }
         other => panic!("expected MatchEnded for P2, got {other:?}"),
     }
