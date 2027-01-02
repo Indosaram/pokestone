@@ -17,6 +17,13 @@ if (process.env.PLAYWRIGHT_CHANNEL) {
 
 interface ParsedRedactedPlayer {
   id: 'P1' | 'P2';
+  mana?: number;
+  max_mana?: number;
+  hero?: {
+    hp?: number;
+    max_hp?: number;
+    type_burst_charges?: number;
+  };
   hand?: Array<{ card_id: string }>;
   board?: Array<{ card_id: string }>;
   secrets?: Array<{ card_id: string }>;
@@ -43,6 +50,12 @@ interface WsRecorder {
   ownSecretCardIds: Set<string>;
   publiclyRevealedCardIds: Set<string>;
   opponentLeakedFields: string[];
+  sentMatchActionCount: number;
+  receivedActionResponseCount: number;
+  latestAuthoritativeState: {
+    viewerId: 'P1' | 'P2';
+    players: ParsedRedactedPlayer[];
+  } | null;
 }
 
 function attachWsRecorder(page: Page): WsRecorder {
@@ -53,9 +66,27 @@ function attachWsRecorder(page: Page): WsRecorder {
     ownSecretCardIds: new Set<string>(),
     publiclyRevealedCardIds: new Set<string>(),
     opponentLeakedFields: [],
+    sentMatchActionCount: 0,
+    receivedActionResponseCount: 0,
+    latestAuthoritativeState: null,
   };
 
   page.on('websocket', (ws: WebSocket) => {
+    ws.on('framesent', (frame) => {
+      const payload =
+        typeof frame.payload === 'string'
+          ? frame.payload
+          : frame.payload.toString('utf-8');
+      try {
+        const msg = JSON.parse(payload) as { type?: string };
+        if (msg.type === 'match_action') {
+          recorder.sentMatchActionCount += 1;
+        }
+      } catch {
+        // ignore non-JSON frames
+      }
+    });
+
     ws.on('framereceived', (frame) => {
       const payload =
         typeof frame.payload === 'string'
@@ -68,12 +99,26 @@ function attachWsRecorder(page: Page): WsRecorder {
         recorder.parsedMessages.push(msg);
 
         if (
+          msg.type === 'match_update' ||
+          msg.type === 'match_error' ||
+          msg.type === 'match_ended'
+        ) {
+          recorder.receivedActionResponseCount += 1;
+        }
+
+        if (
           (msg.type === 'match_started' ||
             msg.type === 'match_update' ||
             msg.type === 'match_reconnected') &&
           msg.state?.players
         ) {
           const viewerId = msg.your_player_id ?? msg.state.viewer;
+          if (viewerId === 'P1' || viewerId === 'P2') {
+            recorder.latestAuthoritativeState = {
+              viewerId,
+              players: msg.state.players,
+            };
+          }
           for (const p of msg.state.players) {
             if (p.id === viewerId) {
               for (const c of p.hand ?? []) {
@@ -193,10 +238,13 @@ async function registerOpenPacksAndBuildDeck(
   return secretKey;
 }
 
-async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
+async function tryPlayOnePlayableCard(page: Page, recorder?: WsRecorder): Promise<boolean> {
   const playableCards = page.locator('[data-testid="hand-arc"] [data-playable="true"]');
   const count = await playableCards.count();
   if (count === 0) return false;
+
+  const sentBefore = recorder?.sentMatchActionCount ?? 0;
+  const responsesBefore = recorder?.receivedActionResponseCount ?? 0;
 
   // Use last() (topmost z-order in fanned HandArc) with force to avoid fan-overlap hit-test stalls
   await playableCards.last().click({ force: true, timeout: 5_000 });
@@ -225,7 +273,50 @@ async function tryPlayOnePlayableCard(page: Page): Promise<boolean> {
     await page.waitForTimeout(150);
   }
 
+  if (recorder && recorder.sentMatchActionCount > sentBefore) {
+    const expectedResponses = responsesBefore + (recorder.sentMatchActionCount - sentBefore);
+    await expect
+      .poll(() => recorder.receivedActionResponseCount, { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(expectedResponses);
+  }
+
   return true;
+}
+
+async function readSettledMatchSnapshot(page: Page, recorder: WsRecorder) {
+  await expect(page.getByTestId('active-match-stage')).toHaveAttribute('data-catching-up', 'false', {
+    timeout: 10_000,
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const auth = recorder.latestAuthoritativeState;
+        if (!auth) return true;
+        const viewer = auth.players.find((p) => p.id === auth.viewerId);
+        const opponent = auth.players.find((p) => p.id !== auth.viewerId);
+        if (!viewer || !opponent) return true;
+        const dom = await readMatchSnapshot(page);
+        const expectedMana = `${viewer.mana}/${viewer.max_mana}`;
+        const expectedPlayerHp = `${viewer.hero?.hp}/${viewer.hero?.max_hp}`;
+        const expectedOpponentHp = `${opponent.hero?.hp}/${opponent.hero?.max_hp}`;
+        const expectedHandCount = viewer.hand?.length ?? viewer.hand_count ?? 0;
+        const expectedPlayerBoardCount = viewer.board?.length ?? 0;
+        const expectedOpponentBoardCount = opponent.board?.length ?? 0;
+        return (
+          dom.manaReadout === expectedMana &&
+          dom.playerHp === expectedPlayerHp &&
+          dom.opponentHp === expectedOpponentHp &&
+          dom.handCount === expectedHandCount &&
+          dom.playerBoardCount === expectedPlayerBoardCount &&
+          dom.opponentBoardCount === expectedOpponentBoardCount
+        );
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+
+  return readMatchSnapshot(page);
 }
 
 async function readMatchSnapshot(page: Page) {
@@ -461,7 +552,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
           }
 
           // Play a card if any is playable with remaining mana
-          await tryPlayOnePlayableCard(pageA);
+          await tryPlayOnePlayableCard(pageA, recorderA);
 
           // Capture 16:9 PvP mid-combat screenshot once we're in active combat
           if (!screenshotCaptured && clientATypeBurstActivations >= 1) {
@@ -483,7 +574,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
           await expect(pageA.getByTestId('end-turn-button')).toBeDisabled({ timeout: 10_000 });
         } else {
           // Client B plays a card if possible and ends turn
-          await tryPlayOnePlayableCard(pageB);
+          await tryPlayOnePlayableCard(pageB, recorderB);
           await pageB.getByTestId('end-turn-button').click();
           await expect(pageB.getByTestId('end-turn-button')).toBeDisabled({ timeout: 10_000 });
         }
@@ -499,7 +590,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
       expect(screenshotCaptured).toBe(true);
 
       // 7. Simulate Client A disconnect & reconnect within the 60s grace window
-      const preReloadStateA = await readMatchSnapshot(pageA);
+      const preReloadStateA = await readSettledMatchSnapshot(pageA, recorderA);
       const reconnectedCountBefore = recorderA.parsedMessages.filter(
         (m) => m.type === 'match_reconnected',
       ).length;
@@ -528,7 +619,7 @@ test.describe.serial('Todo 20: Full-Stack PokeStone E2E & 9-Board Performance QA
         )
         .toBeGreaterThan(reconnectedCountBefore);
 
-      const postReloadStateA = await readMatchSnapshot(pageA);
+      const postReloadStateA = await readSettledMatchSnapshot(pageA, recorderA);
       expect(postReloadStateA).toEqual(preReloadStateA);
       console.log(
         `[Test 1] Reconnect state parity verified (match_reconnected received): ${JSON.stringify(postReloadStateA)}`,

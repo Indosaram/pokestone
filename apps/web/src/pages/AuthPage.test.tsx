@@ -92,7 +92,10 @@ describe('AuthPage & authStore', () => {
 
     // Non-commercial disclaimer & open asset attribution footer
     const footer = screen.getByTestId('auth-disclaimer-footer');
-    expect(footer.textContent).toContain('Non-Commercial Fan-Game');
+    expect(footer.textContent).toContain('Unofficial Fan-Made Game · Non-Commercial');
+    expect(footer.textContent).toContain(
+      'Not affiliated with Nintendo, Game Freak, or The Pokémon Company',
+    );
     expect(footer.textContent).toContain('Pokemon-3D-api/assets');
     expect(footer.textContent).toContain('PokeAPI/sprites');
 

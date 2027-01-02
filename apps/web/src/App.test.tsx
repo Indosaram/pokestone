@@ -6,6 +6,6 @@ describe('App', () => {
   it('renders the Pokestone title and non-commercial badge', () => {
     render(<App />);
     expect(screen.getByText('Pokestone')).toBeTruthy();
-    expect(screen.getByText('Non-Commercial Fan-Game')).toBeTruthy();
+    expect(screen.getByText('Unofficial Fan-Made Game · Non-Commercial')).toBeTruthy();
   });
 });
