@@ -3,6 +3,7 @@
 target
 node_modules
 apps/web/node_modules
+apps/web/public/assets
 apps/web/e2e
 apps/web/dist
 apps/web/test-results

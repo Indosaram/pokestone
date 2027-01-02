@@ -138,10 +138,14 @@ describe('Pokemon Asset Manifest', () => {
         seenDexIds.add(card.dexId);
         expect(card.assets.localGlbRegular).toBe(`/assets/models/regular/${card.dexId}.glb`);
         expect(card.assets.localGlbShiny).toBe(`/assets/models/shiny/${card.dexId}.glb`);
-        expect(card.assets.remoteGlbRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
-        expect(card.assets.remoteGlbShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/Pokemon-3D-api\/assets\//);
-        expect(card.assets.officialArtworkRegular).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
-        expect(card.assets.showdownGifShiny).toMatch(/^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\//);
+        expect(card.assets.remoteGlbRegular).toBe(`/assets/models/regular/${card.dexId}.glb`);
+        expect(card.assets.remoteGlbShiny).toBe(`/assets/models/shiny/${card.dexId}.glb`);
+        expect(card.assets.officialArtworkRegular).toBe(
+          `/assets/sprites/pokemon/other/official-artwork/${card.dexId}.png`,
+        );
+        expect(card.assets.showdownGifShiny).toBe(
+          `/assets/sprites/pokemon/other/showdown/shiny/${card.dexId}.gif`,
+        );
       } else {
         nonMinionCount += 1;
         expect(card.dexId).toBe(0);

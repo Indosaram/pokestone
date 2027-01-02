@@ -58,16 +58,16 @@ impl CardAssetMeta {
             normal_glb: format!("/assets/models/regular/{dex_id}.glb"),
             golden_glb: format!("/assets/models/shiny/{dex_id}.glb"),
             normal_artwork: format!(
-                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/{dex_id}.png"
+                "/assets/sprites/pokemon/other/official-artwork/{dex_id}.png"
             ),
             golden_artwork: format!(
-                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/{dex_id}.png"
+                "/assets/sprites/pokemon/other/official-artwork/shiny/{dex_id}.png"
             ),
             normal_sprite: format!(
-                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/{dex_id}.gif"
+                "/assets/sprites/pokemon/other/showdown/{dex_id}.gif"
             ),
             golden_sprite: format!(
-                "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/{dex_id}.gif"
+                "/assets/sprites/pokemon/other/showdown/shiny/{dex_id}.gif"
             ),
         }
     }

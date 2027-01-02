@@ -28,6 +28,9 @@ All visual sprites and 3D Pokémon models referenced by this project come from o
 # Install web dependencies
 bun install --cwd apps/web
 
+# Sync self-hosted Pokemon sprites, icons, and 3D models (~182 MB into gitignored apps/web/public/assets/)
+bun scripts/sync-assets.ts --sync-all
+
 # Launch both Rust server and Vite web client
 ./scripts/dev.sh
 

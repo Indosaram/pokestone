@@ -24,5 +24,8 @@ apps/web/test-results/
 .env
 .env.local
 
+# Local self-hosted Pokemon sprites & 3D models (synced via `bun scripts/sync-assets.ts --sync-all`)
+apps/web/public/assets/
+
 # Local agent artifacts
 .omo/

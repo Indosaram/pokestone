@@ -208,8 +208,10 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
                 card.def.id
             );
             assert!(
-                card.assets.normal_artwork.contains("PokeAPI/sprites"),
-                "minion {} must reference Pokemon artwork",
+                card.assets
+                    .normal_artwork
+                    .starts_with("/assets/sprites/pokemon/other/official-artwork/"),
+                "minion {} must reference self-hosted Pokemon artwork",
                 card.def.id
             );
         } else {
@@ -232,8 +234,10 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
             );
             assert!(
                 !card.assets.normal_artwork.contains("PokeAPI")
-                    && !card.assets.golden_artwork.contains("PokeAPI"),
-                "non-minion {} must never reference PokeAPI Pokemon sprites",
+                    && !card.assets.golden_artwork.contains("PokeAPI")
+                    && !card.assets.normal_artwork.contains("/assets/sprites/pokemon/")
+                    && !card.assets.golden_artwork.contains("/assets/sprites/pokemon/"),
+                "non-minion {} must never reference Pokemon species sprites",
                 card.def.id
             );
         }
@@ -313,8 +317,9 @@ fn every_card_and_hero_matches_manifest_json_one_to_one() {
                 card.def.id
             );
             assert!(
-                !card.assets.normal_artwork.contains("PokeAPI"),
-                "non-minion card {} must not link to PokeAPI Pokemon artwork",
+                !card.assets.normal_artwork.contains("PokeAPI")
+                    && !card.assets.normal_artwork.contains("/assets/sprites/pokemon/"),
+                "non-minion card {} must not link to Pokemon species artwork",
                 card.def.id
             );
         }

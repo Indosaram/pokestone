@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1
 
-# --- Stage 1: Build Vite + React + Three.js web client ---
+# --- Stage 1: Sync self-hosted assets and build Vite + React + Three.js web client ---
 FROM oven/bun:1-alpine AS web-builder
+WORKDIR /build
+COPY scripts/sync-assets.ts ./scripts/sync-assets.ts
+RUN bun scripts/sync-assets.ts --sync-all
 WORKDIR /build/apps/web
 COPY apps/web/package.json apps/web/bun.lock ./
 RUN bun install --frozen-lockfile

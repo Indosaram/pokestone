@@ -1,18 +1,24 @@
 #!/usr/bin/env bun
 /**
- * Pokestone Asset Manifest Generator & Local Pre-Cache Sync Script.
+ * Pokestone Asset Manifest Generator & Local Self-Host Sync Script.
+ *
+ * Downloads all runtime Pokemon 3D models (.glb), 2D official artworks (.png),
+ * Showdown sprites (.gif), type icons, badges, and item icons into
+ * `apps/web/public/assets/` so the web client serves them from `/assets/...`
+ * with zero runtime dependency on external GitHub raw URLs.
  *
  * Usage:
  *   bun scripts/sync-assets.ts --generate-manifest
- *   bun scripts/sync-assets.ts --sync-core
- *   bun scripts/sync-assets.ts --sync-all
+ *   bun scripts/sync-assets.ts --sync-core          # Heroes + types/badges/items
+ *   bun scripts/sync-assets.ts --sync-all           # All 183 species (3D + 2D) + UI icons
+ *   bun scripts/sync-assets.ts --sync-all --force   # Re-download even if files already exist
  *
  * Open asset attribution:
  *   - 3D Models (Draco + WebP GLB): https://github.com/Pokemon-3D-api/assets
  *   - 2D Artwork, Showdown GIFs, Items, Types, Badges: https://github.com/PokeAPI/sprites
  */
 
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,19 +117,21 @@ export interface AssetManifest {
   items: Record<string, { slug: string; name: string; iconUrl: string; localIconUrl: string }>;
 }
 
-const GLB_BASE = 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt';
-const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites';
+const REMOTE_GLB_BASE = 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt';
+const REMOTE_SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites';
+const LOCAL_GLB_BASE = '/assets/models';
+const LOCAL_SPRITE_BASE = '/assets/sprites';
 
 function buildPokemonAssets(dexId: number): PokemonAssetUrls {
   return {
-    localGlbRegular: `/assets/models/regular/${dexId}.glb`,
-    localGlbShiny: `/assets/models/shiny/${dexId}.glb`,
-    remoteGlbRegular: `${GLB_BASE}/regular/${dexId}.glb`,
-    remoteGlbShiny: `${GLB_BASE}/shiny/${dexId}.glb`,
-    officialArtworkRegular: `${SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
-    officialArtworkShiny: `${SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
-    showdownGifRegular: `${SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
-    showdownGifShiny: `${SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
+    localGlbRegular: `${LOCAL_GLB_BASE}/regular/${dexId}.glb`,
+    localGlbShiny: `${LOCAL_GLB_BASE}/shiny/${dexId}.glb`,
+    remoteGlbRegular: `${LOCAL_GLB_BASE}/regular/${dexId}.glb`,
+    remoteGlbShiny: `${LOCAL_GLB_BASE}/shiny/${dexId}.glb`,
+    officialArtworkRegular: `${LOCAL_SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
+    officialArtworkShiny: `${LOCAL_SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
+    showdownGifRegular: `${LOCAL_SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
+    showdownGifShiny: `${LOCAL_SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
   };
 }
 
@@ -764,30 +772,33 @@ export function buildManifest(): AssetManifest {
 
   const types = {} as AssetManifest['types'];
   for (const [typeName, typeId] of Object.entries(TYPE_IDS) as [PokemonType, number][]) {
+    const localPath = `/assets/types/${typeId}.png`;
     types[typeName] = {
       typeId,
-      iconUrl: `${SPRITE_BASE}/types/generation-viii/sword-shield/${typeId}.png`,
-      localIconUrl: `/assets/types/${typeId}.png`,
+      iconUrl: localPath,
+      localIconUrl: localPath,
     };
   }
 
   const badges: AssetManifest['badges'] = {};
   for (const badge of BADGES) {
+    const localPath = `/assets/badges/${badge.badgeId}.png`;
     badges[badge.key] = {
       badgeId: badge.badgeId,
       name: badge.name,
-      iconUrl: `${SPRITE_BASE}/badges/${badge.badgeId}.png`,
-      localIconUrl: `/assets/badges/${badge.badgeId}.png`,
+      iconUrl: localPath,
+      localIconUrl: localPath,
     };
   }
 
   const items: AssetManifest['items'] = {};
   for (const item of ITEMS) {
+    const localPath = `/assets/items/${item.slug}.png`;
     items[item.key] = {
       slug: item.slug,
       name: item.name,
-      iconUrl: `${SPRITE_BASE}/items/${item.slug}.png`,
-      localIconUrl: `/assets/items/${item.slug}.png`,
+      iconUrl: localPath,
+      localIconUrl: localPath,
     };
   }
 
@@ -817,42 +828,188 @@ interface CacheIndexEntry {
   syncedAt: string;
 }
 
+interface SyncTarget {
+  remote: string;
+  local: string;
+  /** True for optional upstream assets (e.g. shiny GLBs that fall back to Tier 2 golden shader). */
+  optional?: boolean;
+}
+
+type DownloadOutcome =
+  | { kind: 'downloaded'; entry: CacheIndexEntry }
+  | { kind: 'skipped'; bytes: number; entry?: CacheIndexEntry }
+  | { kind: 'optional_missing'; url: string; status: number }
+  | { kind: 'failed'; url: string; reason: string };
+
+const DOWNLOAD_CONCURRENCY = 16;
+const MAX_RETRIES = 3;
+
+async function fileSizeIfExists(filePath: string): Promise<number | null> {
+  try {
+    const info = await stat(filePath);
+    return info.isFile() && info.size > 0 ? info.size : null;
+  } catch {
+    return null;
+  }
+}
+
 async function downloadToLocal(
-  remoteUrl: string,
-  destPath: string,
+  target: SyncTarget,
   prevIndex: Record<string, CacheIndexEntry>,
-): Promise<CacheIndexEntry | null> {
-  const headers: Record<string, string> = {};
-  const existing = prevIndex[destPath];
-  if (existing?.etag) {
+  force: boolean,
+): Promise<DownloadOutcome> {
+  const existing = prevIndex[target.local];
+  if (!force) {
+    const existingBytes = await fileSizeIfExists(target.local);
+    if (existingBytes !== null) {
+      return { kind: 'skipped', bytes: existingBytes, entry: existing };
+    }
+  }
+
+  const headers: Record<string, string> = { 'User-Agent': 'pokestone-sync-assets' };
+  if (existing?.etag && !force) {
     headers['If-None-Match'] = existing.etag;
   }
 
-  try {
-    const res = await fetch(remoteUrl, { headers });
-    if (res.status === 304 && existing) {
-      return existing;
+  let lastReason = 'unknown error';
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
+    try {
+      const res = await fetch(target.remote, { headers });
+      if (res.status === 304 && existing) {
+        const size = (await fileSizeIfExists(target.local)) ?? existing.bytes;
+        return { kind: 'skipped', bytes: size, entry: existing };
+      }
+      if (res.status === 404 && target.optional) {
+        return { kind: 'optional_missing', url: target.remote, status: 404 };
+      }
+      if (!res.ok) {
+        lastReason = `HTTP ${res.status}`;
+        if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
+          await new Promise((r) => setTimeout(r, 400 * attempt));
+          continue;
+        }
+        return { kind: 'failed', url: target.remote, reason: lastReason };
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength === 0) {
+        lastReason = 'empty response body';
+        if (attempt < MAX_RETRIES) {
+          await new Promise((r) => setTimeout(r, 300 * attempt));
+          continue;
+        }
+        return { kind: 'failed', url: target.remote, reason: lastReason };
+      }
+      await mkdir(dirname(target.local), { recursive: true });
+      await writeFile(target.local, buf);
+      const sha256 = createHash('sha256').update(buf).digest('hex');
+      return {
+        kind: 'downloaded',
+        entry: {
+          url: target.remote,
+          localPath: target.local,
+          etag: res.headers.get('etag'),
+          sha256,
+          bytes: buf.byteLength,
+          syncedAt: new Date().toISOString(),
+        },
+      };
+    } catch (err) {
+      lastReason = (err as Error).message;
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, 400 * attempt));
+        continue;
+      }
     }
-    if (!res.ok) {
-      console.warn(`[sync-assets] skip ${res.status}: ${remoteUrl}`);
-      return null;
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    await mkdir(dirname(destPath), { recursive: true });
-    await writeFile(destPath, buf);
-    const sha256 = createHash('sha256').update(buf).digest('hex');
-    return {
-      url: remoteUrl,
-      localPath: destPath,
-      etag: res.headers.get('etag'),
-      sha256,
-      bytes: buf.byteLength,
-      syncedAt: new Date().toISOString(),
-    };
-  } catch (err) {
-    console.warn(`[sync-assets] network error for ${remoteUrl}: ${(err as Error).message}`);
-    return null;
   }
+  return { kind: 'failed', url: target.remote, reason: lastReason };
+}
+
+function buildSyncTargets(
+  manifest: AssetManifest,
+  publicDir: string,
+  syncAll: boolean,
+): SyncTarget[] {
+  const targets: SyncTarget[] = [];
+  const dexList = syncAll
+    ? Array.from(
+        new Set(
+          [
+            ...manifest.heroes.map((h) => h.dexId),
+            ...manifest.cards.map((c) => c.dexId),
+            ...manifest.tokens.map((t) => t.dexId),
+          ].filter((dexId) => dexId > 0),
+        ),
+      )
+    : manifest.heroes.map((h) => h.dexId);
+
+  for (const dexId of dexList) {
+    const a = buildPokemonAssets(dexId);
+    targets.push({
+      remote: `${REMOTE_GLB_BASE}/regular/${dexId}.glb`,
+      local: resolve(publicDir, a.localGlbRegular.slice(1)),
+    });
+    targets.push({
+      remote: `${REMOTE_GLB_BASE}/shiny/${dexId}.glb`,
+      local: resolve(publicDir, a.localGlbShiny.slice(1)),
+      optional: true,
+    });
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
+      local: resolve(publicDir, a.officialArtworkRegular.slice(1)),
+    });
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
+      local: resolve(publicDir, a.officialArtworkShiny.slice(1)),
+    });
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
+      local: resolve(publicDir, a.showdownGifRegular.slice(1)),
+    });
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
+      local: resolve(publicDir, a.showdownGifShiny.slice(1)),
+    });
+  }
+
+  for (const typeInfo of Object.values(manifest.types)) {
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/types/generation-viii/sword-shield/${typeInfo.typeId}.png`,
+      local: resolve(publicDir, typeInfo.localIconUrl.slice(1)),
+    });
+  }
+  for (const badgeInfo of Object.values(manifest.badges)) {
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/badges/${badgeInfo.badgeId}.png`,
+      local: resolve(publicDir, badgeInfo.localIconUrl.slice(1)),
+    });
+  }
+  for (const itemInfo of Object.values(manifest.items)) {
+    targets.push({
+      remote: `${REMOTE_SPRITE_BASE}/items/${itemInfo.slug}.png`,
+      local: resolve(publicDir, itemInfo.localIconUrl.slice(1)),
+    });
+  }
+
+  return targets;
+}
+
+async function runPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= items.length) break;
+      results[idx] = await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+  return results;
 }
 
 async function main() {
@@ -874,6 +1031,7 @@ async function main() {
   }
 
   if (args.has('--sync-core') || args.has('--sync-all')) {
+    const force = args.has('--force');
     let prevIndex: Record<string, CacheIndexEntry> = {};
     try {
       prevIndex = JSON.parse(await readFile(indexPath, 'utf8')) as Record<string, CacheIndexEntry>;
@@ -881,38 +1039,53 @@ async function main() {
       prevIndex = {};
     }
 
-    const targets: Array<{ remote: string; local: string }> = [];
-    const dexList = args.has('--sync-all')
-      ? Array.from(
-          new Set(
-            [
-              ...manifest.heroes.map((h) => h.dexId),
-              ...manifest.cards.map((c) => c.dexId),
-              ...manifest.tokens.map((t) => t.dexId),
-            ].filter((dexId) => dexId > 0),
-          ),
-        )
-      : manifest.heroes.map((h) => h.dexId);
-
-    for (const dexId of dexList) {
-      const a = buildPokemonAssets(dexId);
-      targets.push({ remote: a.remoteGlbRegular, local: resolve(publicDir, a.localGlbRegular.slice(1)) });
-      targets.push({ remote: a.remoteGlbShiny, local: resolve(publicDir, a.localGlbShiny.slice(1)) });
-    }
-
+    const targets = buildSyncTargets(manifest, publicDir, args.has('--sync-all'));
     const nextIndex: Record<string, CacheIndexEntry> = { ...prevIndex };
-    let synced = 0;
-    for (const target of targets) {
-      const entry = await downloadToLocal(target.remote, target.local, prevIndex);
-      if (entry) {
-        nextIndex[target.local] = entry;
-        synced++;
+
+    const outcomes = await runPool(targets, DOWNLOAD_CONCURRENCY, (target) =>
+      downloadToLocal(target, prevIndex, force),
+    );
+
+    let downloaded = 0;
+    let skipped = 0;
+    let optionalMissing = 0;
+    let totalBytes = 0;
+    const failed: Array<{ url: string; reason: string }> = [];
+
+    for (const outcome of outcomes) {
+      if (outcome.kind === 'downloaded') {
+        downloaded += 1;
+        totalBytes += outcome.entry.bytes;
+        nextIndex[outcome.entry.localPath] = outcome.entry;
+      } else if (outcome.kind === 'skipped') {
+        skipped += 1;
+        totalBytes += outcome.bytes;
+        if (outcome.entry) {
+          nextIndex[outcome.entry.localPath] = outcome.entry;
+        }
+      } else if (outcome.kind === 'optional_missing') {
+        optionalMissing += 1;
+      } else {
+        failed.push({ url: outcome.url, reason: outcome.reason });
       }
     }
 
     await mkdir(dirname(indexPath), { recursive: true });
     await writeFile(indexPath, JSON.stringify(nextIndex, null, 2) + '\n', 'utf8');
-    console.log(`[sync-assets] synced ${synced}/${targets.length} assets into ${resolve(publicDir, 'assets')}`);
+
+    const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
+    console.log(
+      `[sync-assets] ready ${downloaded + skipped}/${targets.length} assets ` +
+        `(downloaded=${downloaded}, skipped=${skipped}, optional404=${optionalMissing}, failed=${failed.length}, total=${totalMb} MB) ` +
+        `into ${resolve(publicDir, 'assets')}`,
+    );
+
+    if (failed.length > 0) {
+      for (const item of failed) {
+        console.error(`[sync-assets] FAILED ${item.url}: ${item.reason}`);
+      }
+      process.exit(1);
+    }
   }
 }
 

@@ -155,8 +155,8 @@ for (const token of assetManifest.tokens) {
   if (token.dexId > 0) assetsByDexIdMap.set(token.dexId, token.assets);
 }
 
-const GLB_BASE = 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/refs/heads/main/models/opt';
-const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites';
+const LOCAL_GLB_BASE = '/assets/models';
+const LOCAL_SPRITE_BASE = '/assets/sprites';
 
 export function getHeroByClass(heroClass: HeroClass): HeroManifestEntry | undefined {
   return heroByClassMap.get(heroClass);
@@ -201,14 +201,14 @@ export function getAssetsByDexId(dexId: number): PokemonAssetUrls {
     return existing;
   }
   return {
-    localGlbRegular: `/assets/models/regular/${dexId}.glb`,
-    localGlbShiny: `/assets/models/shiny/${dexId}.glb`,
-    remoteGlbRegular: `${GLB_BASE}/regular/${dexId}.glb`,
-    remoteGlbShiny: `${GLB_BASE}/shiny/${dexId}.glb`,
-    officialArtworkRegular: `${SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
-    officialArtworkShiny: `${SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
-    showdownGifRegular: `${SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
-    showdownGifShiny: `${SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
+    localGlbRegular: `${LOCAL_GLB_BASE}/regular/${dexId}.glb`,
+    localGlbShiny: `${LOCAL_GLB_BASE}/shiny/${dexId}.glb`,
+    remoteGlbRegular: `${LOCAL_GLB_BASE}/regular/${dexId}.glb`,
+    remoteGlbShiny: `${LOCAL_GLB_BASE}/shiny/${dexId}.glb`,
+    officialArtworkRegular: `${LOCAL_SPRITE_BASE}/pokemon/other/official-artwork/${dexId}.png`,
+    officialArtworkShiny: `${LOCAL_SPRITE_BASE}/pokemon/other/official-artwork/shiny/${dexId}.png`,
+    showdownGifRegular: `${LOCAL_SPRITE_BASE}/pokemon/other/showdown/${dexId}.gif`,
+    showdownGifShiny: `${LOCAL_SPRITE_BASE}/pokemon/other/showdown/shiny/${dexId}.gif`,
   };
 }
 
