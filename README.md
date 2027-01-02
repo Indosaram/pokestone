@@ -41,9 +41,16 @@ bun run --cwd apps/web build
 bun run --cwd apps/web test
 ```
 
-## Deploy to Render (Free) + Neon (PostgreSQL)
+## Deploy to Cloudflare Pages (Static Frontend + Assets) + Render (API/WS) + Neon (PostgreSQL)
 
-`Dockerfile` bundles both the built Vite web client (`apps/web/dist`) and the `pokestone-server` release binary into a single container. When `DATABASE_URL` is set, the server connects to PostgreSQL (Neon) over TLS and applies the schema automatically; when unset (local development / tests), it uses local SQLite WAL (`POKESTONE_DB_PATH`).
+To keep outbound static asset egress (sprites, boards, UI art, 3D models) completely off Render's 5 GB/month free bandwidth limit, deploy the built web client and self-hosted assets to **Cloudflare Pages** (unlimited static bandwidth) while pointing API & WebSocket traffic to Render (`VITE_API_BASE=https://pokestone.onrender.com`):
+
+```bash
+# Deploy web client + self-hosted assets to Cloudflare Pages (`pokestone.pages.dev`)
+./scripts/deploy-pages.sh
+```
+
+`Dockerfile` also bundles both the built Vite web client (`apps/web/dist`) and the `pokestone-server` release binary into a single container as a self-contained fallback. When `DATABASE_URL` is set, the server connects to PostgreSQL (Neon) over TLS and applies the schema automatically; when unset (local development / tests), it uses local SQLite WAL (`POKESTONE_DB_PATH`).
 
 1. Push this repository to GitHub and create a new **Blueprint** (or **Web Service** with Docker runtime) in Render using [render.yaml](render.yaml) (`region: singapore`, `plan: free`, `healthCheckPath: /health`).
 2. Set the `DATABASE_URL` secret environment variable in Render to your Neon PostgreSQL connection URI (Singapore `aws-ap-southeast-1`).

@@ -155,6 +155,11 @@ async function resolveGlbBinary(
         failures.push(`${url} -> HTTP ${response.status}`);
         continue;
       }
+      const contentType = response.headers?.get?.('content-type')?.toLowerCase() ?? '';
+      if (contentType.includes('text/html')) {
+        failures.push(`${url} -> unexpected text/html fallback`);
+        continue;
+      }
       const buffer = await response.arrayBuffer();
       if (buffer.byteLength === 0) {
         failures.push(`${url} -> empty body`);

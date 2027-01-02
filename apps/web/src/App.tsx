@@ -19,6 +19,7 @@ import { MockupPage } from './pages/MockupPage';
 import { QuestHubPage, type QuestSubTab } from './pages/QuestHubPage';
 import { ShopPage } from './pages/ShopPage';
 import {
+  dismissQuickStartSecretKey,
   dismissUnackedKeyWarning,
   handleSessionExpired,
   hasStoredSessionToken,
@@ -57,6 +58,42 @@ const TITLE_LABELS: Record<string, string> = {
   master_grass: 'Grass Master',
 };
 
+const PENDING_ROOM_STORAGE_KEY = 'pokestone.pending_room_code';
+
+function normalizeRoomParam(raw: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return cleaned.length >= 4 && cleaned.length <= 6 ? cleaned : null;
+}
+
+function readInitialPendingRoomCode(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = normalizeRoomParam(params.get('room'));
+  if (fromUrl) {
+    try {
+      window.sessionStorage.setItem(PENDING_ROOM_STORAGE_KEY, fromUrl);
+    } catch {
+      // ignore storage restrictions
+    }
+    return fromUrl;
+  }
+  try {
+    return normalizeRoomParam(window.sessionStorage.getItem(PENDING_ROOM_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredPendingRoomCode(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_ROOM_STORAGE_KEY);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 type TavernTab = 'hall' | 'quests' | 'shop' | 'decks' | 'ranks';
 type LobbyModeKey = 'room' | 'league' | 'tower' | 'arena' | 'ranked' | 'quick' | 'ai';
 
@@ -66,7 +103,13 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TavernTab>('hall');
   const [ranksInitialTab, setRanksInitialTab] = useState<'pvp' | 'cosmetics'>('pvp');
   const [questInitialTab, setQuestInitialTab] = useState<QuestSubTab>('daily');
-  const [lobbyInitialMode, setLobbyInitialMode] = useState<LobbyModeKey | undefined>(undefined);
+  const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(() =>
+    readInitialPendingRoomCode(),
+  );
+  const [lobbyInitialMode, setLobbyInitialMode] = useState<LobbyModeKey | undefined>(() =>
+    readInitialPendingRoomCode() ? 'room' : undefined,
+  );
+  const [copiedQuickKey, setCopiedQuickKey] = useState(false);
   const [isOpeningPack, setIsOpeningPack] = useState(false);
   const [isTowerMode, setIsTowerMode] = useState(false);
   const [legalDecks, setLegalDecks] = useState<DeckResponse[]>([]);
@@ -275,7 +318,7 @@ export default function App() {
 
   // Show AuthPage until authenticated AND one-time secret key has been acknowledged.
   if (!isFullyAuthenticated || !auth.account) {
-    return <AuthPage />;
+    return <AuthPage pendingRoomCode={pendingRoomCode} />;
   }
 
   // Seamlessly transition to full-viewport 16:9 MatchPage whenever a live match is active.
@@ -336,7 +379,61 @@ export default function App() {
       <FxSurface onReady={hallAmbience} />
       <h1 className="sr-only">{t('Pokestone')}</h1>
 
-      {auth.unackedKeyWarning && (
+      {auth.quickStartSecretKey && (
+        <div
+          role="status"
+          data-testid="quick-start-key-banner"
+          className="pk-message mx-auto mt-2 flex w-[min(960px,calc(100%-24px))] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[14px]"
+        >
+          <span className="min-w-[220px] flex-1">
+            {t('Instant Trainer ready! Copy your one-time Secret Key to sign in again later:')}
+            {' '}
+            <code
+              data-testid="quick-start-secret-key"
+              className="rounded bg-[#2a170a] px-2 py-0.5 font-mono text-[13px] text-[#ffe2a0] select-all"
+            >
+              {auth.quickStartSecretKey}
+            </code>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-testid="copy-quick-start-key"
+              onClick={async () => {
+                matchAudio.playUiClick();
+                if (!auth.quickStartSecretKey) return;
+                try {
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(auth.quickStartSecretKey);
+                    setCopiedQuickKey(true);
+                    return;
+                  }
+                } catch {
+                  // ignore clipboard failure
+                }
+                setCopiedQuickKey(true);
+              }}
+              className="pk-btn pk-btn--small"
+            >
+              {copiedQuickKey ? t('Copied!') : t('Copy Key')}
+            </button>
+            <button
+              type="button"
+              data-testid="dismiss-quick-start-key"
+              onClick={() => {
+                matchAudio.playUiClick();
+                setCopiedQuickKey(false);
+                dismissQuickStartSecretKey();
+              }}
+              className="pk-btn pk-btn--stone pk-btn--small"
+            >
+              {t('Dismiss')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {auth.unackedKeyWarning && !auth.quickStartSecretKey && (
         <div
           role="alert"
           data-testid="unacked-key-warning"
@@ -384,6 +481,16 @@ export default function App() {
       {activeTab === 'hall' && (
         <LobbyPage
           initialMode={lobbyInitialMode}
+          initialRoomCode={pendingRoomCode ?? undefined}
+          onRoomCodeConsumed={() => {
+            clearStoredPendingRoomCode();
+            setPendingRoomCode(null);
+            if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('room');
+              window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+            }
+          }}
           onNavigateToShop={() => setActiveTab('shop')}
           onNavigateToDeckBuilder={() => setActiveTab('decks')}
           onEnterActiveMatch={() => setActiveTab('hall')}

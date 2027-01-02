@@ -77,6 +77,12 @@ export interface AuthState {
    */
   pendingSecretKey: string | null;
   /**
+   * Held strictly in-memory right after 1-click Quick Start so the player can
+   * enter the Hall immediately and optionally copy their one-time key from a
+   * non-blocking banner. Never persisted.
+   */
+  quickStartSecretKey: string | null;
+  /**
    * True when a newly registered trainer refreshed/closed the tab before
    * acknowledging their one-time secret key. Never contains the secret key.
    */
@@ -172,6 +178,24 @@ function buildApiUrl(path: string): string {
   return base ? `${base}${path}` : path;
 }
 
+/**
+ * Lightweight background wake-up ping for split static-host + sleeping-backend
+ * deployments (e.g., Cloudflare Pages + Render Free). Resolves `true` once healthy.
+ */
+export async function warmUpServer(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const base = getApiBase();
+  if (!base) return true;
+  try {
+    const res = await fetchImpl(`${base}/health`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 function readStoredSessionToken(): string | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -265,6 +289,7 @@ function createInitialState(): AuthState {
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    quickStartSecretKey: null,
     unackedKeyWarning: false,
     sessionExpired: false,
     isSubmitting: false,
@@ -313,6 +338,7 @@ export function handleSessionExpired(reason?: string): void {
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    quickStartSecretKey: null,
     unackedKeyWarning: false,
     sessionExpired: true,
     isSubmitting: false,
@@ -447,6 +473,7 @@ export function handleAccountSuspended(message?: string): void {
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    quickStartSecretKey: null,
     unackedKeyWarning: false,
     sessionExpired: false,
     isSubmitting: false,
@@ -455,6 +482,170 @@ export function handleAccountSuspended(message?: string): void {
         ? message
         : serverText('This trainer account has been suspended for fair-play violations.'),
   });
+}
+
+function generateQuickStartNickname(): string {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `Trainer${num}`;
+}
+
+/**
+ * 1-click zero-friction onboarding: registers a trainer with a generated nickname,
+ * opens all 8 free Welcome Packs, builds a legal 30-card starter deck, and enters the Hall
+ * immediately while keeping the one-time secret key strictly in-memory for optional saving.
+ */
+export async function quickStartTrainer(
+  starterClass: StarterClassSlug = 'fire',
+  fetchImpl: typeof fetch = fetch,
+): Promise<RegisterResponse | null> {
+  if (state.isSubmitting) {
+    return null;
+  }
+  const nickname = generateQuickStartNickname();
+  setState({ isSubmitting: true, error: null });
+
+  try {
+    let response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        nickname,
+        starter_class: starterClass,
+      }),
+    });
+
+    if (!response.ok) {
+      let errBody: ApiErrorBody | null = null;
+      try {
+        errBody = (await response.json()) as ApiErrorBody;
+      } catch {
+        errBody = null;
+      }
+
+      if (response.status === 400 && errBody?.error === 'invalid_pow_challenge') {
+        const chResp = await fetchImpl(buildApiUrl('/api/auth/challenge'), {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!chResp.ok) {
+          const chMsg = await parseErrorMessage(
+            chResp,
+            t('Could not obtain registration security challenge. Please try again.'),
+          );
+          setState({ isSubmitting: false, error: chMsg });
+          return null;
+        }
+        const chData = (await chResp.json()) as {
+          challenge?: string;
+          difficulty_bits?: number;
+        };
+        if (typeof chData.challenge === 'string' && typeof chData.difficulty_bits === 'number') {
+          let powNonce: string;
+          try {
+            powNonce = await solvePowChallenge(chData.challenge, chData.difficulty_bits);
+          } catch (powErr) {
+            setState({
+              isSubmitting: false,
+              error:
+                powErr instanceof Error
+                  ? powErr.message
+                  : t('Could not complete registration verification. Please try again.'),
+            });
+            return null;
+          }
+          response = await fetchImpl(buildApiUrl('/api/auth/register'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              nickname,
+              starter_class: starterClass,
+              pow_challenge: chData.challenge,
+              pow_nonce: powNonce,
+            }),
+          });
+        }
+      }
+
+      if (!response.ok) {
+        const message = await parseErrorMessage(
+          response,
+          t('Could not create trainer account. Please check your details and try again.'),
+        );
+        setState({ isSubmitting: false, error: message });
+        return null;
+      }
+    }
+
+    const data = (await response.json()) as RegisterResponse;
+    // Security invariant: persist ONLY session_token, NEVER the raw secret_key.
+    writeStoredSessionToken(data.session_token);
+    writeUnackedKeyAccount(data.account.public_id);
+    markKnownTrainer();
+
+    let updatedAccount = data.account;
+    try {
+      const bulkRes = await fetchImpl(buildApiUrl('/api/gacha/open-bulk'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${data.session_token}`,
+        },
+        body: JSON.stringify({
+          pack_type: 'welcome',
+          count: Math.max(1, data.account.welcome_packs_remaining || 8),
+          idempotency_key: `qs-welcome-${data.account.public_id}`,
+        }),
+      });
+      if (bulkRes.ok) {
+        updatedAccount = { ...updatedAccount, welcome_packs_remaining: 0 };
+        await fetchImpl(buildApiUrl('/api/decks/auto-starter'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${data.session_token}`,
+          },
+          body: JSON.stringify({ hero_class: starterClass }),
+        });
+      }
+    } catch {
+      // Best-effort auto-prep; player can still open packs & build deck manually in Hall.
+    }
+
+    setState({
+      status: 'authenticated',
+      sessionToken: data.session_token,
+      expiresAt: data.expires_at,
+      account: updatedAccount,
+      pendingSecretKey: null,
+      quickStartSecretKey: data.secret_key,
+      unackedKeyWarning: false,
+      sessionExpired: false,
+      isSubmitting: false,
+      error: null,
+    });
+    return { ...data, account: updatedAccount };
+  } catch {
+    setState({
+      isSubmitting: false,
+      error: t('Could not reach the Pokestone League server. Please check your connection.'),
+    });
+    return null;
+  }
+}
+
+export function dismissQuickStartSecretKey(): void {
+  writeUnackedKeyAccount(null);
+  if (state.quickStartSecretKey !== null || state.unackedKeyWarning) {
+    setState({ quickStartSecretKey: null, unackedKeyWarning: false });
+  }
 }
 
 export async function registerTrainer(
@@ -574,6 +765,7 @@ export async function registerTrainer(
       expiresAt: data.expires_at,
       account: data.account,
       pendingSecretKey: data.secret_key,
+      quickStartSecretKey: null,
       unackedKeyWarning: false,
       sessionExpired: false,
       isSubmitting: false,
@@ -638,6 +830,7 @@ export async function loginWithSecretKey(
       expiresAt: data.expires_at,
       account: data.account,
       pendingSecretKey: null,
+      quickStartSecretKey: null,
       unackedKeyWarning: false,
       sessionExpired: false,
       isSubmitting: false,
@@ -722,6 +915,7 @@ export function logoutTrainer(fetchImpl?: typeof fetch): void {
     expiresAt: null,
     account: null,
     pendingSecretKey: null,
+    quickStartSecretKey: null,
     unackedKeyWarning: false,
     sessionExpired: false,
     isSubmitting: false,
@@ -764,6 +958,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         expiresAt: null,
         account: null,
         pendingSecretKey: null,
+        quickStartSecretKey: null,
         unackedKeyWarning: false,
         sessionExpired: false,
         isSubmitting: false,

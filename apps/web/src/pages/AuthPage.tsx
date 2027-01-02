@@ -12,11 +12,14 @@ import {
   STARTER_CLASS_OPTIONS,
   acknowledgeSecretKey,
   clearAuthError,
+  getApiBase,
   getStarterClassOption,
   hasKnownTrainer,
   loginWithSecretKey,
+  quickStartTrainer,
   registerTrainer,
   useAuthStore,
+  warmUpServer,
   type StarterClassSlug,
 } from '../state/authStore';
 
@@ -25,6 +28,7 @@ export type OnboardingStep = 'welcome' | 'starter' | 'nickname' | 'key';
 
 export interface AuthPageProps {
   initialTab?: AuthTab;
+  pendingRoomCode?: string | null;
   onEnterGame?: () => void;
 }
 
@@ -86,7 +90,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   return false;
 }
 
-export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
+export function AuthPage({ initialTab, pendingRoomCode, onEnterGame }: AuthPageProps) {
   const auth = useAuthStore();
   const [activeTab, setActiveTab] = useState<AuthTab>(
     () => initialTab ?? (auth.sessionExpired || hasKnownTrainer() ? 'login' : 'register'),
@@ -99,6 +103,7 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
   const [showSecretKey, setShowSecretKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [hasSavedKey, setHasSavedKey] = useState(false);
+  const [serverWaking, setServerWaking] = useState(false);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedOption =
@@ -129,6 +134,22 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
     setActiveTab(nextTab);
     clearAuthError();
   }
+
+  useEffect(() => {
+    if (!getApiBase()) return;
+    let active = true;
+    const slowTimer = window.setTimeout(() => {
+      if (active) setServerWaking(true);
+    }, 2500);
+    void warmUpServer().finally(() => {
+      window.clearTimeout(slowTimer);
+      if (active) setServerWaking(false);
+    });
+    return () => {
+      active = false;
+      window.clearTimeout(slowTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!initialTab && auth.sessionExpired) {
@@ -188,6 +209,16 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
     matchAudio.playUiClick();
     const ok = await copyTextToClipboard(auth.pendingSecretKey);
     setCopiedKey(ok);
+  }
+
+  async function handleQuickStart() {
+    if (auth.isSubmitting) return;
+    matchAudio.playUiSelect();
+    const result = await quickStartTrainer('fire');
+    if (result) {
+      matchAudio.playDeckSave();
+      onEnterGame?.();
+    }
   }
 
   function handleContinueAfterKey() {
@@ -380,6 +411,26 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
           >
             <h2 className="pk-heading">{t('Welcome to Pokestone')}</h2>
 
+            {pendingRoomCode && (
+              <div
+                data-testid="onboarding-room-invite-banner"
+                className="pk-note w-full px-4 py-2 text-center text-[15px] font-bold text-[#ffe6a6]"
+              >
+                {t('Invited to Friend Room {0} — start to join!', pendingRoomCode)}
+              </div>
+            )}
+
+            {serverWaking && (
+              <div
+                data-testid="server-waking-notice"
+                className="pk-note w-full px-4 py-2 text-center text-[14px] font-semibold text-[#dcc299]"
+              >
+                {t('Waking up the free game server (first visit can take ~30–50s)…')}
+              </div>
+            )}
+
+            {errorBanner}
+
             <div className="flex -space-x-4 pt-1" aria-hidden="true">
               {STARTER_CLASS_OPTIONS.slice(0, 5).map((option) => (
                 <HeroPortrait
@@ -405,23 +456,39 @@ export function AuthPage({ initialTab, onEnterGame }: AuthPageProps) {
               </li>
             </ol>
 
-            <div className="flex w-full flex-col items-center gap-3 sm:flex-row">
+            <div className="flex w-full flex-col items-center gap-2.5">
               <button
                 type="button"
-                data-testid="onboarding-start-btn"
-                onClick={() => goToStep('starter')}
-                className="pk-btn w-full flex-1 text-[21px]"
+                data-testid="onboarding-quick-start-btn"
+                disabled={auth.isSubmitting}
+                onClick={handleQuickStart}
+                className="pk-btn w-full text-[21px]"
               >
-                {t('Start as New Trainer')}
+                {auth.isSubmitting ? t('Preparing Starter Deck…') : t('Play Instantly')}
               </button>
-              <button
-                type="button"
-                data-testid="onboarding-existing-btn"
-                onClick={() => handleTabChange('login')}
-                className="pk-btn pk-btn--stone w-full sm:w-auto text-[17px]"
-              >
-                {t('Existing Trainer')}
-              </button>
+              <div className="flex w-full flex-col items-center gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  data-testid="onboarding-start-btn"
+                  disabled={auth.isSubmitting}
+                  onClick={() => goToStep('starter')}
+                  className="pk-btn pk-btn--stone w-full flex-1 text-[17px]"
+                >
+                  {t('Start as New Trainer')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="onboarding-existing-btn"
+                  disabled={auth.isSubmitting}
+                  onClick={() => handleTabChange('login')}
+                  className="pk-btn pk-btn--stone w-full sm:w-auto text-[17px]"
+                >
+                  {t('Existing Trainer')}
+                </button>
+              </div>
+              <p className="text-center text-[13px] font-semibold text-[#bba481]">
+                {t('No install · No email · Play Instantly builds a ready 30-card deck automatically.')}
+              </p>
             </div>
           </section>
         ) : activeTab === 'register' && step === 'starter' ? (

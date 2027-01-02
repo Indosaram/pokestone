@@ -10,6 +10,7 @@ import {
   getAuthState,
   hydrateSession,
   logoutTrainer,
+  dismissQuickStartSecretKey,
   registerTrainer,
   resetAuthStore,
 } from '../state/authStore';
@@ -500,5 +501,44 @@ describe('AuthPage & authStore', () => {
     ).rejects.toThrow(/suspended/i);
     expect(getAuthState().status).toBe('unauthenticated');
     expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('supports 1-click Play Instantly quickStartTrainer without persisting secret_key in localStorage', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJsonResponse(201, {
+          secret_key: MOCK_SECRET_KEY,
+          session_token: MOCK_SESSION_TOKEN,
+          expires_at: 1735286400,
+          account: MOCK_ACCOUNT,
+        }),
+      )
+      .mockResolvedValueOnce(mockJsonResponse(200, { opened: 8 }))
+      .mockResolvedValueOnce(mockJsonResponse(201, { id: 101 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onEnterGame = vi.fn();
+    render(<AuthPage pendingRoomCode="K7M4P2" onEnterGame={onEnterGame} />);
+
+    expect(screen.getByTestId('onboarding-room-invite-banner').textContent).toContain('K7M4P2');
+    fireEvent.click(screen.getByTestId('onboarding-quick-start-btn'));
+
+    await waitFor(() => {
+      expect(onEnterGame).toHaveBeenCalledTimes(1);
+    });
+    expect(getAuthState().status).toBe('authenticated');
+    expect(getAuthState().pendingSecretKey).toBeNull();
+    expect(getAuthState().quickStartSecretKey).toBe(MOCK_SECRET_KEY);
+    expect(getAuthState().account?.welcome_packs_remaining).toBe(0);
+    expect(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY)).toBe(MOCK_SESSION_TOKEN);
+    const allStorageValues = Object.keys(window.localStorage).map((k) =>
+      window.localStorage.getItem(k),
+    );
+    expect(allStorageValues.join(' ')).not.toContain('pkst_');
+
+    dismissQuickStartSecretKey();
+    expect(getAuthState().quickStartSecretKey).toBeNull();
+    expect(window.localStorage.getItem(UNACKED_KEY_ACCOUNT_STORAGE_KEY)).toBeNull();
   });
 });

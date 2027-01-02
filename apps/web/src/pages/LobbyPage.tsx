@@ -55,6 +55,8 @@ import { t } from '../i18n';
 
 export interface LobbyPageProps {
   initialMode?: LobbyMode;
+  initialRoomCode?: string;
+  onRoomCodeConsumed?: () => void;
   onNavigateToShop: () => void;
   onNavigateToDeckBuilder: () => void;
   onEnterActiveMatch?: () => void;
@@ -82,6 +84,8 @@ function activityLabel(activity: string): string {
 
 export const LobbyPage: React.FC<LobbyPageProps> = ({
   initialMode,
+  initialRoomCode,
+  onRoomCodeConsumed,
   onNavigateToShop,
   onNavigateToDeckBuilder,
   onEnterActiveMatch,
@@ -100,7 +104,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [deckLoadError, setDeckLoadError] = useState<string | null>(null);
   const [selectedDeckId, setSelectedDeckId] = useState<number | null>(null);
 
-  const [mode, setMode] = useState<LobbyMode>(initialMode ?? 'room');
+  const [mode, setMode] = useState<LobbyMode>(initialRoomCode ? 'room' : initialMode ?? 'room');
 
   useEffect(() => {
     if (initialMode) {
@@ -108,9 +112,17 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     }
   }, [initialMode]);
   const [selectedMutators, setSelectedMutators] = useState<string[]>([]);
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => initialRoomCode?.trim().toUpperCase() ?? '');
   const [aiClass, setAiClass] = useState<string>('auto');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
+
+  useEffect(() => {
+    if (!initialRoomCode) return;
+    setMode('room');
+    setJoinCode(initialRoomCode.trim().toUpperCase());
+    onRoomCodeConsumed?.();
+  }, [initialRoomCode, onRoomCodeConsumed]);
 
   const [leagueStatus, setLeagueStatus] = useState<LeagueStatusResponse | null>(null);
   const [towerStatus, setTowerStatus] = useState<TowerStatusResponse | null>(null);
@@ -257,6 +269,37 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     setCopiedCode(copied);
     if (copied) {
       setTimeout(() => setCopiedCode(false), 1800);
+    }
+  };
+
+  const handleCopyInviteLink = async (code: string) => {
+    matchAudio.playUiClick();
+    const baseUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://pokestone.pages.dev';
+    const inviteUrl = `${baseUrl}/?room=${encodeURIComponent(code)}`;
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+        copied = true;
+      } else if (typeof document !== 'undefined') {
+        const textarea = document.createElement('textarea');
+        textarea.value = inviteUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+    } catch {
+      copied = false;
+    }
+    setCopiedInviteLink(copied);
+    if (copied) {
+      setTimeout(() => setCopiedInviteLink(false), 1800);
     }
   };
 
@@ -883,7 +926,19 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   })}
                 </div>
               )}
-              <div className="flex gap-3">
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="lobby-copy-invite-link"
+                  onClick={() => {
+                    if (matchState.lobbyStatus.kind === 'room_waiting') {
+                      void handleCopyInviteLink(matchState.lobbyStatus.roomCode);
+                    }
+                  }}
+                  className="pk-btn"
+                >
+                  {copiedInviteLink ? t('Link Copied!') : t('Copy Invite Link')}
+                </button>
                 <button
                   type="button"
                   data-testid="lobby-copy-room-code"
@@ -892,7 +947,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                       void handleCopyRoomCode(matchState.lobbyStatus.roomCode);
                     }
                   }}
-                  className="pk-btn"
+                  className="pk-btn pk-btn--stone"
                 >
                   {copiedCode ? t('Copied!') : t('Copy Code')}
                 </button>

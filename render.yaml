@@ -22,6 +22,10 @@ services:
         generateValue: true
       - key: POKESTONE_REGISTER_POW_BITS
         value: "14"
+      - key: POKESTONE_REGISTER_MAX
+        value: "20"
+      - key: POKESTONE_CORS_ORIGINS
+        value: "https://pokestone.pages.dev,https://pokestone.onrender.com"
       - key: POKESTONE_MIN_RANKED_MATCHES
         value: "3"
       - key: POKESTONE_STRICT_IP_MATCHING
