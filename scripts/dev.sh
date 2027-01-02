@@ -19,6 +19,9 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "[pokestone] Starting Rust server (pokestone-server)..."
+if [[ -z "${DATABASE_URL:-}" && -z "${POKESTONE_DB_PATH:-}" ]]; then
+  export POKESTONE_DB_PATH="data/pokestone.sqlite3"
+fi
 cargo run -p pokestone-server &
 SERVER_PID=$!
 

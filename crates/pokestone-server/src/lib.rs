@@ -125,6 +125,12 @@ pub fn build_app() -> Router {
 
 /// Builds the Axum HTTP/WebSocket application router with explicit DB and configuration.
 pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
+    build_app_with_state(db, config).0
+}
+
+/// Builds the Axum HTTP/WebSocket application router and returns the shared [`AppState`]
+/// so the server binary can coordinate graceful settlement draining on shutdown.
+pub fn build_app_with_state(db: Db, config: AppConfig) -> (Router, AppState) {
     let static_dir = config.static_dir.clone();
     let cors_layer = build_cors_layer(&config);
     let replay_tx = spawn_replay_analyzer_worker(db.clone());
@@ -137,6 +143,7 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         leaderboard_cache: Arc::new(Mutex::new(None)),
         spent_pow_challenges: Arc::new(Mutex::new(std::collections::HashMap::new())),
     };
+    let returned_state = state.clone();
 
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         let sweep_state = state.clone();
@@ -225,11 +232,13 @@ pub fn build_app_with_config(db: Db, config: AppConfig) -> Router {
         );
     }
 
-    router
+    let router = router
         .layer(middleware::from_fn(security_and_cache_headers))
         .layer(CompressionLayer::new())
         .layer(cors_layer)
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http());
+
+    (router, returned_state)
 }
 
 const DEFAULT_DEV_CORS_ORIGINS: &[&str] = &[
@@ -244,9 +253,9 @@ const APP_CSP: &str = "default-src 'self'; \
     worker-src 'self' blob:; \
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
     font-src 'self' https://fonts.gstatic.com data:; \
-    img-src 'self' data: blob: https://raw.githubusercontent.com; \
+    img-src 'self' data: blob:; \
     media-src 'self' data: blob:; \
-    connect-src 'self' ws: wss: https://raw.githubusercontent.com; \
+    connect-src 'self' ws: wss:; \
     object-src 'none'; \
     base-uri 'self'; \
     frame-ancestors 'none'";

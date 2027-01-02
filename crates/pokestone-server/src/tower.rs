@@ -1173,7 +1173,7 @@ pub fn roll_tower_wild_encounter(
             ^ 0xA5A5_5A5A,
     );
 
-    let guaranteed = f == 1 || f == 3 || f == 5 || f >= TOWER_STANDARD_FLOORS + 1;
+    let guaranteed = f == 1 || f == 3 || f == 5 || f > TOWER_STANDARD_FLOORS;
     if !guaranteed && rng.gen_range(0..100) >= 65 {
         return None;
     }
@@ -1438,15 +1438,20 @@ pub fn generate_tower_draft_with_meta(
         (tier, upgraded)
     };
 
-    let enhance_bucket = |rng: &mut StdRng, cards: &mut Vec<String>, tier: u8| -> Option<usize> {
-        let slot0_is_legendary = cards
-            .first()
-            .and_then(|cid| db.get(cid))
-            .is_some_and(|e| e.def.rarity == Rarity::Legendary);
+    let enhance_bucket = |rng: &mut StdRng,
+                          cards: &mut Vec<String>,
+                          tier: u8,
+                          preserve_slot0: bool|
+     -> Option<usize> {
+        let keep_slot0 = preserve_slot0
+            || cards
+                .first()
+                .and_then(|cid| db.get(cid))
+                .is_some_and(|e| e.def.rarity == Rarity::Legendary);
         match tier {
             0 => None,
             1 => {
-                if !rare_plus.is_empty() && !slot0_is_legendary {
+                if !rare_plus.is_empty() && !keep_slot0 {
                     cards[0] = pick_one(rng, &rare_plus, &class_cards);
                 } else if !rare_plus.is_empty() && cards.len() > 1 {
                     cards[1] = pick_one(rng, &rare_plus, &class_cards);
@@ -1454,7 +1459,7 @@ pub fn generate_tower_draft_with_meta(
                 None
             }
             2 => {
-                if !epic_plus.is_empty() && !slot0_is_legendary {
+                if !epic_plus.is_empty() && !keep_slot0 {
                     cards[0] = pick_one(rng, &epic_plus, &class_cards);
                 } else if !epic_plus.is_empty() && cards.len() > 1 {
                     cards[1] = pick_one(rng, &epic_plus, &class_cards);
@@ -1462,7 +1467,7 @@ pub fn generate_tower_draft_with_meta(
                 None
             }
             3 => {
-                if !epic_plus.is_empty() && !slot0_is_legendary {
+                if !epic_plus.is_empty() && !keep_slot0 {
                     cards[0] = pick_one(rng, &epic_plus, &class_cards);
                 } else if !epic_plus.is_empty() && cards.len() > 1 {
                     cards[1] = pick_one(rng, &epic_plus, &class_cards);
@@ -1470,10 +1475,14 @@ pub fn generate_tower_draft_with_meta(
                 Some(0)
             }
             _ => {
-                if !legendaries.is_empty() && !slot0_is_legendary {
+                if !legendaries.is_empty() && !keep_slot0 {
                     cards[0] = pick_one(rng, &legendaries, &epic_plus);
-                }
-                if !epic_plus.is_empty() && cards.len() > 1 {
+                    if !epic_plus.is_empty() && cards.len() > 1 {
+                        cards[1] = pick_one(rng, &epic_plus, &class_cards);
+                    }
+                } else if !legendaries.is_empty() && cards.len() > 1 {
+                    cards[1] = pick_one(rng, &legendaries, &epic_plus);
+                } else if !epic_plus.is_empty() && cards.len() > 1 {
                     cards[1] = pick_one(rng, &epic_plus, &class_cards);
                 }
                 Some(0)
@@ -1483,11 +1492,12 @@ pub fn generate_tower_draft_with_meta(
 
     // Bucket 0: Tempo & Evolution Pack (boosts direct evolutions of active starters)
     let mut bucket_tempo = pick3(&mut rng, &class_low, &class_cards);
-    if !starter_evolutions.is_empty() && rng.gen_range(0..100) < 65 {
+    let has_starter_evo_slot0 = !starter_evolutions.is_empty() && rng.gen_range(0..100) < 65;
+    if has_starter_evo_slot0 {
         bucket_tempo[0] = pick_one(&mut rng, &starter_evolutions, &class_low);
     }
     let (tier0, up0) = roll_tier(&mut rng, 0);
-    let shiny0 = enhance_bucket(&mut rng, &mut bucket_tempo, tier0);
+    let shiny0 = enhance_bucket(&mut rng, &mut bucket_tempo, tier0, has_starter_evo_slot0);
 
     // Bucket 1: Ace & Legendary Pack
     let mut bucket_ace = Vec::with_capacity(3);
@@ -1506,7 +1516,7 @@ pub fn generate_tower_draft_with_meta(
     };
     let (tier1, up1) = roll_tier(&mut rng, base_ace_tier);
     let shiny1 = if up1 {
-        enhance_bucket(&mut rng, &mut bucket_ace, tier1)
+        enhance_bucket(&mut rng, &mut bucket_ace, tier1, false)
     } else if tier1 >= 3 {
         Some(0)
     } else {
@@ -1520,7 +1530,7 @@ pub fn generate_tower_draft_with_meta(
         pick_one(&mut rng, &neutrals, &class_cards),
     ];
     let (tier2, up2) = roll_tier(&mut rng, 0);
-    let shiny2 = enhance_bucket(&mut rng, &mut bucket_wild, tier2);
+    let shiny2 = enhance_bucket(&mut rng, &mut bucket_wild, tier2, false);
 
     let card_buckets = vec![
         TowerCardBucket {
@@ -3091,12 +3101,17 @@ pub async fn upgrade_card_mastery_handler(
                     }
                     new_candy = candy - cost;
                     new_reductions = cost_reductions + 1;
-                    tx.execute(
+                    let updated = tx.execute(
                         "UPDATE card_mastery
                          SET candy = ?1, cost_reductions = ?2, updated_at = ?3
                          WHERE account_id = ?4 AND card_id = ?5 AND candy >= ?6;",
                         db_params![new_candy, new_reductions, now, account_id, card_id, cost],
                     )?;
+                    if updated != 1 {
+                        return Ok(Err(TowerError::MasteryUpgradeError(
+                            "Insufficient Species Candy for this upgrade.".to_string(),
+                        )));
+                    }
                 }
                 "unlock_passive" => {
                     if passive_unlocked {
@@ -3112,12 +3127,17 @@ pub async fn upgrade_card_mastery_handler(
                     }
                     new_candy = candy - cost;
                     new_passive = true;
-                    tx.execute(
+                    let updated = tx.execute(
                         "UPDATE card_mastery
                          SET candy = ?1, passive_unlocked = 1, updated_at = ?2
                          WHERE account_id = ?3 AND card_id = ?4 AND candy >= ?5;",
                         db_params![new_candy, now, account_id, card_id, cost],
                     )?;
+                    if updated != 1 {
+                        return Ok(Err(TowerError::MasteryUpgradeError(
+                            "Insufficient Species Candy for this upgrade.".to_string(),
+                        )));
+                    }
                 }
                 "awaken_shiny" => {
                     if golden_count > 0 {
@@ -3138,12 +3158,17 @@ pub async fn upgrade_card_mastery_handler(
                     }
                     new_candy = candy - cost;
                     new_golden_count = golden_count + 1;
-                    tx.execute(
+                    let updated = tx.execute(
                         "UPDATE card_mastery
                          SET candy = ?1, updated_at = ?2
                          WHERE account_id = ?3 AND card_id = ?4 AND candy >= ?5;",
                         db_params![new_candy, now, account_id, card_id, cost],
                     )?;
+                    if updated != 1 {
+                        return Ok(Err(TowerError::MasteryUpgradeError(
+                            "Insufficient Species Candy for Shiny Awakening.".to_string(),
+                        )));
+                    }
                     tx.execute(
                         "UPDATE collection
                          SET golden_count = golden_count + 1, updated_at = ?1
@@ -3309,7 +3334,8 @@ pub async fn abandon_tower_run_handler(
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             let select_sql = format!("SELECT {SELECT_RUN_COLS} FROM tower_runs WHERE id = ?1;");
-            let run = tx.query_row(&select_sql, db_params![payload.run_id], row_to_run_summary)?;
+            let mut run = tx.query_row(&select_sql, db_params![payload.run_id], row_to_run_summary)?;
+            attach_starter_passives(&tx, account_id, &mut run)?;
             tx.commit()?;
             Ok(Ok(FinishTowerRunResponse {
                 run,

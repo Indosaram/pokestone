@@ -1,8 +1,9 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use pokestone_server::{
-    anticheat::AntiCheatConfig, build_app_with_config, db::Db, AppConfig,
+    anticheat::AntiCheatConfig, build_app_with_state, db::Db, AppConfig,
 };
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
@@ -34,7 +35,9 @@ async fn main() {
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
     let db_path = std::env::var("POKESTONE_DB_PATH")
-        .unwrap_or_else(|_| "data/pokestone.sqlite3".to_string());
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     let static_dir = std::env::var("POKESTONE_STATIC_DIR")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -54,16 +57,15 @@ async fn main() {
         Db::open_postgres(url)
             .await
             .expect("failed to initialize PostgreSQL database")
+    } else if let Some(ref path) = db_path {
+        Db::open_file(path).expect("failed to initialize SQLite WAL database")
     } else {
-        if std::env::var("POKESTONE_DB_PATH").is_err() {
-            eprintln!(
-                "DATABASE_URL is not set and POKESTONE_DB_PATH is not set. \
-                 Refusing to start with ephemeral storage: all player data would be lost on redeploy. \
-                 Set DATABASE_URL for production, or POKESTONE_DB_PATH for local SQLite development."
-            );
-            std::process::exit(1);
-        }
-        Db::open_file(&db_path).expect("failed to initialize SQLite WAL database")
+        eprintln!(
+            "DATABASE_URL is not set and POKESTONE_DB_PATH is not set. \
+             Refusing to start with ephemeral storage: all player data would be lost on redeploy. \
+             Set DATABASE_URL for production, or POKESTONE_DB_PATH for local SQLite development."
+        );
+        std::process::exit(1);
     };
 
     let addr = SocketAddr::from((host, port));
@@ -136,13 +138,16 @@ async fn main() {
         ?static_dir,
         "pokestone-server listening"
     );
+    let (app, state) = build_app_with_state(db, config);
     axum::serve(
         listener,
-        build_app_with_config(db, config).into_make_service_with_connect_info::<SocketAddr>(),
+        app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
     .expect("pokestone-server exited with error");
+
+    state.lobby.wait_for_settlements(Duration::from_secs(10)).await;
 }
 
 async fn shutdown_signal() {

@@ -8,9 +8,14 @@ use pokestone_server::{
     anticheat::AntiCheatConfig,
     auth::{AccountSummary, RateLimitConfig, RegisterResponse},
     build_app_with_config,
-    db::Db,
+    cosmetics::CosmeticsResponse,
+    db::{Db, DbQuery},
+    db_params,
     economy::{settle_match_rewards_idempotent_with_context, MatchMode},
-    quests::{ClaimAllQuestsResponse, ClaimQuestResponse, QuestHubResponse, RerollQuestV2Response},
+    quests::{
+        snapshot_completed_achievement_ids, sync_post_match_milestones, ClaimAllQuestsResponse,
+        ClaimQuestResponse, QuestHubResponse, RerollQuestV2Response,
+    },
     ws::MatchConfig,
     AppConfig,
 };
@@ -421,4 +426,177 @@ async fn weekly_reroll_cap_weekly_chest_anti_farm_and_class_mastery_work() {
             >= 2,
         "expected water class pack tickets from weekly chest + water mastery"
     );
+}
+
+#[tokio::test]
+async fn daily_challenge_cap_season_rollover_and_milestone_diff_hold() {
+    let db = Db::open_in_memory().expect("open db");
+    let mut cfg = test_config();
+    cfg.anticheat.daily_quest_completions_cap = 2;
+    let ac = cfg.anticheat.clone();
+    let app = build_app_with_config(db.clone(), cfg);
+    let reg = register(&app, "CapAndSeasonHero", "fire").await;
+    let token = reg.session_token.clone();
+    let account_id = reg.account.id;
+
+    // 1. Challenge quests share the daily_quest_completions_cap (2/day) and cannot be farmed
+    // indefinitely after hitting the cap.
+    let mut total_completed_across_matches = 0_usize;
+    for idx in 0..8 {
+        let map = settle_match_rewards_idempotent_with_context(
+            &db,
+            &format!("cap_match_{idx}"),
+            MatchMode::League,
+            "random",
+            account_id,
+            None,
+            Some(account_id),
+            6,
+            90,
+            MatchBattleStats {
+                evolutions_performed: 5,
+                type_bursts_used: 5,
+                super_effective_hits: 5,
+                type_guards_used: 5,
+                spells_cast: 10,
+                minions_played: 10,
+                damage_dealt_to_hero: 60,
+                healing_done: 30,
+                armor_gained: 20,
+                hero_powers_used: 6,
+                minions_destroyed: 8,
+                ..MatchBattleStats::default()
+            },
+            MatchBattleStats::default(),
+            Some(HeroClass::Fire),
+            Some(HeroClass::Grass),
+            10,
+            0,
+            &ac,
+        )
+        .await
+        .unwrap();
+        let settlement = map.get(&account_id).unwrap();
+        total_completed_across_matches += settlement.completed_quests.len();
+    }
+    assert_eq!(
+        total_completed_across_matches, 2,
+        "core + challenge daily quest completions must obey daily_quest_completions_cap"
+    );
+
+    // 2. Monthly Ranked season rollover archives peak RP into ranked_season_history and soft-resets
+    // accounts.ranked_peak_rp — permanent Ranked achievements & cosmetics must NOT regress.
+    db.call(move |conn| {
+        conn.execute(
+            "UPDATE accounts
+             SET ranked_season_id = '2026-01',
+                 ranked_rp = 1850,
+                 ranked_peak_rp = 1850,
+                 ranked_wins = 5,
+                 ranked_losses = 1
+             WHERE id = ?1;",
+            db_params![account_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Visiting /api/ranked/status triggers season rollover into current season.
+    let ranked_resp = app
+        .clone()
+        .oneshot(get_authed("/api/ranked/status", &token))
+        .await
+        .unwrap();
+    assert_eq!(ranked_resp.status(), StatusCode::OK);
+
+    // Verify accounts.ranked_peak_rp actually soft-reset below 1800, while quest hub & cosmetics
+    // preserve Master Ball achievement/title via ranked_season_history.
+    let reset_peak: i64 = db
+        .call(move |conn| {
+            conn.query_row(
+                "SELECT ranked_peak_rp FROM accounts WHERE id = ?1;",
+                db_params![account_id],
+                |r| r.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    assert!(reset_peak < 1800, "expected soft-reset peak RP < 1800, got {reset_peak}");
+
+    let hub_after_rollover: QuestHubResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/quests", &token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let master_ach = hub_after_rollover
+        .achievements
+        .iter()
+        .find(|a| a.id == "mode_ranked_master")
+        .expect("mode_ranked_master achievement");
+    assert!(master_ach.completed);
+    assert!(master_ach.claimable);
+
+    let cosmetics: CosmeticsResponse = read_json(
+        app.clone()
+            .oneshot(get_authed("/api/cosmetics", &token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        cosmetics
+            .titles
+            .iter()
+            .any(|t| t.id == "master_ball_ace" && t.unlocked),
+        "master_ball_ace title must remain unlocked after monthly season rollover"
+    );
+
+    // 3. sync_post_match_milestones must NOT re-emit already-completed unclaimed achievements.
+    let pre_completed = snapshot_completed_achievement_ids(&db, account_id)
+        .await
+        .unwrap();
+    assert!(pre_completed.contains("mode_ranked_master"));
+    let milestones = sync_post_match_milestones(&db, account_id, Vec::new(), &pre_completed)
+        .await
+        .unwrap();
+    assert!(
+        milestones
+            .newly_unlocked_achievements
+            .iter()
+            .all(|a| a.id != "mode_ranked_master"),
+        "already-completed unclaimed achievement must not be re-emitted"
+    );
+
+    // 4. Claiming a prior week's weekly quest by ID is rejected (active week only).
+    let old_weekly_id: i64 = db
+        .call(move |conn| {
+            conn.execute(
+                "INSERT INTO weekly_quests (
+                    account_id, week_key, slot_index, quest_type, params_json,
+                    target_count, progress, reward_gold, reward_dust,
+                    reward_class_pack_class, completed, claimed, created_at, updated_at
+                 ) VALUES (?1, '1999-W01', 0, 'weekly_win_matches', '{}', 1, 1, 100, 50, NULL, 1, 0, 1, 1);",
+                db_params![account_id],
+            )?;
+            conn.query_row(
+                "SELECT id FROM weekly_quests WHERE account_id = ?1 AND week_key = '1999-W01';",
+                db_params![account_id],
+                |r| r.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    let old_claim = app
+        .clone()
+        .oneshot(post_json(
+            "/api/quests/claim",
+            json!({ "category": "weekly", "id": old_weekly_id.to_string() }),
+            Some(&token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(old_claim.status(), StatusCode::NOT_FOUND);
 }

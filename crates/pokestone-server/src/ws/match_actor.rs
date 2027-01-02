@@ -21,7 +21,7 @@ use crate::arena::settle_arena_battle_with_cap;
 use crate::db::Db;
 use crate::decks::ValidatedDeck;
 use crate::economy::{settle_match_rewards_idempotent_with_context, MatchMode};
-use crate::quests::sync_post_match_milestones;
+use crate::quests::{snapshot_completed_achievement_ids, sync_post_match_milestones};
 use crate::gacha::hero_class_to_starter_slug;
 use crate::league::{settle_league_match, LeagueDifficulty};
 use crate::ranked::settle_ranked_match_with_verdict;
@@ -458,6 +458,7 @@ async fn run_match_actor(
     // If the game already entered Main phase and it's an AI's turn, drive AI immediately.
     if drive_ai_if_needed(
         &db,
+        &lobby,
         &match_id,
         mode,
         seed,
@@ -684,6 +685,7 @@ async fn run_match_actor(
                             };
                             finish_match_and_settle(
                                 &db,
+                                &lobby,
                                 &match_id,
                                 mode,
                                 seed,
@@ -708,6 +710,7 @@ async fn run_match_actor(
                         // If it's now an AI turn, let the AI play out its turn(s).
                         if drive_ai_if_needed(
                             &db,
+                            &lobby,
                             &match_id,
                             mode,
                             seed,
@@ -895,6 +898,7 @@ async fn run_match_actor(
                 };
                 finish_match_and_settle(
                     &db,
+                    &lobby,
                     &match_id,
                     mode,
                     seed,
@@ -930,6 +934,7 @@ async fn run_match_actor(
                 };
                 finish_match_and_settle(
                     &db,
+                    &lobby,
                     &match_id,
                     mode,
                     seed,
@@ -969,6 +974,7 @@ async fn run_match_actor(
 
                 if drive_ai_if_needed(
                     &db,
+                    &lobby,
                     &match_id,
                     mode,
                     seed,
@@ -1042,6 +1048,7 @@ async fn run_match_actor(
                     };
                     finish_match_and_settle(
                         &db,
+                        &lobby,
                         &match_id,
                         mode,
                         seed,
@@ -1092,6 +1099,7 @@ async fn run_match_actor(
                     if let GamePhase::GameOver { winner } = engine.state.phase {
                         finish_match_and_settle(
                             &db,
+                            &lobby,
                             &match_id,
                             mode,
                             seed,
@@ -1116,6 +1124,7 @@ async fn run_match_actor(
                     // If next active player is AI, run AI turn.
                     if drive_ai_if_needed(
                         &db,
+                        &lobby,
                         &match_id,
                         mode,
                         seed,
@@ -1204,6 +1213,7 @@ fn broadcast_update(
 #[allow(clippy::too_many_arguments)]
 async fn finish_match_and_settle(
     db: &Db,
+    lobby: &Lobby,
     match_id: &str,
     mode: MatchMode,
     seed: u64,
@@ -1221,11 +1231,22 @@ async fn finish_match_and_settle(
     turns_played: u32,
     started_at: Instant,
 ) {
+    let _settlement_guard = lobby.begin_settlement();
     let duration_secs = started_at.elapsed().as_secs();
 
     let p1_account_id = seats[0].human().map(|h| h.account_id);
     let p2_account_id = seats[1].human().map(|h| h.account_id);
     let winner_account_id = winner.and_then(|w| seats[w.index()].human().map(|h| h.account_id));
+
+    let mut pre_completed_achievements: std::collections::HashMap<
+        i64,
+        std::collections::HashSet<String>,
+    > = std::collections::HashMap::new();
+    for account_id in [p1_account_id, p2_account_id].into_iter().flatten() {
+        if let Ok(ids) = snapshot_completed_achievement_ids(db, account_id).await {
+            pre_completed_achievements.insert(account_id, ids);
+        }
+    }
 
     let p1_stats = engine.state.player(PlayerId::P1).battle_stats;
     let p2_stats = engine.state.player(PlayerId::P2).battle_stats;
@@ -1328,9 +1349,17 @@ async fn finish_match_and_settle(
                     .as_ref()
                     .and_then(|m| m.get(&p1_id))
                     .is_some_and(|s| s.eligible);
-                // Prevent Turn-1 Wild Catch + instant Concede farming while keeping catches on
-                // genuine battle losses or victories.
-                let p1_caught = if !won && reason == MatchEndReason::Concede && !p1_eligible {
+                // Prevent Turn-1 Wild Catch + instant Concede/Disconnect/AFK farming while
+                // keeping catches on genuine battle losses or victories.
+                let p1_caught = if !won
+                    && matches!(
+                        reason,
+                        MatchEndReason::Concede
+                            | MatchEndReason::DisconnectForfeit
+                            | MatchEndReason::AfkAutoConcede
+                    )
+                    && !p1_eligible
+                {
                     Vec::new()
                 } else {
                     engine.state.player(PlayerId::P1).caught_pokemon.clone()
@@ -1475,10 +1504,15 @@ async fn finish_match_and_settle(
                 r.dust_earned += bonus_d;
                 r.new_dust_balance += bonus_d;
                 if r.eligible || meta_outcomes.contains_key(&human.account_id) {
+                    let prev_completed = pre_completed_achievements
+                        .get(&human.account_id)
+                        .cloned()
+                        .unwrap_or_default();
                     match sync_post_match_milestones(
                         db,
                         human.account_id,
                         r.newly_completed_weekly.clone(),
+                        &prev_completed,
                     )
                     .await
                     {
@@ -1516,6 +1550,7 @@ async fn finish_match_and_settle(
 #[allow(clippy::too_many_arguments)]
 async fn drive_ai_if_needed(
     db: &Db,
+    lobby: &Lobby,
     match_id: &str,
     mode: MatchMode,
     seed: u64,
@@ -1595,6 +1630,7 @@ async fn drive_ai_if_needed(
             if let GamePhase::GameOver { winner } = engine.state.phase {
                 finish_match_and_settle(
                     db,
+                    lobby,
                     match_id,
                     mode,
                     seed,

@@ -898,3 +898,78 @@ async fn tower_phase_b_relic_catalog_and_permanent_wild_catch_settlement() {
     let squirtle_col = col.cards.iter().find(|c| c.card_id == "water_01").unwrap();
     assert!(squirtle_col.normal_count >= 1);
 }
+
+#[tokio::test]
+async fn tower_abandon_preserves_starter_passives_and_lobby_drains_settlements() {
+    let db = Db::open_in_memory().unwrap();
+    let app = build_app_with_config(db.clone(), test_config());
+    let reg = register(&app, "passive_abandoner", "fire").await;
+    let token = reg.session_token;
+    let account_id = reg.account.id;
+
+    // Grant Charmander (fire_01) with unlocked Tower passive so active_starter_passives is non-empty.
+    db.call(move |conn| {
+        conn.execute(
+            "INSERT INTO collection (account_id, card_id, normal_count, golden_count, updated_at)
+             VALUES (?1, 'fire_01', 1, 1, 1)
+             ON CONFLICT(account_id, card_id) DO UPDATE SET normal_count = 1, golden_count = 1;",
+            db_params![account_id],
+        )?;
+        conn.execute(
+            "INSERT INTO card_mastery (account_id, card_id, candy, cost_reductions, passive_unlocked, tower_ribbon, tower_clears, updated_at)
+             VALUES (?1, 'fire_01', 20, 0, 1, 0, 0, 1)
+             ON CONFLICT(account_id, card_id) DO UPDATE SET passive_unlocked = 1;",
+            db_params![account_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let run: TowerRunSummary = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/start",
+                json!({ "hero_class": "fire", "starter_card_ids": ["fire_01"] }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(run.active_starter_passives.len(), 1);
+
+    let finished: FinishTowerRunResponse = read_json(
+        app.clone()
+            .oneshot(post_json(
+                "/api/tower/abandon",
+                json!({ "run_id": run.id }),
+                Some(&token),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        finished.run.active_starter_passives.len(),
+        1,
+        "abandon response should include active_starter_passives"
+    );
+
+    // Verify Lobby::wait_for_settlements blocks until SettlementGuard is dropped.
+    let lobby = pokestone_server::ws::Lobby::new();
+    let guard = lobby.begin_settlement();
+    let lobby_clone = lobby.clone();
+    let waiter = tokio::spawn(async move {
+        lobby_clone
+            .wait_for_settlements(std::time::Duration::from_secs(2))
+            .await;
+    });
+    tokio::task::yield_now().await;
+    assert!(!waiter.is_finished(), "waiter must stay pending while settlement is in flight");
+    drop(guard);
+    tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+        .await
+        .expect("waiter should wake immediately after guard drops")
+        .expect("waiter task succeeded");
+}

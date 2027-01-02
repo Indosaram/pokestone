@@ -2,7 +2,7 @@
 //! active-match reconnect routing, and per-match `tokio` actor lifecycle.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ use pokestone_core::{
     TOWER_ULTRA_BALL_ID,
 };
 use rand::{rngs::OsRng, Rng, RngCore};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::anticheat::{
     count_completed_legit_matches, get_account_trust_state, is_shadow_or_worse,
@@ -142,16 +142,59 @@ struct LobbyInner {
     online_conns: HashMap<u64, OnlineConn>,
 }
 
+/// RAII guard tracking an in-flight match settlement so graceful shutdown waits for DB writes.
+pub struct SettlementGuard {
+    in_flight: Arc<AtomicUsize>,
+    notify: Arc<Notify>,
+}
+
+impl Drop for SettlementGuard {
+    fn drop(&mut self) {
+        if self.in_flight.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.notify.notify_waiters();
+        }
+    }
+}
+
 /// Thread-safe shared lobby & matchmaking state.
 #[derive(Clone, Default)]
 pub struct Lobby {
     inner: Arc<Mutex<LobbyInner>>,
     next_conn_id: Arc<AtomicU64>,
+    in_flight_settlements: Arc<AtomicUsize>,
+    settlement_done_notify: Arc<Notify>,
 }
 
 impl Lobby {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn begin_settlement(&self) -> SettlementGuard {
+        self.in_flight_settlements.fetch_add(1, Ordering::AcqRel);
+        SettlementGuard {
+            in_flight: Arc::clone(&self.in_flight_settlements),
+            notify: Arc::clone(&self.settlement_done_notify),
+        }
+    }
+
+    pub async fn wait_for_settlements(&self, timeout: Duration) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.settlement_done_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.in_flight_settlements.load(Ordering::Acquire) == 0 {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                tracing::warn!(
+                    remaining = self.in_flight_settlements.load(Ordering::Acquire),
+                    "timed out waiting for in-flight match settlements during shutdown"
+                );
+                return;
+            }
+        }
     }
 
     pub fn alloc_conn_id(&self) -> u64 {
@@ -1711,25 +1754,49 @@ impl Lobby {
             _ => (None, (None, None)),
         };
 
-        let cmd_tx = spawn_match_actor(
-            match_id.clone(),
-            mode,
-            seed,
-            board_theme,
-            p1,
-            p2,
-            modifiers,
-            meta_context,
-            state.config.match_config,
-            state.config.anticheat.clone(),
-            state.db.clone(),
-            self.clone(),
-            state.replay_tx.clone(),
-        )?;
-
         let mut already_disconnected: Vec<(i64, u64)> = Vec::new();
-        {
+        let cmd_tx = {
             let mut inner = self.lock_inner();
+
+            // Atomically reject concurrent launches for the same Tower or Arena run so a second
+            // tab/connection cannot auto-abandon and destroy the active run via TOCTOU.
+            for (account_id, _, _) in [p1_info, p2_info].into_iter().flatten() {
+                if let Some(prev_entry) = inner
+                    .account_matches
+                    .get(&account_id)
+                    .and_then(|mid| inner.active_matches.get(mid))
+                {
+                    let same_tower =
+                        tower_run_id.is_some() && prev_entry.tower_run_id == tower_run_id;
+                    let same_arena = [arena_run_ids.0, arena_run_ids.1]
+                        .into_iter()
+                        .flatten()
+                        .any(|rid| {
+                            prev_entry.arena_run_ids.0 == Some(rid)
+                                || prev_entry.arena_run_ids.1 == Some(rid)
+                        });
+                    if same_tower || same_arena {
+                        return Err("This run already has a battle in progress.".to_string());
+                    }
+                }
+            }
+
+            let cmd_tx = spawn_match_actor(
+                match_id.clone(),
+                mode,
+                seed,
+                board_theme,
+                p1,
+                p2,
+                modifiers,
+                meta_context,
+                state.config.match_config,
+                state.config.anticheat.clone(),
+                state.db.clone(),
+                self.clone(),
+                state.replay_tx.clone(),
+            )?;
+
             inner.active_matches.insert(
                 match_id.clone(),
                 ActiveMatchEntry {
@@ -1754,7 +1821,8 @@ impl Lobby {
                     already_disconnected.push((account_id, conn_id));
                 }
             }
-        }
+            cmd_tx
+        };
         for (account_id, conn_id) in already_disconnected {
             let _ = cmd_tx.try_send(MatchCommand::PlayerDisconnected {
                 account_id,

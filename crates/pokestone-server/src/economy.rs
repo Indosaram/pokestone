@@ -496,8 +496,8 @@ fn settle_account_in_tx<C: DbQuery>(
     let mut quest_dust = 0_i64;
     let mut completed_quests = Vec::new();
     let mut quest_updates = Vec::new();
-    let mut completed_daily_count = 0_i64;
-    let mut completed_any_challenge = false;
+    let mut completed_core_daily = 0_i64;
+    let mut completed_challenge_daily = 0_i64;
 
     for mut q in active_quests {
         let delta = match q.quest_type.as_str() {
@@ -515,7 +515,7 @@ fn settle_account_in_tx<C: DbQuery>(
             continue;
         }
         let under_daily_quest_cap = ac.daily_quest_completions_cap <= 0
-            || (daily_usage.daily_quests_completed + completed_daily_count)
+            || (daily_usage.daily_quests_completed + completed_core_daily + completed_challenge_daily)
                 < ac.daily_quest_completions_cap;
         if !under_daily_quest_cap {
             continue;
@@ -543,7 +543,7 @@ fn settle_account_in_tx<C: DbQuery>(
 
         if now_completed {
             quest_gold += q.reward_gold;
-            completed_daily_count += 1;
+            completed_core_daily += 1;
             completed_quests.push(q.clone());
         }
         quest_updates.push(q);
@@ -559,6 +559,12 @@ fn settle_account_in_tx<C: DbQuery>(
             player_class_slug,
         );
         if delta == 0 {
+            continue;
+        }
+        let under_daily_quest_cap = ac.daily_quest_completions_cap <= 0
+            || (daily_usage.daily_quests_completed + completed_core_daily + completed_challenge_daily)
+                < ac.daily_quest_completions_cap;
+        if !under_daily_quest_cap {
             continue;
         }
         let new_progress = (q.progress + delta).min(q.target_count);
@@ -585,17 +591,19 @@ fn settle_account_in_tx<C: DbQuery>(
         if now_completed {
             quest_gold += q.reward_gold;
             quest_dust += q.reward_dust;
-            completed_any_challenge = true;
+            completed_challenge_daily += 1;
             completed_quests.push(q.clone());
         }
         quest_updates.push(q);
     }
 
+    let completed_daily_count = completed_core_daily + completed_challenge_daily;
+
     // Re-seed repeatable daily quests and rotate fresh challenge quests immediately.
-    if completed_daily_count > 0 {
+    if completed_core_daily > 0 {
         ensure_daily_quests(tx, account_id, now)?;
     }
-    if completed_any_challenge {
+    if completed_challenge_daily > 0 {
         ensure_challenge_quests(tx, account_id, now)?;
     }
 

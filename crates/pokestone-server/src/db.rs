@@ -697,7 +697,8 @@ impl Db {
 
     /// Connects to a PostgreSQL database (including Neon over rustls TLS) and ensures schema exists.
     pub async fn open_postgres(database_url: &str) -> Result<Self, DbError> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        #[allow(deprecated)]
+        let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
 
         let sanitized = sanitize_postgres_url(database_url.trim());
         let pg_config = tokio_postgres::Config::from_str(&sanitized)
@@ -706,7 +707,9 @@ impl Db {
         let root_store = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
         };
-        let tls_config = rustls::ClientConfig::builder()
+        let tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| DbError::Config(e.to_string()))?
             .with_root_certificates(root_store)
             .with_no_client_auth();
         let tls = MakeRustlsConnect::new(tls_config);

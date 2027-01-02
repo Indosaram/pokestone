@@ -185,7 +185,7 @@ pub fn sync_and_load_cosmetics<C: DbQuery>(
         equipped_card_back,
         stored_partner_dex,
         stored_partner_shiny,
-        peak_rp,
+        current_peak_rp,
     ): (String, String, String, i64, i64, i64) = conn.query_row(
         "SELECT starter_class, equipped_title, equipped_card_back,
                 equipped_partner_dex_id, equipped_partner_shiny, ranked_peak_rp
@@ -193,6 +193,12 @@ pub fn sync_and_load_cosmetics<C: DbQuery>(
         db_params![account_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
+    let historical_peak_rp: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(peak_rp), 0) FROM ranked_season_history WHERE account_id = ?1;",
+        db_params![account_id],
+        |r| r.get(0),
+    )?;
+    let peak_rp = current_peak_rp.max(historical_peak_rp);
 
     let kanto_badges: i64 = conn.query_row(
         "SELECT COUNT(*) FROM league_progress

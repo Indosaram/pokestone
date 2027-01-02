@@ -1458,7 +1458,7 @@ fn load_account_meta_snapshot<C: DbQuery>(
     conn: &C,
     account_id: i64,
 ) -> Result<AccountMetaSnapshot, DbError> {
-    let (starter_class, welcome_packs_remaining, ranked_peak_rp, ranked_wins, ranked_losses): (
+    let (starter_class, welcome_packs_remaining, current_ranked_peak_rp, ranked_wins, ranked_losses): (
         String,
         i64,
         i64,
@@ -1470,6 +1470,12 @@ fn load_account_meta_snapshot<C: DbQuery>(
         db_params![account_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
+    let historical_peak_rp: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(peak_rp), 0) FROM ranked_season_history WHERE account_id = ?1;",
+        db_params![account_id],
+        |r| r.get(0),
+    )?;
+    let ranked_peak_rp = current_ranked_peak_rp.max(historical_peak_rp);
 
     let decks_count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM decks WHERE account_id = ?1;",
@@ -1596,7 +1602,7 @@ fn load_career_stats<C: DbQuery>(
 
 /// Ensures `account_career_stats` exists and performs a one-time backfill from legacy
 /// `match_reward_settlements`, `pack_openings`, and `decks` so existing trainers receive credit.
-pub fn ensure_career_stats_and_backfill<C: DbQuery>(
+fn ensure_career_stats_and_backfill<C: DbQuery>(
     conn: &C,
     account_id: i64,
     now: i64,
@@ -2045,10 +2051,14 @@ fn load_achievements<C: DbQuery>(
 
     for def in catalog {
         total_points += def.points;
-        let raw_prog = evaluate_achievement_progress(&def, career, snap);
-        let progress = raw_prog.min(def.target_count).max(0);
-        let completed = progress >= def.target_count;
         let claimed = claimed_ids.contains(&def.id);
+        let raw_prog = evaluate_achievement_progress(&def, career, snap);
+        let progress = if claimed {
+            def.target_count
+        } else {
+            raw_prog.min(def.target_count).max(0)
+        };
+        let completed = claimed || progress >= def.target_count;
         let held_by_review = def.pvp_gated && is_shadow_or_worse(&snap.trust_state);
         if completed {
             earned_points += def.points;
@@ -2297,6 +2307,29 @@ pub fn record_deck_created_in_tx<C: DbQuery>(
     Ok(())
 }
 
+/// Captures the set of achievement IDs already completed for `account_id` before a match settles,
+/// so post-match milestone notifications emit only newly unlocked achievements.
+pub async fn snapshot_completed_achievement_ids(
+    db: &Db,
+    account_id: i64,
+) -> Result<HashSet<String>, DbError> {
+    let now = unix_now_secs();
+    db.call(move |conn| {
+        let tx = conn.transaction_immediate()?;
+        tx.lock_account(account_id)?;
+        let career = ensure_career_stats_and_backfill(&tx, account_id, now)?;
+        let snap = load_account_meta_snapshot(&tx, account_id)?;
+        let (achievements, _, _) = load_achievements(&tx, account_id, &career, &snap)?;
+        tx.commit()?;
+        Ok(achievements
+            .into_iter()
+            .filter(|a| a.completed)
+            .map(|a| a.id)
+            .collect())
+    })
+    .await
+}
+
 /// Called AFTER mode-specific settlements (League, Tower, Ranked, Arena) complete so
 /// newly completed story steps, unlocked achievements, and live claimable counts reflect
 /// the final post-match state.
@@ -2304,8 +2337,10 @@ pub async fn sync_post_match_milestones(
     db: &Db,
     account_id: i64,
     newly_completed_weekly: Vec<WeeklyQuestItem>,
+    previously_completed_achievements: &HashSet<String>,
 ) -> Result<PostMatchQuestMilestones, DbError> {
     let now = unix_now_secs();
+    let prev_completed = previously_completed_achievements.clone();
     db.call(move |conn| {
         let tx = conn.transaction_immediate()?;
         tx.lock_account(account_id)?;
@@ -2329,7 +2364,7 @@ pub async fn sync_post_match_milestones(
 
         let newly_unlocked_achievements: Vec<AchievementSummary> = achievements
             .iter()
-            .filter(|a| a.claimable)
+            .filter(|a| a.claimable && !prev_completed.contains(&a.id))
             .take(5)
             .cloned()
             .collect();
@@ -2555,8 +2590,8 @@ fn claim_single_in_tx<C: DbQuery>(
                 .query_row(
                     "SELECT reward_gold, reward_dust, reward_class_pack_class, completed, claimed
                      FROM weekly_quests
-                     WHERE id = ?1 AND account_id = ?2;",
-                    db_params![quest_id, account_id],
+                     WHERE id = ?1 AND account_id = ?2 AND week_key = ?3;",
+                    db_params![quest_id, account_id, week_key.as_str()],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
@@ -2578,8 +2613,9 @@ fn claim_single_in_tx<C: DbQuery>(
             let updated = tx.execute(
                 "UPDATE weekly_quests
                  SET claimed = 1, claimed_at = ?1, updated_at = ?1
-                 WHERE id = ?2 AND account_id = ?3 AND completed = 1 AND claimed = 0;",
-                db_params![now, quest_id, account_id],
+                 WHERE id = ?2 AND account_id = ?3 AND week_key = ?4
+                   AND completed = 1 AND claimed = 0;",
+                db_params![now, quest_id, account_id, week_key.as_str()],
             )?;
             if updated != 1 {
                 return Ok(Err(QuestError::AlreadyClaimed(
