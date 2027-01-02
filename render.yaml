@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     branch: main
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     healthCheckPath: /health
     envVars:
       - key: POKESTONE_HOST

@@ -55,6 +55,14 @@ async fn main() {
             .await
             .expect("failed to initialize PostgreSQL database")
     } else {
+        if std::env::var("POKESTONE_DB_PATH").is_err() {
+            eprintln!(
+                "DATABASE_URL is not set and POKESTONE_DB_PATH is not set. \
+                 Refusing to start with ephemeral storage: all player data would be lost on redeploy. \
+                 Set DATABASE_URL for production, or POKESTONE_DB_PATH for local SQLite development."
+            );
+            std::process::exit(1);
+        }
         Db::open_file(&db_path).expect("failed to initialize SQLite WAL database")
     };
 
